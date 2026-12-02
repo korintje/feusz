@@ -26,10 +26,12 @@ QString widgetSaveText(const Widget& widget, bool saveAll = false);
 
 // The data part of a saved document: datasets, preserved statements,
 // dataset tags and custom definitions (Veusz saveToFile order).
-QString dataSaveText(const Document& doc);
+// Linked files are written relative to `saveDir`, the directory of the
+// saved file, if given.
+QString dataSaveText(const Document& doc, const QString& saveDir = {});
 
 // Complete document file text. `generator` names the writing program in
 // the header comment.
-QString documentSaveText(const Document& doc);
+QString documentSaveText(const Document& doc, const QString& saveDir = {});
 
 } // namespace feusz

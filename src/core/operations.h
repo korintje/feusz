@@ -130,7 +130,10 @@ private:
 class OperationDatasetsSet final : public Operation {
 public:
     using Datasets = std::map<QString, std::shared_ptr<const Dataset>>;
-    explicit OperationDatasetsSet(Datasets datasets, QString descr = QStringLiteral("set dataset"));
+    // New datasets get `tags` and are linked to `link` (imports).
+    explicit OperationDatasetsSet(Datasets datasets, QString descr = QStringLiteral("set dataset"),
+                                  QStringList tags = {},
+                                  std::shared_ptr<const LinkedFile> link = {});
     static std::unique_ptr<OperationDatasetsSet> one(const QString& name,
                                                      std::shared_ptr<const Dataset> ds);
     static std::unique_ptr<OperationDatasetsSet> remove(const QString& name);
@@ -142,6 +145,8 @@ public:
 private:
     Datasets m_new;
     QString m_descr;
+    QStringList m_tags;
+    std::shared_ptr<const LinkedFile> m_link;
     std::map<QString, std::optional<DatasetEntry>> m_old;
 };
 
