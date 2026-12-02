@@ -22,6 +22,14 @@ its decisions D1–D19 are settled — do not re-litigate them.
   `.vsz` files round-trip exactly.
 - **Security (plan §6):** never `eval`/`exec` document content outside the
   trust model; untrusted expressions must pass the allow-list validator.
+- **Rendering (plan §5.6):** widgets draw only into the display list
+  (device-independent drawing commands in pt). Screen, bitmaps, PDF, SVG
+  and EMF are all produced from it: QPainter replays it for the screen,
+  bitmaps and PDF; SVG is written directly from it by Feusz' own writer
+  (never `QSvgGenerator` or a `QPaintEngine`). Use only commands every
+  format can represent exactly (no hairlines or cosmetic pens). 3D is
+  turned into depth-sorted 2D commands in the Render layer. Screen-only
+  drawing (LOD, selection, handles) is never in the display list.
 - **Measure before optimising** (plan principle 3).
 - Core (`src/core`) depends on Qt Core only — no Gui/Widgets, no Python.
   The embedded interpreter lives in `src/python`; include Python/nanobind
