@@ -98,6 +98,37 @@ public:
         bool linked = false;
     };
     QStringList ImportFileCSV(const QString& filename, const CsvImport& args);
+    // ImportStringND(dataset, dstring, shape=None, transpose=False)
+    QStringList ImportStringND(const QString& dataset, const QString& dstring,
+                               const QVariant& shape = {}, bool transpose = false);
+
+    // Options shared by ImportFile2D and ImportFileND.
+    struct FileMatrixImport {
+        bool transpose = false;
+        QString mode = QStringLiteral("text"); // or "csv"
+        QString csvdelimiter = QStringLiteral(",");
+        QString csvtextdelimiter = QStringLiteral("\"");
+        QString csvlocale = QStringLiteral("en_US");
+        QString prefix, suffix;
+        QString encoding = QStringLiteral("utf_8");
+        bool linked = false;
+    };
+    // ImportFile2D(filename, datasetnames, xrange, yrange, invertrows,
+    // invertcols, transpose, gridatedge, mode, csvdelimiter,
+    // csvtextdelimiter, csvlocale, prefix, suffix, encoding, renames, linked)
+    struct File2DImport : FileMatrixImport {
+        QVariant xrange, yrange; // None or (min, max)
+        bool invertrows = false, invertcols = false, gridatedge = false;
+        QVariantMap renames;
+    };
+    QStringList ImportFile2D(const QString& filename, const QVariant& datasetnames,
+                             const File2DImport& args);
+    // ImportFileND(filename, dataset, shape, transpose, mode, csvdelimiter,
+    // csvtextdelimiter, csvlocale, prefix, suffix, encoding, linked); as
+    // in Veusz, shape and encoding are not used.
+    QStringList ImportFileND(const QString& filename, const QString& dataset,
+                             const FileMatrixImport& args);
+
     void TagDatasets(const QString& tag, const QVariant& datasets);
 
     // Directories searched for files to import (Veusz importpath); the

@@ -20,6 +20,12 @@ enum Column { Name, Dims, Type, Size, Tags, ColumnCount };
 QString sizeText(const Dataset& ds) {
     if (const auto* d2 = dynamic_cast<const Dataset2D*>(&ds))
         return QStringLiteral("%1×%2").arg(d2->rowCount()).arg(d2->columnCount());
+    if (const auto* nd = dynamic_cast<const DatasetND*>(&ds)) {
+        QStringList dims;
+        for (qsizetype d : nd->shape())
+            dims << QString::number(d);
+        return dims.join(QStringLiteral("×"));
+    }
     return QString::number(ds.size());
 }
 
@@ -61,7 +67,7 @@ void DataBrowser::rebuild() {
         const Dataset& ds = *entry.dataset;
         auto* item = new QTreeWidgetItem(m_view);
         item->setText(Name, name);
-        item->setText(Dims, QString::number(ds.dimensions()));
+        item->setText(Dims, ds.dimensions() < 0 ? tr("nD") : QString::number(ds.dimensions()));
         item->setText(Type, ds.dataType());
         item->setText(Size, sizeText(ds));
         item->setText(Tags, entry.tags.join(QLatin1Char(' ')));

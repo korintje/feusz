@@ -3,6 +3,7 @@
 
 #include "core/dates.h"
 #include "core/error.h"
+#include "core/readcsv.h"
 #include "core/vszreader.h"
 
 #include <QLocale>
@@ -111,6 +112,7 @@ using ColumnMap = QHash<QString, ColumnValues>; // "name\0col" -> values
 // Tokens of a data line (Veusz Stream).
 class Stream {
 public:
+    virtual ~Stream() = default;
     explicit Stream(const QString& text) {
         // io.StringIO iteration: lines keep their '\n'
         qsizetype start = 0;
@@ -123,7 +125,7 @@ public:
     }
 
     // Veusz Stream.newLine(): read and split the next (continued) line.
-    bool newLine() {
+    virtual bool newLine() {
         static const QRegularExpression findRe(QStringLiteral(
             R"(`.+?`[^ \t\n\r#!%;]*|u?""|u?".*?[^\\]"|u?''|u?'.*?[^\\]'|[#!%;](?=descriptor)|[#!%;].*|[^ \t\n\r#!%;]+)"));
         while (true) {
@@ -156,6 +158,45 @@ private:
     QStringList m_lines;
     qsizetype m_next = 0;
 };
+
+// Veusz CSVStream
+class CsvStream final : public Stream {
+public:
+    explicit CsvStream(const DataSource& s) : Stream(QString()), m_locale(s.locale) {
+        if (s.delimiter.size() != 1)
+            throw Error(QStringLiteral("\"delimiter\" must be a 1-character string"));
+        if (s.textDelimiter.size() != 1)
+            throw Error(QStringLiteral("\"quotechar\" must be a 1-character string"));
+        m_rows = parsePythonCsv(s.text, s.delimiter[0], s.textDelimiter[0], false);
+        m_convert = s.locale != QLatin1String("en_US");
+    }
+
+    bool newLine() override {
+        if (m_row >= m_rows.size())
+            return false;
+        QStringList line = m_rows[m_row++];
+        while (!line.isEmpty() && line.first().isEmpty())
+            line.removeFirst();
+        for (const QString& t : line) {
+            bool ok = false;
+            const double v = m_convert ? m_locale.toDouble(t, &ok) : 0.0;
+            remaining << (ok ? pyFormatE(v) : t);
+        }
+        return true;
+    }
+
+private:
+    std::vector<QStringList> m_rows;
+    size_t m_row = 0;
+    QLocale m_locale;
+    bool m_convert = false;
+};
+
+std::unique_ptr<Stream> makeStream(const DataSource& s) {
+    if (s.csv)
+        return std::make_unique<CsvStream>(s);
+    return std::make_unique<Stream>(s.text);
+}
 
 // One named part of a descriptor (Veusz DescriptorPart).
 struct DescriptorPart {
@@ -356,8 +397,194 @@ int checkOrder(const Column& v) {
 std::map<QString, std::shared_ptr<const Dataset>> read2D(const QStringList& names,
                                                          const QString& text,
                                                          const Read2DOptions& options) {
+    DataSource s;
+    s.text = text;
+    return read2D(names, s, options);
+}
+
+namespace {
+
+// Veusz SimpleReadND builds nested Python lists; leaves are lines.
+struct NDNode {
+    bool leaf = false;
+    Column values;
+    std::vector<NDNode> children;
+};
+
+// numpy.array(): the shape of a rectangular nesting
+std::vector<qsizetype> ndShape(const NDNode& n) {
+    if (n.leaf)
+        return {qsizetype(n.values.size())};
+    std::vector<qsizetype> s{qsizetype(n.children.size())};
+    if (n.children.empty())
+        return s;
+    const std::vector<qsizetype> sub = ndShape(n.children.front());
+    for (const NDNode& c : n.children)
+        if (ndShape(c) != sub)
+            throw Error(QStringLiteral("Could not convert data to n-D matrix"));
+    s.insert(s.end(), sub.begin(), sub.end());
+    return s;
+}
+
+void ndFlatten(const NDNode& n, Column& out, int& leaves) {
+    if (n.leaf) {
+        out.insert(out.end(), n.values.begin(), n.values.end());
+        ++leaves;
+    } else {
+        for (const NDNode& c : n.children)
+            ndFlatten(c, out, leaves);
+    }
+}
+
+} // namespace
+
+std::map<QString, std::shared_ptr<const Dataset>> readND(const QString& name,
+                                                         const DataSource& source,
+                                                         const ReadNDOptions& options) {
+    std::unique_ptr<Stream> sp = makeStream(source);
+    Stream& stream = *sp;
+    ReadNDOptions p = options;
+
+    NDNode vals;
+    std::vector<int> dimstack;
+    int dimidx = 0;
+    while (stream.newLine()) {
+        const QStringList cols = stream.remaining;
+        if (!cols.isEmpty()) {
+            const QString c = cols[0].toLower();
+            if (c == QLatin1String("transpose")) {
+                p.transpose = true;
+                stream.flushLine();
+                continue;
+            }
+            if (c == QLatin1String("shape")) {
+                std::vector<qsizetype> sizes;
+                for (qsizetype i = 1; i < cols.size(); ++i) {
+                    bool ok = false;
+                    sizes.push_back(qsizetype(cols[i].trimmed().toLongLong(&ok)));
+                    if (!ok)
+                        throw Error(QStringLiteral("invalid shape value '%1'").arg(cols[i]));
+                }
+                p.shape = sizes;
+                stream.flushLine();
+                continue;
+            }
+        }
+        Column line;
+        for (const QString& v : cols) {
+            const std::optional<double> f = pyFloatFromString(v);
+            if (!f)
+                throw Error(QStringLiteral("Could not interpret number '%1'").arg(v));
+            line.push_back(*f);
+        }
+        stream.flushLine();
+
+        if (!line.empty()) {
+            if (dimidx != int(dimstack.size())) {
+                // insert new dimensions, if required
+                while (dimidx < 0) {
+                    dimstack.insert(dimstack.begin(), 0);
+                    ++dimidx;
+                    NDNode wrap;
+                    wrap.children.push_back(std::move(vals));
+                    vals = std::move(wrap);
+                }
+                // move to next value at current level
+                dimstack[size_t(dimidx)] += 1;
+                for (size_t i = size_t(dimidx) + 1; i < dimstack.size(); ++i)
+                    dimstack[i] = 0;
+                dimidx = int(dimstack.size());
+            }
+            NDNode* v = &vals;
+            for (int s : dimstack) {
+                if (v->leaf)
+                    throw Error(QStringLiteral("Could not convert data to n-D matrix"));
+                while (size_t(s) >= v->children.size())
+                    v->children.emplace_back();
+                v = &v->children[size_t(s)];
+            }
+            if (v->leaf)
+                throw Error(QStringLiteral("Could not convert data to n-D matrix"));
+            NDNode leaf;
+            leaf.leaf = true;
+            leaf.values = std::move(line);
+            v->children.push_back(std::move(leaf));
+        } else if (!vals.children.empty()) {
+            --dimidx;
+        }
+    }
+
+    Column flat;
+    int leaves = 0;
+    std::vector<qsizetype> shape;
+    if (p.shape) {
+        // flattened, to allow free-form input with the shape option
+        ndFlatten(vals, flat, leaves);
+        if (leaves == 0)
+            throw Error(QStringLiteral("need at least one array to concatenate"));
+        shape = {qsizetype(flat.size())};
+    } else {
+        shape = ndShape(vals);
+        ndFlatten(vals, flat, leaves);
+    }
+    // for 1d data, an extra dimension is sometimes added
+    if (shape.size() == 2 && shape[0] == 1)
+        shape = {shape[1]};
+
+    if (p.shape) {
+        std::vector<qsizetype> newshape = *p.shape;
+        qsizetype known = 1;
+        int unknown = -1;
+        for (size_t i = 0; i < newshape.size(); ++i) {
+            if (newshape[i] == -1 && unknown < 0)
+                unknown = int(i);
+            else
+                known *= newshape[i];
+        }
+        if (unknown >= 0 && known > 0 && qsizetype(flat.size()) % known == 0)
+            newshape[size_t(unknown)] = qsizetype(flat.size()) / known;
+        qsizetype total = 1;
+        for (qsizetype d : newshape)
+            total *= d;
+        if (newshape.empty() || total != qsizetype(flat.size()))
+            throw Error(QStringLiteral("cannot reshape array of size %1").arg(flat.size()));
+        shape = newshape;
+    }
+
+    if (p.transpose && shape.size() > 1) {
+        // numpy.transpose(): reverse the axes
+        const size_t nd = shape.size();
+        std::vector<qsizetype> newshape(shape.rbegin(), shape.rend());
+        std::vector<qsizetype> stride(nd, 1), newstride(nd, 1);
+        for (size_t i = nd - 1; i > 0; --i) {
+            stride[i - 1] = stride[i] * shape[i];
+            newstride[i - 1] = newstride[i] * newshape[i];
+        }
+        Column out(flat.size());
+        for (size_t idx = 0; idx < flat.size(); ++idx) {
+            qsizetype rest = qsizetype(idx), newidx = 0;
+            for (size_t d = 0; d < nd; ++d) {
+                const qsizetype i = rest / stride[d];
+                rest %= stride[d];
+                newidx += i * newstride[nd - 1 - d];
+            }
+            out[size_t(newidx)] = flat[idx];
+        }
+        flat = std::move(out);
+        shape = std::move(newshape);
+    }
+
     std::map<QString, std::shared_ptr<const Dataset>> out;
-    Stream stream(text);
+    out[p.prefix + name + p.suffix] = std::make_shared<DatasetND>(shape, std::move(flat));
+    return out;
+}
+
+std::map<QString, std::shared_ptr<const Dataset>> read2D(const QStringList& names,
+                                                         const DataSource& source,
+                                                         const Read2DOptions& options) {
+    std::map<QString, std::shared_ptr<const Dataset>> out;
+    std::unique_ptr<Stream> sp = makeStream(source);
+    Stream& stream = *sp;
     auto number = [](const QString& v, const QString& what) {
         const std::optional<double> f = pyFloatFromString(v);
         if (!f)
