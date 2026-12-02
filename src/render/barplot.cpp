@@ -126,14 +126,16 @@ struct Values {
 
 class BarDrawer {
 public:
-    BarDrawer(const Context& ctx, DisplayList& out, const Widget& w, Axis& xa, Axis& ya,
+    // (no axes for drawing key symbols)
+    BarDrawer(const Context& ctx, DisplayList& out, const Widget& w, Axis* xa, Axis* ya,
               const QRectF& posn, int autoIndex)
         : m_ctx(ctx), m_out(out), m_w(w), m_s(w.settings()), m_posn(posn),
           m_autoIndex(autoIndex), m_horz(direction(w) == QLatin1String("horizontal")),
           m_paxis(m_horz ? ya : xa), m_vaxis(m_horz ? xa : ya) {
-        m_clip = QRectF(
-            QPointF(std::min(xa.parr1(), xa.parr2()), std::min(ya.parr1(), ya.parr2())),
-            QPointF(std::max(xa.parr1(), xa.parr2()), std::max(ya.parr1(), ya.parr2())));
+        if (xa && ya)
+            m_clip = QRectF(
+                QPointF(std::min(xa->parr1(), xa->parr2()), std::min(ya->parr1(), ya->parr2())),
+                QPointF(std::max(xa->parr1(), xa->parr2()), std::max(ya->parr1(), ya->parr2())));
     }
 
     QString draw() {
@@ -164,7 +166,7 @@ public:
             for (size_t i = 0; i < n; ++i)
                 p.push_back(double(i) + 1);
         }
-        const Vec all = m_paxis.dataToPlotter(p);
+        const Vec all = m_paxis->dataToPlotter(p);
         double maxwidth;
         if (all.size() <= 1) {
             maxwidth = m_horz ? m_posn.width() : m_posn.height();
@@ -268,6 +270,15 @@ private:
         return {m_ctx.pen(m_ctx.colors().get(v[2].toString()), width, v[0].toString()), width};
     }
 
+public:
+    // Veusz BarPlotter.drawKeySymbol()
+    void drawKeySymbol(int number, double x, double y, double width, double height) {
+        m_clip = QRectF(0, 0, 32767, 32767);
+        plotBars(number, {x}, {y + height * 0.1}, {x + width}, {y + height * 0.8});
+    }
+
+private:
+
     // Veusz plotBars(): boxes from the corners (x1, y1, x2, y2)
     void plotBars(int dsnum, const Vec& x1, const Vec& y1, const Vec& x2, const Vec& y2) {
         const auto [stroke, width] = pen(dsnum);
@@ -325,7 +336,7 @@ private:
         if (!minval && !maxval)
             return;
         auto coords = [&](const Vec& v) {
-            Vec c = m_vaxis.dataToPlotter(v);
+            Vec c = m_vaxis->dataToPlotter(v);
             for (double& x : c)
                 x = std::clamp(x, -32767.0, 32767.0);
             return c;
@@ -365,10 +376,10 @@ private:
         const double usablewidth = maxwidth * groupfill;
         const double bardelta = usablewidth / double(dsvals.size());
         const double barwidth = bardelta * barfill;
-        const double zeropt = m_vaxis.dataToPlotter({0.0})[0];
+        const double zeropt = m_vaxis->dataToPlotter({0.0})[0];
         for (size_t dsnum = 0; dsnum < dsvals.size(); ++dsnum) {
             const Values& d = dsvals[dsnum];
-            const Vec lengthcoord = m_vaxis.dataToPlotter(d.data);
+            const Vec lengthcoord = m_vaxis->dataToPlotter(d.data);
             Vec posns1(posns), posns2(posns), centres(posns);
             const Vec zero(posns.size(), zeropt);
             for (size_t i = 0; i < posns.size(); ++i) {
@@ -399,7 +410,7 @@ private:
                 lastneg[i] = std::min(lastneg[i], now[i]);
                 lastpos[i] = std::max(lastpos[i], now[i]);
             }
-            coords.push_back(m_vaxis.dataToPlotter(now));
+            coords.push_back(m_vaxis->dataToPlotter(now));
             vals.push_back(std::move(now));
         }
         return {vals, coords};
@@ -409,7 +420,7 @@ private:
     void drawStacked(const Vec& posns, double maxwidth, const std::vector<Values>& dsvals) {
         const double barwidth = maxwidth * settingNumber(m_s, QStringLiteral("barfill"), 0.75);
         const auto [vals, coords] = stacked(dsvals);
-        const Vec zero = m_vaxis.dataToPlotter(Vec(posns.size(), 0.0));
+        const Vec zero = m_vaxis->dataToPlotter(Vec(posns.size(), 0.0));
         Vec posns1(posns), posns2(posns);
         for (size_t i = 0; i < posns.size(); ++i) {
             posns1[i] = posns[i] - barwidth * 0.5;
@@ -428,7 +439,7 @@ private:
     // Veusz areaDrawStacked(): the stacked totals as filled areas
     void drawStackedArea(const Vec& posns, double maxwidth, const std::vector<Values>& dsvals) {
         const auto [vals, coords] = stacked(dsvals);
-        const Vec zero = m_vaxis.dataToPlotter(Vec(posns.size(), 0.0));
+        const Vec zero = m_vaxis->dataToPlotter(Vec(posns.size(), 0.0));
         if (zero.empty() || posns.empty())
             return;
         for (size_t k = coords.size(); k-- > 0;) {
@@ -472,8 +483,8 @@ private:
     QRectF m_posn;
     int m_autoIndex;
     bool m_horz;
-    Axis& m_paxis; // the axis of the positions
-    Axis& m_vaxis; // the axis of the lengths
+    Axis* m_paxis; // the axis of the positions
+    Axis* m_vaxis; // the axis of the lengths
     QRectF m_clip;
 };
 
@@ -543,8 +554,37 @@ QString drawBar(const Context& ctx, DisplayList& out, const Widget& bar, Axis& x
                 const QRectF& posn, int autoIndex) {
     xa.updateLocation(posn);
     ya.updateLocation(posn);
-    BarDrawer d(ctx, out, bar, xa, ya, posn, autoIndex);
+    BarDrawer d(ctx, out, bar, &xa, &ya, posn, autoIndex);
     return d.draw();
+}
+
+int barKeyCount(const Document& doc, const Widget& bar) {
+    const auto data = lengths(doc, bar);
+    if (!data || data->empty())
+        return 0;
+    return std::min(int(barKeyTexts(bar).size()), int(data->size()));
+}
+
+QStringList barKeyTexts(const Widget& bar) {
+    QStringList out;
+    if (const Setting* st = bar.settings().setting(QStringLiteral("keys"))) {
+        const QVariant v = st->value();
+        if (v.typeId() == QMetaType::QString) {
+            if (!v.toString().isEmpty())
+                out << v.toString();
+        } else {
+            for (const QVariant& k : items(v))
+                if (!k.toString().isEmpty())
+                    out << k.toString();
+        }
+    }
+    return out;
+}
+
+void drawBarKeySymbol(const Context& ctx, DisplayList& out, const Widget& bar, int number,
+                      double x, double y, double width, double height, int autoIndex) {
+    BarDrawer d(ctx, out, bar, nullptr, nullptr, QRectF(), autoIndex);
+    d.drawKeySymbol(number, x, y, width, height);
 }
 
 } // namespace feusz::render

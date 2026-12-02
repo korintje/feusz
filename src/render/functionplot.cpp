@@ -105,6 +105,19 @@ bool functionRange(const Document& doc, const Widget& f, Axis& varAxis, bool log
     return true;
 }
 
+void drawFunctionKeySymbol(const Context& ctx, DisplayList& out, const Widget& f, double x,
+                           double y, double width, double height) {
+    const SettingsGroup& line = group(f, QStringLiteral("Line"));
+    if (settingBool(line, QStringLiteral("hide")))
+        return;
+    if (const auto pen = ctx.stroke(line, true)) {
+        QPainterPath p;
+        p.moveTo(x, y + height / 2);
+        p.lineTo(x + width, y + height / 2);
+        out.strokePath(p, *pen);
+    }
+}
+
 QString drawFunction(const Context& ctx, DisplayList& out, const Widget& f, Axis& xa, Axis& ya,
                      const QRectF& posn) {
     const SettingsGroup& s = f.settings();
