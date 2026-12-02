@@ -60,6 +60,20 @@ public:
     void SetData(const QString& name, const QVariant& val, const QVariant& symerr = {},
                  const QVariant& negerr = {}, const QVariant& poserr = {});
     void SetDataText(const QString& name, const QVariant& val);
+    // SetDataExpression(name, val, symerr, negerr, poserr, linked,
+    // parametric): a dataset computed from expressions of other datasets.
+    // Unless linked, the values are computed now and stored. parametric
+    // is None or (min, max, steps) for the variable t.
+    void SetDataExpression(const QString& name, const QString& val, const QString& symerr = {},
+                           const QString& negerr = {}, const QString& poserr = {},
+                           bool linked = false, const QVariant& parametric = {});
+
+    // AddCustom(ctype, name, val, mode='appendalways'): ctype is
+    // "definition" (or "function", "constant"), "import", "color" or
+    // "colormap"; mode is "appendalways", "append" or "replace".
+    void AddCustom(const QString& ctype, const QString& name, const QVariant& val,
+                   const QString& mode = QStringLiteral("appendalways"));
+    void RemoveCustom(const QString& name);
     // SetDataRange(name, numsteps, val, symerr, negerr, poserr, linked)
     // with (start, stop) ranges; linked keeps it as a range when saved.
     void SetDataRange(const QString& name, int numsteps, const QVariant& val,
