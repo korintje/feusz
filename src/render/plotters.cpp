@@ -70,14 +70,72 @@ std::vector<std::pair<QString, QString>> affectedAxes(const Widget& p) {
 
 namespace {
 
-struct Values {
-    Column data;
-    std::optional<Column> serr, nerr, perr;
-};
+using Values = PlotData;
+
+} // namespace
+
+std::pair<std::vector<double>, std::vector<double>> PlotData::pointRanges() const {
+    std::vector<double> lo = data, hi = data;
+    for (size_t i = 0; i < data.size(); ++i) {
+        if (serr && i < serr->size()) {
+            lo[i] -= (*serr)[i];
+            hi[i] += (*serr)[i];
+        }
+        if (nerr && i < nerr->size())
+            lo[i] += (*nerr)[i];
+        if (perr && i < perr->size())
+            hi[i] += (*perr)[i];
+    }
+    return {lo, hi};
+}
+
+bool PlotData::invalid(size_t i) const {
+    if (!std::isfinite(data[i]))
+        return true;
+    for (const auto* e : {&serr, &nerr, &perr})
+        if (*e && i < (*e)->size() && !std::isfinite((**e)[i]))
+            return true;
+    return false;
+}
+
+PlotData PlotData::slice(size_t from, size_t to) const {
+    auto cut = [&](const std::vector<double>& v) {
+        const size_t a = std::min(from, v.size()), b = std::min(to, v.size());
+        return std::vector<double>(v.begin() + a, v.begin() + b);
+    };
+    PlotData out;
+    out.data = cut(data);
+    if (serr)
+        out.serr = cut(*serr);
+    if (nerr)
+        out.nerr = cut(*nerr);
+    if (perr)
+        out.perr = cut(*perr);
+    return out;
+}
+
+PlotData PlotData::select(const std::vector<size_t>& rows) const {
+    auto pick = [&](const std::vector<double>& v) {
+        std::vector<double> o;
+        for (size_t r : rows)
+            if (r < v.size())
+                o.push_back(v[r]);
+        return o;
+    };
+    PlotData out;
+    out.data = pick(data);
+    if (serr)
+        out.serr = pick(*serr);
+    if (nerr)
+        out.nerr = pick(*nerr);
+    if (perr)
+        out.perr = pick(*perr);
+    return out;
+}
 
 // Veusz DatasetExtended.getData() for 1D numbers. `unknown` is set if
 // an expression could not be evaluated (no Python in this build).
-std::optional<Values> datasetExtended(const Document& doc, const Setting* st, bool& unknown) {
+std::optional<PlotData> plotData(const Document& doc, const Setting* st, bool& unknown) {
     if (!st)
         return std::nullopt;
     const QVariant v = st->value();
@@ -106,7 +164,9 @@ std::optional<Values> datasetExtended(const Document& doc, const Setting* st, bo
     return out;
 }
 
-bool settingEmpty(const Setting* st) {
+namespace {
+
+bool settingEmptyImpl(const Setting* st) {
     if (!st)
         return true;
     const QVariant v = st->value();
@@ -148,6 +208,8 @@ void updateRangeAuto(const Values& d, std::array<double, 2>& range, bool noneg) 
 
 } // namespace
 
+bool settingEmpty(const Setting* st) { return settingEmptyImpl(st); }
+
 bool plotterRange(const Document& doc, const Widget& p, const QString& dep, bool logAxis,
                   std::array<double, 2>& range) {
     const QString t = p.typeName();
@@ -157,12 +219,12 @@ bool plotterRange(const Document& doc, const Widget& p, const QString& dep, bool
         const QString other = dep == QLatin1String("sx") ? QStringLiteral("yData") : QStringLiteral("xData");
         const Setting* st = p.settings().setting(own);
         bool unknown = false;
-        const auto data = datasetExtended(doc, st, unknown);
+        const auto data = plotData(doc, st, unknown);
         if (data && !data->data.empty()) {
             updateRangeAuto(*data, range, logAxis);
         } else if (settingEmpty(st)) {
             // no data: the other coordinate is plotted against its index
-            const auto o = datasetExtended(doc, p.settings().setting(other), unknown);
+            const auto o = plotData(doc, p.settings().setting(other), unknown);
             if (o && !o->data.empty()) {
                 range[0] = std::min(range[0], 1.0);
                 range[1] = std::max(range[1], double(o->data.size()));

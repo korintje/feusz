@@ -5,6 +5,8 @@
 #include "core/operations.h"
 #include "core/vszreader.h"
 #include "render/axisticks.h"
+#include "render/clip.h"
+#include "render/markers.h"
 #include "render/numberformat.h"
 #include "render/displaylist.h"
 #include "render/export.h"
@@ -357,6 +359,52 @@ private slots:
         QCOMPARE(l.minorticks.size(), size_t(3 * 8)); // 2..9 in each decade
     }
 
+    // Veusz' line and polygon clipping (qtloops)
+    void clipping() {
+        const QRectF box(0, 0, 10, 10);
+        QPointF a(-5, 5), b(15, 5);
+        QVERIFY(clipLine(box, a, b));
+        QCOMPARE(a, QPointF(0, 5));
+        QCOMPARE(b, QPointF(10, 5));
+        QPointF c(-5, -5), d(-1, 20);
+        QVERIFY(!clipLine(box, c, d));
+
+        // a polyline leaving and entering the box gives two parts
+        const QPolygonF zig{{1, 1}, {5, 5}, {5, 20}, {8, 20}, {8, 5}};
+        const auto parts = clipPolyline(box, zig);
+        QCOMPARE(parts.size(), 2);
+        QCOMPARE(parts[0], QPolygonF({{1, 1}, {5, 5}, {5, 10}}));
+        QCOMPARE(parts[1], QPolygonF({{8, 10}, {8, 5}}));
+
+        // a triangle cut by the box
+        const QPolygonF tri = clipPolygon(QPolygonF{{5, 5}, {15, 5}, {5, 15}}, box);
+        QCOMPARE(tri.boundingRect(), QRectF(5, 5, 5, 5));
+    }
+
+    // Veusz' marker shapes
+    void markers() {
+        QVERIFY(markerCodes().contains(QStringLiteral("circle")));
+        QVERIFY(markerCodes().size() > 80);
+        for (const QString& name : markerCodes())
+            QVERIFY2(markerShape(name, 3, 0.5).has_value(), qPrintable(name));
+        const auto circle = markerShape(QStringLiteral("circle"), 3, 0.5);
+        QVERIFY(circle->fill);
+        QCOMPARE(circle->path.boundingRect(), QRectF(-3, -3, 6, 6));
+        QVERIFY(!markerShape(QStringLiteral("linecross"), 3, 0.5)->fill);
+        QVERIFY(!markerShape(QStringLiteral("nonsense"), 3, 0.5));
+        QCOMPARE(markerAreaScale(QStringLiteral("square")), 0.886);
+
+        // markers at points, leaving out repeats and points outside
+        DisplayList out;
+        MarkerStyle style;
+        style.name = QStringLiteral("square");
+        style.size = 2;
+        style.fill = Fill{Qt::red};
+        plotMarkers(out, {10, 10, 20, 500}, {10, 10, 20, 20}, style, QRectF(0, 0, 100, 100));
+        QCOMPARE(out.items().size(), size_t(2));
+        QCOMPARE(std::get<PathItem>(out.items()[1]).path.boundingRect(), QRectF(18, 18, 4, 4));
+    }
+
     // Veusz formatNumber()
     void numberFormat() {
         const QString minus = QString(QChar(0x2212));
@@ -493,7 +541,7 @@ private slots:
     // Veusz' self-test metrics, against Veusz' own self-test rendering.
     // Everything Feusz draws must be found there; how much of Veusz'
     // drawing Feusz covers is reported (FEUSZ_COMPARE_VERBOSE=1 for
-    // details).
+    // details, FEUSZ_COMPARE_DUMP=<example> for all units of one).
     void veuszComparison() {
         const QDir golden(QStringLiteral(FEUSZ_GOLDEN_DIR));
         const QStringList files =
@@ -519,6 +567,21 @@ private slots:
             options.metrics = &selfTestMetrics();
             const auto feusz = test::listUnits(renderPage(doc, *ps[0], options).list);
             const test::Comparison c = test::compareUnits(feusz, veusz);
+            // FEUSZ_COMPARE_DUMP=<example>: every Feusz unit, all points
+            if (qEnvironmentVariable("FEUSZ_COMPARE_DUMP") == name) {
+                for (const test::Unit& u : feusz) {
+                    QString pts;
+                    for (const QPointF& p : u.points)
+                        pts += QStringLiteral(" %1,%2").arg(p.x(), 0, 'f', 2).arg(p.y(), 0, 'f', 2);
+                    qInfo("  feusz %s:%s", qPrintable(u.describe()), qPrintable(pts));
+                }
+                for (const test::Unit& u : veusz) {
+                    QString pts;
+                    for (const QPointF& p : u.points)
+                        pts += QStringLiteral(" %1,%2").arg(p.x(), 0, 'f', 2).arg(p.y(), 0, 'f', 2);
+                    qInfo("  veusz %s:%s", qPrintable(u.describe()), qPrintable(pts));
+                }
+            }
             ++compared;
             feuszTotal += c.feuszUnits;
             veuszTotal += c.veuszUnits;

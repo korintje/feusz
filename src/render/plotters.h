@@ -12,6 +12,7 @@
 
 namespace feusz {
 class Document;
+class Setting;
 class Widget;
 } // namespace feusz
 
@@ -35,6 +36,24 @@ std::vector<std::pair<QString, QString>> affectedAxes(const Widget& plotter);
 // Returns false if Feusz cannot compute it for this plotter type yet.
 bool plotterRange(const Document& doc, const Widget& plotter, const QString& dep, bool logAxis,
                   std::array<double, 2>& range);
+
+// The values of a Veusz DatasetExtended setting (a dataset name, an
+// expression or a list of numbers), with errors if any.
+struct PlotData {
+    std::vector<double> data;
+    std::optional<std::vector<double>> serr, nerr, perr;
+    bool hasErrors() const { return serr || nerr || perr; }
+    // Veusz Dataset1D.getPointRanges(): (minima, maxima)
+    std::pair<std::vector<double>, std::vector<double>> pointRanges() const;
+    // Veusz invalidDataPoints(): data or an error not finite
+    bool invalid(size_t i) const;
+    PlotData slice(size_t from, size_t to) const;
+    PlotData select(const std::vector<size_t>& rows) const;
+};
+// nullopt if there is nothing; `unknown` is set if Feusz cannot know the
+// values (no Python in this build).
+std::optional<PlotData> plotData(const Document& doc, const Setting* setting, bool& unknown);
+bool settingEmpty(const Setting* setting);
 
 // Veusz page.defaultrange: no data yet
 constexpr std::array<double, 2> kDefaultRange{1e99, -1e99};

@@ -10,6 +10,9 @@ add_library(feusz_render STATIC
     numberformat.h numberformat.cpp
     axis.h axis.cpp
     plotters.h plotters.cpp
+    clip.h clip.cpp
+    markers.h markers.cpp markershapes.inc
+    xyplot.h xyplot.cpp
     renderer.h renderer.cpp
     export.h export.cpp
 )
