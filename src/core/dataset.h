@@ -163,6 +163,27 @@ private:
     Axis m_x, m_y;
 };
 
+// An n-dimensional array of numbers (Veusz DatasetND), stored in
+// row-major order.
+class DatasetND final : public Dataset {
+public:
+    // Throws feusz::Error if the data do not fill the shape.
+    DatasetND(std::vector<qsizetype> shape, Column data);
+
+    QString veuszClass() const override { return QStringLiteral("DatasetND"); }
+    int dimensions() const override { return -1; } // Veusz: any number
+    QString dataType() const override { return QStringLiteral("numeric"); }
+    qsizetype size() const override { return qsizetype(m_data.size()); }
+    QString saveText(const QString& name) const override;
+
+    const std::vector<qsizetype>& shape() const { return m_shape; }
+    const Column& data() const { return m_data; }
+
+private:
+    std::vector<qsizetype> m_shape;
+    Column m_data;
+};
+
 class LinkedFile;
 
 // A dataset in a document with its tags (sorted, unique) and the file
