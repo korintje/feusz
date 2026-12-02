@@ -101,5 +101,7 @@ private:
 QString settingString(const SettingsGroup& group, const QString& name, const QString& def = {});
 bool settingBool(const SettingsGroup& group, const QString& name, bool def = false);
 double settingNumber(const SettingsGroup& group, const QString& name, double def = 0);
+// A Veusz FloatOrAuto setting: nullopt for "Auto"
+std::optional<double> floatOrAuto(const SettingsGroup& group, const QString& name);
 
 } // namespace feusz::render

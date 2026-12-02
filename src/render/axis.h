@@ -48,6 +48,8 @@ public:
     // Veusz dataToPlotterCoords() (after updateLocation()): data values,
     // multiplied by the axis' datascale, to page coordinates
     std::vector<double> dataToPlotter(const std::vector<double>& values) const;
+    // Veusz plotterToDataCoords(): page coordinates to data values
+    std::vector<double> plotterToData(const std::vector<double>& coords) const;
     double parr1() const { return m_parr1; }
     double parr2() const { return m_parr2; }
 

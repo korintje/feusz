@@ -68,6 +68,15 @@ std::vector<std::pair<QString, QString>> affectedAxes(const Widget& p) {
     return {{x, QStringLiteral("sx")}, {y, QStringLiteral("sy")}};
 }
 
+std::vector<std::pair<QString, QString>> requiredAxes(const Widget& p) {
+    if (p.typeName() != QLatin1String("function"))
+        return {};
+    const SettingsGroup& s = p.settings();
+    if (settingString(s, QStringLiteral("variable"), QStringLiteral("x")) == QLatin1String("x"))
+        return {{QStringLiteral("both"), settingString(s, QStringLiteral("xAxis"), QStringLiteral("x"))}};
+    return {{QStringLiteral("both"), settingString(s, QStringLiteral("yAxis"), QStringLiteral("y"))}};
+}
+
 namespace {
 
 using Values = PlotData;

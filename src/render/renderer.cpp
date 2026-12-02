@@ -2,6 +2,7 @@
 #include "render/renderer.h"
 
 #include "render/axis.h"
+#include "render/functionplot.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/xyplot.h"
@@ -10,6 +11,7 @@
 #include "core/setting.h"
 #include "core/widget.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -82,7 +84,7 @@ public:
                 a->draw(m_out, parent, outer);
             return;
         }
-        if (type == QLatin1String("xy")) {
+        if (type == QLatin1String("xy") || type == QLatin1String("function")) {
             drawPlotter(w, parent);
             return;
         }
@@ -216,48 +218,203 @@ private:
     // Veusz AxisDependHelper (page.py): the automatic ranges of the axes
     // from the data of the plotters using them. Axes whose range depends
     // on a plotter Feusz cannot measure yet are not drawn.
+    // Veusz AxisDependHelper: the automatic ranges of the axes from the
+    // plotters, in the order of their dependencies (functions need the
+    // range of their variable's axis first). Nodes are axes (no
+    // dependency name) and plotters with a dependency name.
+    struct Node {
+        const Widget* w;
+        QString dep;
+        bool operator==(const Node& o) const { return w == o.w && dep == o.dep; }
+        bool operator<(const Node& o) const { return w != o.w ? w < o.w : dep < o.dep; }
+    };
+    using Pair = std::pair<Node, Node>; // the first is needed by the second
+
+    // Veusz topological_sort(): (ordered, cyclic)
+    static std::pair<std::vector<Node>, std::vector<Node>> topologicalSort(
+        const std::vector<Pair>& pairs) {
+        std::vector<Node> tailKeys, headKeys;
+        std::map<Node, std::vector<Node>> tails;
+        std::map<Node, int> numHeads;
+        for (const auto& [h, t] : pairs) {
+            if (!numHeads.count(t))
+                headKeys.push_back(t);
+            ++numHeads[t];
+            if (!tails.count(h))
+                tailKeys.push_back(h);
+            tails[h].push_back(t);
+        }
+        std::vector<Node> ordered;
+        for (const Node& h : tailKeys)
+            if (!numHeads.count(h))
+                ordered.push_back(h);
+        for (size_t i = 0; i < ordered.size(); ++i) {
+            const auto it = tails.find(ordered[i]);
+            if (it == tails.end())
+                continue;
+            for (const Node& t : it->second)
+                if (--numHeads[t] == 0)
+                    ordered.push_back(t);
+        }
+        std::vector<Node> cyclic;
+        for (const Node& n : headKeys)
+            if (numHeads[n] > 0)
+                cyclic.push_back(n);
+        return {ordered, cyclic};
+    }
+
+    static bool isLinkedAxis(const Widget& w) {
+        return w.typeName() == QLatin1String("axis-function") &&
+               settingBool(w.settings(), QStringLiteral("linked"));
+    }
+    // Veusz AxisFunction.getLinkedAxis()
+    static const Widget* linkedAxis(const Widget& w) {
+        if (!isLinkedAxis(w))
+            return nullptr;
+        const Widget* l = lookupAxis(w, settingString(w.settings(), QStringLiteral("linkedaxis")));
+        return l == &w ? nullptr : l;
+    }
+    // Veusz _resolveLinkedAxis()
+    static const Widget* resolveLinkedAxis(const Widget* axis) {
+        std::set<const Widget*> seen;
+        while (axis && isLinkedAxis(*axis)) {
+            seen.insert(axis);
+            axis = linkedAxis(*axis);
+            if (seen.count(axis))
+                return nullptr;
+        }
+        return axis;
+    }
+
     void findAxisRanges(const Widget& page) {
-        struct Dep {
-            const Widget* plotter;
-            QString dep;
-        };
-        std::vector<std::pair<const Widget*, std::vector<Dep>>> deps;
+        std::map<Node, std::vector<Node>> deps;
+        std::vector<Pair> pairs;
+        std::map<const Widget*, std::array<double, 2>> ranges;
+        std::vector<const Widget*> rangeOrder;
+        std::map<const Widget*, const Widget*> toLinked; // axis -> axis-function linked to it
+
+        // Veusz recursivePlotterSearch()
         std::function<void(const Widget&)> search = [&](const Widget& w) {
             if (isPlotter(w)) {
                 for (const auto& [axname, dep] : affectedAxes(w)) {
                     const Widget* axis = lookupAxis(w, axname);
-                    if (!axis)
-                        continue;
-                    Axis* a = axisFor(*axis);
-                    if (!a || !a->usesAutoRange())
-                        continue;
-                    auto it = std::find_if(deps.begin(), deps.end(),
-                                           [&](const auto& d) { return d.first == axis; });
-                    if (it == deps.end()) {
-                        deps.emplace_back(axis, std::vector<Dep>{});
-                        it = deps.end() - 1;
+                    const Widget* resolved = axis ? resolveLinkedAxis(axis) : nullptr;
+                    if (resolved && axisFor(*resolved)->usesAutoRange()) {
+                        deps[{axis, {}}].push_back({&w, dep});
+                        pairs.push_back({{&w, dep}, {resolved, {}}});
                     }
-                    it->second.push_back(Dep{&w, dep});
+                }
+                for (const auto& [dep, axname] : requiredAxes(w)) {
+                    const Widget* axis = lookupAxis(w, axname);
+                    const Widget* resolved = axis ? resolveLinkedAxis(axis) : nullptr;
+                    if (resolved && axisFor(*resolved)->usesAutoRange()) {
+                        deps[{&w, dep}].push_back({axis, {}});
+                        pairs.push_back({{resolved, {}}, {&w, dep}});
+                    }
                 }
             } else if (isAxisWidget(w)) {
-                axisFor(w);
+                if (isLinkedAxis(w)) {
+                    if (const Widget* l = linkedAxis(w))
+                        toLinked[l] = &w;
+                } else {
+                    axisFor(w);
+                    ranges[&w] = kDefaultRange;
+                    rangeOrder.push_back(&w);
+                }
             }
             for (const auto& c : w.children())
                 search(*c);
         };
         search(page);
-        for (const auto& [axisWidget, list] : deps) {
-            Axis* a = axisFor(*axisWidget);
-            std::array<double, 2> range = kDefaultRange;
-            for (const Dep& d : list) {
-                if (settingBool(d.plotter->settings(), QStringLiteral("hide")))
-                    continue;
-                if (!plotterRange(m_ctx.document(), *d.plotter, d.dep, a->log(), range))
-                    m_unknownRange[axisWidget] = d.plotter->typeName();
+
+        auto updateAxisAutoRange = [&](const Widget* axis) {
+            const auto r = ranges.at(axis);
+            axisFor(*axis)->setAutoRange(r == kDefaultRange
+                                             ? std::nullopt
+                                             : std::optional<std::array<double, 2>>(r));
+            ranges.erase(axis);
+        };
+        // Veusz _updateRangeFromPlotter()
+        auto rangeFromPlotter = [&](const Widget* axis, const Widget& plotter, const QString& dep) {
+            if (isLinkedAxis(*axis)) {
+                // the range would go through the inverse of the function
+                if (const Widget* real = resolveLinkedAxis(axis))
+                    m_unknownRange[real] = QStringLiteral("axis-function");
+                return;
             }
-            if (range != kDefaultRange)
-                a->setAutoRange(range);
+            const auto it = ranges.find(axis);
+            if (it == ranges.end())
+                return;
+            bool known = true;
+            if (plotter.typeName() == QLatin1String("function")) {
+                const auto req = requiredAxes(plotter);
+                const Widget* var = lookupAxis(plotter, req.front().second);
+                if (var && (var->typeName() != QLatin1String("axis") || m_unknownRange.count(var) ||
+                            !axisFor(*var)->unsupported().isEmpty()))
+                    known = false;
+                else if (var)
+                    known = functionRange(m_ctx.document(), plotter, *axisFor(*var),
+                                          axisFor(*axis)->log(), it->second);
+            } else {
+                known = plotterRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(),
+                                     it->second);
+            }
+            if (!known)
+                m_unknownRange[axis] = plotter.typeName();
+        };
+        // Veusz processWidgetDeps()
+        auto processWidgetDeps = [&](const Node& node) {
+            for (const Node& d : deps[node]) {
+                if (isPlotter(*d.w)) {
+                    if (!settingBool(d.w->settings(), QStringLiteral("hide")))
+                        rangeFromPlotter(node.w, *d.w, d.dep);
+                } else if (isAxisWidget(*d.w)) {
+                    const Widget* axis = resolveLinkedAxis(d.w);
+                    if (axis && ranges.count(axis))
+                        updateAxisAutoRange(axis);
+                }
+            }
+        };
+
+        // Veusz processDepends(), breakCycles()
+        std::vector<Node> ordered;
+        while (true) {
+            auto [o, cyclic] = topologicalSort(pairs);
+            if (cyclic.empty()) {
+                ordered = std::move(o);
+                break;
+            }
+            size_t numCyclic = cyclic.size();
+            std::ptrdiff_t best = -1;
+            for (size_t i = 0; i < pairs.size(); ++i) {
+                if (isAxisWidget(*pairs[i].first.w) && pairs[i].first.dep.isEmpty())
+                    continue;
+                std::vector<Pair> p = pairs;
+                p.erase(p.begin() + std::ptrdiff_t(i));
+                const size_t n = topologicalSort(p).second.size();
+                if (n <= numCyclic) {
+                    numCyclic = n;
+                    best = std::ptrdiff_t(i);
+                }
+            }
+            const size_t idx = best < 0 ? pairs.size() - 1 : size_t(best);
+            const Pair p = pairs[idx];
+            pairs.erase(pairs.begin() + std::ptrdiff_t(idx));
+            auto& list = deps[p.second];
+            if (const auto it = std::find(list.begin(), list.end(), p.first); it != list.end())
+                list.erase(it);
         }
+        for (Node dep : ordered) {
+            processWidgetDeps(dep);
+            while (toLinked.count(dep.w)) {
+                dep = Node{toLinked.at(dep.w), {}};
+                processWidgetDeps(dep);
+            }
+        }
+        // Veusz findAxisRanges()
+        for (const Widget* axis : rangeOrder)
+            if (ranges.count(axis))
+                updateAxisAutoRange(axis);
     }
 
     Axis* axisFor(const Widget& w) {
@@ -303,7 +460,9 @@ private:
         const auto it = m_autoIndex.find(&w);
         m_ctx.setAutoColor(it == m_autoIndex.end() ? QStringLiteral("foreground")
                                                    : m_ctx.colors().indexName(it->second + 1));
-        const QString why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
+        const QString why = w.typeName() == QLatin1String("function")
+                                ? drawFunction(m_ctx, m_out, w, *xa, *ya, posn)
+                                : drawXY(m_ctx, m_out, w, *xa, *ya, posn);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
         if (!why.isEmpty())
             m_skipped.insert(why);
