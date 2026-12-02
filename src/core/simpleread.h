@@ -37,6 +37,24 @@ struct SimpleReadResult {
 SimpleReadResult simpleRead(const QString& descriptor, const QString& text,
                             const SimpleReadOptions& options = {});
 
+struct Read2DOptions {
+    std::optional<Dataset2D::Range> xrange, yrange;
+    bool invertRows = false, invertCols = false, transpose = false, gridAtEdge = false;
+    QString prefix, suffix;
+};
+
+// Veusz SimpleRead2D: read one matrix per name from `text`, each ended by
+// a blank line. Lines such as "xrange 0 1", "xedge ...", "ycent ...",
+// "invertrows", "transpose" and "gridatedge" set options. Throws
+// feusz::Error for data that cannot be read.
+std::map<QString, std::shared_ptr<const Dataset>> read2D(const QStringList& names,
+                                                         const QString& text,
+                                                         const Read2DOptions& options = {});
+
+// Veusz utils.checkOrder(): 1 ascending, -1 descending, 0 neither (or
+// not finite).
+int checkOrder(const Column& values);
+
 // Python float() applied to a string; nullopt if Python would raise.
 std::optional<double> pyFloatFromString(const QString& text);
 

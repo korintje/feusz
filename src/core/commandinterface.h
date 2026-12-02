@@ -65,6 +65,18 @@ public:
     // names of the datasets read.
     QStringList ImportString(const QString& descriptor, const QString& dstring,
                              bool useblocks = false);
+    // SetData2D(name, data, xrange, yrange, xedge, yedge, xcent, ycent):
+    // data is a sequence of rows, the first with the lowest y.
+    void SetData2D(const QString& name, const QVariant& data, const QVariant& xrange = {},
+                   const QVariant& yrange = {}, const QVariant& xedge = {},
+                   const QVariant& yedge = {}, const QVariant& xcent = {},
+                   const QVariant& ycent = {});
+    // ImportString2D(datasetnames, dstring, xrange=None, yrange=None,
+    // invertrows=None, invertcols=None, transpose=None)
+    QStringList ImportString2D(const QVariant& datasetnames, const QString& dstring,
+                               const QVariant& xrange = {}, const QVariant& yrange = {},
+                               bool invertrows = false, bool invertcols = false,
+                               bool transpose = false);
     void TagDatasets(const QString& tag, const QVariant& datasets);
     QStringList GetDatasets() const;
 
