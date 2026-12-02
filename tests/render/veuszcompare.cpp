@@ -452,7 +452,8 @@ bool matches(const Unit& f, const Unit& v, double tol) {
         return false;
     if (f.kind != Unit::Image && !sameColor(f.color, v.color))
         return false;
-    if (f.kind == Unit::Stroke && std::abs(f.width - v.width) > 0.05)
+    // (Veusz writes widths in pixels truncated to one decimal: 0.08pt)
+    if (f.kind == Unit::Stroke && std::abs(f.width - v.width) > 0.085)
         return false;
     if (f.kind == Unit::Text &&
         (f.text != v.text || f.size != v.size ||
