@@ -69,6 +69,25 @@ public:
     // feusz::Error.
     virtual Grid evaluate2D(const Document& doc, const QString& kind, const QVariantList& args,
                             QStringList& log) = 0;
+
+    // Dataset plugins (Veusz DatasetPlugin and DatasetPluginManager).
+    virtual bool hasDatasetPlugin(const QString& name) = 0;
+    struct PluginOutput {
+        QString name;
+        QString kind; // 1d, 2d, nd, text or date
+        std::shared_ptr<const Dataset> values; // null unless computed
+    };
+    struct PluginResult {
+        QVariantMap fields; // with defaults for those not given
+        std::vector<PluginOutput> outputs;
+    };
+    // Runs plugin `name` with `fields`; without `compute` only the fields
+    // and the names and kinds of the outputs. Problems while computing go
+    // to `log` (the outputs are then empty); throws feusz::Error if the
+    // plugin is unknown or rejects its fields.
+    virtual PluginResult datasetPlugin(const Document& doc, const QString& name,
+                                       const QVariantMap& fields, bool compute,
+                                       QStringList& log) = 0;
 };
 
 void setExpressionEvaluator(ExpressionEvaluator* evaluator);

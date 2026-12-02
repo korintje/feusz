@@ -339,4 +339,107 @@ QString DatasetFiltered::saveTextIn(const Document& doc, const QString& name) co
     return QStringLiteral("FilterDatasets(%1)\n").arg(args.join(QStringLiteral(", ")));
 }
 
+// --------------------------------------------------------------------------
+// Dataset plugins
+
+QString DatasetPluginOutput::veuszClass() const {
+    const QString& k = kind();
+    return k == QLatin1String("2d")     ? QStringLiteral("Dataset2DPlugin")
+           : k == QLatin1String("nd")   ? QStringLiteral("DatasetNDPlugin")
+           : k == QLatin1String("text") ? QStringLiteral("DatasetTextPlugin")
+           : k == QLatin1String("date") ? QStringLiteral("DatasetDateTimePlugin")
+                                        : QStringLiteral("Dataset1DPlugin");
+}
+
+int DatasetPluginOutput::dimensions() const {
+    const QString& k = kind();
+    return k == QLatin1String("2d") ? 2 : k == QLatin1String("nd") ? -1 : 1;
+}
+
+QString DatasetPluginOutput::dataType() const {
+    const QString& k = kind();
+    return k == QLatin1String("text")   ? QStringLiteral("text")
+           : k == QLatin1String("date") ? QStringLiteral("date")
+                                        : QStringLiteral("numeric");
+}
+
+namespace {
+
+std::shared_ptr<const Dataset> emptyOfKind(const QString& kind) {
+    if (kind == QLatin1String("2d"))
+        return std::make_shared<Dataset2D>(std::vector<Column>{}, Dataset2D::Range{0.0, 1.0},
+                                           Dataset2D::Range{0.0, 1.0}, std::nullopt,
+                                           std::nullopt, std::nullopt, std::nullopt);
+    if (kind == QLatin1String("nd"))
+        return std::make_shared<DatasetND>(std::vector<qsizetype>{0}, Column{});
+    if (kind == QLatin1String("text"))
+        return std::make_shared<DatasetText>(QStringList{});
+    if (kind == QLatin1String("date"))
+        return std::make_shared<DatasetDateTime>(Column{});
+    return emptyDataset();
+}
+
+} // namespace
+
+// Veusz DatasetPluginManager.update(): the plugin runs once for all its
+// outputs after each change of the document
+std::shared_ptr<const Dataset> DatasetPluginOutput::compute(const Document& doc,
+                                                            QStringList& log) const {
+    PluginCall& c = *m_call;
+    if (c.doc != &doc || c.changeset != doc.changeset()) {
+        c.values.assign(size_t(c.kinds.size()), nullptr);
+        c.log.clear();
+        ExpressionEvaluator* evaluator = expressionEvaluator();
+        if (!evaluator) {
+            c.log << QStringLiteral("Dataset plugin '%1' not run: this build of Feusz has no Python")
+                         .arg(c.plugin);
+        } else {
+            try {
+                ExpressionEvaluator::PluginResult r =
+                    evaluator->datasetPlugin(doc, c.plugin, c.fields, true, c.log);
+                for (size_t i = 0; i < r.outputs.size() && i < c.values.size(); ++i)
+                    if (r.outputs[i].kind == c.kinds[qsizetype(i)])
+                        c.values[i] = std::move(r.outputs[i].values);
+            } catch (const Error& e) {
+                c.log << e.message();
+            }
+        }
+        c.doc = &doc;
+        c.changeset = doc.changeset();
+    }
+    log << c.log;
+    const auto& v = c.values[size_t(m_index)];
+    return v ? v : emptyOfKind(kind());
+}
+
+// Veusz _DatasetPlugin.saveDataRelationToText() and
+// DatasetPluginManager.saveToFile()
+QString DatasetPluginOutput::saveTextIn(const Document& doc, const QString& name) const {
+    const PluginCall& c = *m_call;
+    auto currentName = [&](const Dataset* ds) -> std::optional<QString> {
+        for (const auto& [other, entry] : doc.datasets())
+            if (entry.dataset.get() == ds)
+                return other;
+        return std::nullopt;
+    };
+    for (const Dataset* ds : c.outputs) {
+        if (!currentName(ds))
+            continue;
+        if (ds != this)
+            return {};
+        break;
+    }
+    Q_UNUSED(name);
+    QVariantMap renamed;
+    for (size_t i = 0; i < c.outputs.size(); ++i) {
+        const std::optional<QString> now = currentName(c.outputs[i]);
+        if (now != c.names[qsizetype(i)])
+            renamed[c.names[qsizetype(i)]] = now ? QVariant(*now) : QVariant();
+    }
+    QStringList args{pyReprString(c.plugin), pyRepr(c.fields)};
+    if (!renamed.isEmpty())
+        args << QStringLiteral("datasetnames=") + pyRepr(renamed);
+    return QStringLiteral("DatasetPlugin(%1)\n").arg(args.join(QStringLiteral(", ")));
+}
+
 } // namespace feusz

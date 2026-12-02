@@ -11,10 +11,10 @@ runtime.
 > command interface, loading and saving of `.vsz`/`.fsz` documents, static
 > datasets (numbers with errors, text, dates, ranges, 2D and n-dimensional
 > data), data files linked from text, CSV, 2D and nD imports, 1D and 2D
-> expression datasets, histograms, filtered datasets and custom definitions,
-> an embedded Python that runs documents written as Python programs, and a GUI
-> shell exist; dataset plugins and plot rendering are being built. Feusz is
-> not usable for real work yet.
+> expression datasets, histograms, filtered datasets, Veusz' dataset plugins
+> and custom definitions, an embedded Python that runs documents written as
+> Python programs, and a GUI shell exist; plot rendering is being built.
+> Feusz is not usable for real work yet.
 
 ## Goals
 

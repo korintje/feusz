@@ -281,6 +281,36 @@ void CommandInterface::CreateHistogram(const QString& inexpr, const QString& out
             std::move(out), QStringLiteral("make histogram")));
 }
 
+// Veusz OperationDatasetPlugin
+void CommandInterface::DatasetPlugin(const QString& pluginname, const QVariantMap& fields,
+                                     const QVariantMap& datasetnames) {
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    if (!evaluator)
+        throw Error(QStringLiteral("Dataset plugins need Python, which this build of Feusz does "
+                                   "not have"));
+    QStringList log;
+    const ExpressionEvaluator::PluginResult setup =
+        evaluator->datasetPlugin(m_doc, pluginname, fields, false, log);
+    auto call = std::make_shared<PluginCall>();
+    call->plugin = pluginname;
+    call->fields = setup.fields;
+    OperationDatasetsSet::Datasets out;
+    for (const auto& o : setup.outputs) {
+        auto ds = std::make_shared<DatasetPluginOutput>(call, int(call->names.size()));
+        call->names << o.name;
+        call->kinds << o.kind;
+        call->outputs.push_back(ds.get());
+        QVariant name = o.name;
+        if (datasetnames.contains(o.name))
+            name = datasetnames.value(o.name);
+        if (name.isValid() && !name.isNull())
+            out[name.toString()] = std::move(ds);
+    }
+    if (!out.empty())
+        m_doc.applyOperation(
+            std::make_unique<OperationDatasetsSet>(std::move(out), pluginname));
+}
+
 // Veusz OperationDatasetsFilter
 void CommandInterface::FilterDatasets(const QString& filterexpr, const QStringList& datasets,
                                       const QString& prefix, const QString& suffix, bool invert,
