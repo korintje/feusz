@@ -13,7 +13,10 @@ runtime.
 > data), data files linked from text, CSV, 2D and nD imports, 1D and 2D
 > expression datasets, histograms, filtered datasets, Veusz' dataset plugins
 > and custom definitions, an embedded Python that runs documents written as
-> Python programs, and a GUI shell exist; plot rendering is being built.
+> Python programs, and a GUI shell exist. Rendering has begun: pages
+> are drawn into display lists, shown in the GUI and exported to PDF,
+> SVG and bitmaps; so far only page and graph backgrounds and frames are
+> drawn (axes, plots and text are next).
 > Feusz is not usable for real work yet.
 
 ## Goals

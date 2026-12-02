@@ -12,6 +12,7 @@
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #include "core/widget.h"
+#include "render/export.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "python/runtime.h"
 #endif
@@ -136,6 +137,9 @@ void MainWindow::createActions() {
     file->addSeparator();
     file->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::save);
     file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
+    file->addSeparator();
+    file->addAction(tr("&Export..."), QKeySequence(tr("Ctrl+Shift+E")), this,
+                    &MainWindow::exportDialog);
     file->addSeparator();
     file->addAction(tr("&Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
 
@@ -436,6 +440,36 @@ void MainWindow::onSelectionChanged() {
         page = m_doc->root()->children().front().get();
     m_pageView->setPagePath(page ? page->path() : QString());
     updateActions();
+}
+
+QString MainWindow::exportPage(const QString& filename) {
+    const render::DisplayList& list = m_pageView->displayList();
+    if (list.pageSize().isEmpty())
+        return tr("There is no page to export");
+    render::ExportOptions options;
+    options.title = QFileInfo(m_filename).completeBaseName();
+    return render::exportList(list, filename, options);
+}
+
+void MainWindow::exportDialog() {
+    // Veusz suggests the document's name with the last format used
+    static QString lastSuffix = QStringLiteral("pdf");
+    const QFileInfo doc(m_filename);
+    const QString base = m_filename.isEmpty() ? tr("untitled") : doc.completeBaseName();
+    const QString dir = m_filename.isEmpty() ? QString() : doc.absolutePath();
+    const QString filters = tr("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;"
+                               "BMP image (*.bmp);;TIFF image (*.tif *.tiff)");
+    const QString filename = QFileDialog::getSaveFileName(
+        this, tr("Export page"), QDir(dir).filePath(base + QLatin1Char('.') + lastSuffix), filters);
+    if (filename.isEmpty())
+        return;
+    const QString error = exportPage(filename);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, tr("Export failed"), error);
+        return;
+    }
+    lastSuffix = QFileInfo(filename).suffix().toLower();
+    statusBar()->showMessage(tr("Exported %1").arg(QDir::toNativeSeparators(filename)), 5000);
 }
 
 void MainWindow::updateActions() {

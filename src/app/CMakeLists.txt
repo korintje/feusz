@@ -8,7 +8,7 @@ add_library(feusz_gui STATIC
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(feusz_gui PUBLIC Feusz::core Qt6::Gui Qt6::Widgets)
+target_link_libraries(feusz_gui PUBLIC Feusz::core Feusz::render Qt6::Gui Qt6::Widgets)
 feusz_set_warnings(feusz_gui)
 if(FEUSZ_WITH_PYTHON)
     target_link_libraries(feusz_gui PUBLIC Feusz::python)

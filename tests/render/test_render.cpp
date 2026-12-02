@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The render module: distances, colours, line styles, the display list,
+// QPainter replay, the SVG writer and export.
+#include "core/document.h"
+#include "core/operations.h"
+#include "core/vszreader.h"
+#include "render/displaylist.h"
+#include "render/export.h"
+#include "render/painter.h"
+#include "render/renderer.h"
+#include "render/style.h"
+#include "render/svgwriter.h"
+
+#include <QDir>
+#include <QPainter>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QXmlStreamReader>
+
+#ifdef FEUSZ_HAVE_QTSVG
+#include <QSvgRenderer>
+#endif
+
+#include <cmath>
+
+using namespace feusz;
+using namespace feusz::render;
+
+namespace {
+
+int countElements(const QByteArray& svg, const QString& name) {
+    QXmlStreamReader r(svg);
+    int n = 0;
+    while (!r.atEnd())
+        if (r.readNext() == QXmlStreamReader::StartElement && r.name() == name)
+            ++n;
+    return n;
+}
+
+// mean absolute difference per channel, 0..255
+double meanDiff(const QImage& a, const QImage& b) {
+    const QImage x = a.convertToFormat(QImage::Format_ARGB32);
+    const QImage y = b.convertToFormat(QImage::Format_ARGB32);
+    if (x.size() != y.size())
+        return 255;
+    double sum = 0;
+    for (int j = 0; j < x.height(); ++j)
+        for (int i = 0; i < x.width(); ++i) {
+            const QRgb p = x.pixel(i, j), q = y.pixel(i, j);
+            sum += std::abs(qRed(p) - qRed(q)) + std::abs(qGreen(p) - qGreen(q)) +
+                   std::abs(qBlue(p) - qBlue(q)) + std::abs(qAlpha(p) - qAlpha(q));
+        }
+    return sum / (4.0 * x.width() * x.height());
+}
+
+DisplayList sampleList(bool withClip = true) {
+    DisplayList list(QSizeF(200, 100));
+    QPainterPath page;
+    page.addRect(0, 0, 200, 100);
+    list.fillPath(page, Qt::white);
+    QPainterPath box;
+    box.addRect(20, 20, 80, 60);
+    Stroke s;
+    s.color = QColor(0, 0, 255);
+    s.width = 4;
+    s.join = Join::Miter;
+    list.drawPath(box, Fill{QColor(255, 0, 0, 128)}, s);
+    QPainterPath circle;
+    circle.addEllipse(QPointF(150, 50), 30, 30);
+    if (withClip) {
+        list.beginClip(circle);
+        QPainterPath big;
+        big.addRect(110, 0, 90, 100);
+        list.fillPath(big, QColor(0, 160, 0));
+        list.endClip();
+    } else {
+        list.fillPath(circle, QColor(0, 160, 0));
+    }
+    Stroke dash;
+    dash.width = 2;
+    dash.cap = Cap::Flat;
+    dash.dashes = {8, 4};
+    QPainterPath line;
+    line.moveTo(10, 95);
+    line.lineTo(190, 95);
+    list.strokePath(line, dash);
+    return list;
+}
+
+} // namespace
+
+class TestRender : public QObject {
+    Q_OBJECT
+
+private slots:
+    void distances() {
+        const double maxdim = 500;
+        QCOMPARE(distanceToPt(QStringLiteral("1cm"), maxdim).value(), 720.0 / 25.4);
+        QCOMPARE(distanceToPt(QStringLiteral("10mm"), maxdim).value(), 720.0 / 25.4);
+        QCOMPARE(distanceToPt(QStringLiteral("2pt"), maxdim).value(), 2.0);
+        QCOMPARE(distanceToPt(QStringLiteral(" 1.5in "), maxdim).value(), 108.0);
+        QCOMPARE(distanceToPt(QStringLiteral("1inch"), maxdim).value(), 72.0);
+        QCOMPARE(distanceToPt(QStringLiteral("2\""), maxdim).value(), 144.0);
+        QCOMPARE(distanceToPt(QStringLiteral("10%"), maxdim).value(), 50.0);
+        QCOMPARE(distanceToPt(QStringLiteral("1/4"), maxdim).value(), 125.0);
+        QCOMPARE(distanceToPt(QStringLiteral("0.1"), maxdim).value(), 50.0);
+        QCOMPARE(distanceToPt(QStringLiteral("5"), maxdim).value(), 5.0); // points
+        QCOMPARE(distanceToPt(QStringLiteral("-0.5cm"), maxdim).value(), -360.0 / 25.4);
+        QCOMPARE(distanceToPt(QStringLiteral(".5pt"), maxdim).value(), 0.5);
+        QVERIFY(!distanceToPt(QStringLiteral("Auto"), maxdim));
+        QVERIFY(!distanceToPt(QStringLiteral("1 furlong"), maxdim));
+        QVERIFY(!distanceToPt(QString(), maxdim));
+    }
+
+    void colors() {
+        Document doc;
+        // documents that do not choose a theme are old: black (Veusz
+        // sets default-latest in new documents)
+        QCOMPARE(DocColors(doc).get(QStringLiteral("theme3")), QColor(Qt::black));
+        QVERIFY(loadCommandScript(doc, QStringLiteral("Set('colorTheme', 'default-latest')\n")).ok);
+        DocColors c(doc);
+        QCOMPARE(c.get(QStringLiteral("theme1")), QColor(QStringLiteral("#e41a1c")));
+        QCOMPARE(c.get(QStringLiteral("theme17")), QColor(QStringLiteral("#e41a1c"))); // wraps
+        QCOMPARE(c.get(QStringLiteral("foreground")), QColor(Qt::black));
+        QCOMPARE(c.get(QStringLiteral("background")), QColor(Qt::white));
+        QCOMPARE(c.get(QStringLiteral("transparent")).alpha(), 0);
+        QCOMPARE(c.get(QStringLiteral("darkred")), QColor(0x8b, 0, 0)); // SVG names
+        const QColor half = c.get(QStringLiteral("#ff000080"));
+        QCOMPARE(half.red(), 255);
+        QCOMPARE(half.alpha(), 128);
+        QCOMPARE(c.indexName(2), QStringLiteral("#377eb8"));
+
+        // custom colours override, and extend, the theme
+        doc.replaceCustoms(CustomKind::Color, {{QStringLiteral("mine"), QStringLiteral("#123456")},
+                                               {QStringLiteral("theme2"), QStringLiteral("#00ff00")},
+                                               {QStringLiteral("theme20"), QStringLiteral("#0000ff")}});
+        DocColors d(doc);
+        QCOMPARE(d.get(QStringLiteral("mine")), QColor(QStringLiteral("#123456")));
+        QCOMPARE(d.get(QStringLiteral("theme2")), QColor(QStringLiteral("#00ff00")));
+        QCOMPARE(d.get(QStringLiteral("theme20")), QColor(QStringLiteral("#0000ff")));
+        QCOMPARE(d.get(QStringLiteral("theme21")), QColor(QStringLiteral("#e41a1c")));
+    }
+
+    void dashes() {
+        QVERIFY(dashPattern(QStringLiteral("solid")).empty());
+        QCOMPARE(dashPattern(QStringLiteral("dash3")), (std::vector<double>{8, 8}));
+        QCOMPARE(dashPattern(QStringLiteral("dashdot1")), (std::vector<double>{0.1, 4, 4, 4}));
+        QVERIFY(dashPattern(QStringLiteral("nonsense")).empty());
+    }
+
+    void displayList() {
+        DisplayList list(QSizeF(10, 10));
+        QPainterPath p;
+        p.addRect(0, 0, 5, 5);
+        list.fillPath(p, Qt::transparent); // invisible: left out
+        list.strokePath(p, Stroke{QColor(Qt::black), 0}); // no width: left out
+        list.fillPath(QPainterPath(), Qt::red);
+        QVERIFY(list.isEmpty());
+        list.endClip(); // nothing open: ignored
+        QVERIFY(list.isEmpty());
+        list.beginClip(p);
+        QCOMPARE(list.openClips(), 1);
+        list.fillPath(p, Qt::red);
+        list.endClip();
+        QCOMPARE(list.openClips(), 0);
+        QCOMPARE(list.items().size(), size_t(3));
+    }
+
+    void svgNumbers() {
+        QCOMPARE(svgNumber(1.0), QStringLiteral("1"));
+        QCOMPARE(svgNumber(-0.00001), QStringLiteral("0"));
+        QCOMPARE(svgNumber(2.5), QStringLiteral("2.5"));
+        QCOMPARE(svgNumber(1.0 / 3), QStringLiteral("0.3333"));
+        QCOMPARE(svgNumber(100), QStringLiteral("100"));
+        QPainterPath p;
+        p.addRect(1, 2, 3, 4);
+        QCOMPARE(svgPathData(p), QStringLiteral("M 1 2 L 4 2 L 4 6 L 1 6 L 1 2 Z"));
+    }
+
+    void svgStructure() {
+        const QByteArray svg = writeSvg(sampleList(), SvgOptions{QStringLiteral("Sample")});
+        QXmlStreamReader r(svg);
+        QVERIFY(r.readNextStartElement());
+        QCOMPARE(r.name(), QStringLiteral("svg"));
+        QCOMPARE(r.attributes().value(QStringLiteral("width")), QStringLiteral("200pt"));
+        QCOMPARE(r.attributes().value(QStringLiteral("viewBox")), QStringLiteral("0 0 200 100"));
+        QCOMPARE(countElements(svg, QStringLiteral("path")), 5); // 4 items + clip
+        QCOMPARE(countElements(svg, QStringLiteral("clipPath")), 1);
+        QCOMPARE(countElements(svg, QStringLiteral("title")), 1);
+        QVERIFY(svg.contains("fill-opacity=\"0.502\""));
+        QVERIFY(svg.contains("stroke-dasharray=\"8 4\""));
+        QVERIFY(svg.contains("stroke-linejoin=\"miter\""));
+        QVERIFY(svg.contains("clip-path=\"url(#clip1)\""));
+    }
+
+    void replayPixels() {
+        const QImage img = renderImage(sampleList(), 72);
+        QCOMPARE(img.size(), QSize(200, 100));
+        QCOMPARE(img.pixelColor(5, 5), QColor(Qt::white));
+        // half-transparent red over white
+        const QColor inside = img.pixelColor(60, 50);
+        QCOMPARE(inside.red(), 255);
+        QVERIFY(std::abs(inside.green() - 127) <= 2);
+        QCOMPARE(img.pixelColor(20, 50), QColor(0, 0, 255)); // the border
+        QCOMPARE(img.pixelColor(150, 50), QColor(0, 160, 0)); // inside the clip
+        QCOMPARE(img.pixelColor(115, 10), QColor(Qt::white)); // outside it
+        // twice the resolution, twice the pixels
+        QCOMPARE(renderImage(sampleList(), 144).size(), QSize(400, 200));
+    }
+
+#ifdef FEUSZ_HAVE_QTSVG
+    // plan §10.3: the SVG drawn by an independent renderer looks like the
+    // QPainter replay (Qt SVG stands in until resvg runs in CI; it
+    // ignores clipPath, so no clips here)
+    void svgMatchesReplay() {
+        const DisplayList list = sampleList(false);
+        const QImage replayed = renderImage(list, 144);
+        QSvgRenderer svg(writeSvg(list));
+        QVERIFY(svg.isValid());
+        QImage drawn(replayed.size(), QImage::Format_ARGB32_Premultiplied);
+        drawn.fill(Qt::transparent);
+        QPainter p(&drawn);
+        p.setRenderHint(QPainter::Antialiasing);
+        svg.render(&p);
+        p.end();
+        const double diff = meanDiff(replayed, drawn);
+        if (qEnvironmentVariableIsSet("FEUSZ_DUMP")) {
+            replayed.save(QStringLiteral("replayed.png"));
+            drawn.save(QStringLiteral("svg.png"));
+        }
+        QVERIFY2(diff < 1.0, qPrintable(QString::number(diff)));
+    }
+#endif
+
+    void exportFiles() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const DisplayList list = sampleList();
+        for (const char* ext : {"png", "jpg", "pdf", "svg"}) {
+            const QString f = dir.filePath(QStringLiteral("out.") + QLatin1String(ext));
+            QCOMPARE(exportList(list, f), QString());
+            QFile file(f);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray head = file.read(8);
+            if (qstrcmp(ext, "pdf") == 0)
+                QVERIFY(head.startsWith("%PDF"));
+            else if (qstrcmp(ext, "png") == 0)
+                QVERIFY(head.startsWith("\x89PNG"));
+            else if (qstrcmp(ext, "svg") == 0)
+                QVERIFY(head.startsWith("<?xml"));
+        }
+        QVERIFY(!exportList(list, dir.filePath(QStringLiteral("out.xyz"))).isEmpty());
+        const QImage png(dir.filePath(QStringLiteral("out.png")));
+        QCOMPARE(png.size(), QSize(278, 139)); // 100 dpi
+    }
+
+    // pages and graph frames as Veusz draws them
+    void pageAndGraph() {
+        Document doc;
+        const LoadResult r = loadCommandScript(doc, QStringLiteral(
+            "Set('colorTheme', 'default-latest')\n"
+            "Set('width', '10cm')\n"
+            "Set('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\n"
+            "To('page1')\n"
+            "Set('Background/hide', False)\n"
+            "Set('Background/color', 'theme2')\n"
+            "Add('graph', name='graph1', autoadd=False)\n"
+            "To('graph1')\n"
+            "Set('leftMargin', '1cm')\n"
+            "Set('rightMargin', '1cm')\n"
+            "Set('topMargin', '0.5cm')\n"
+            "Set('bottomMargin', '0.5cm')\n"
+            "Set('Background/color', '#ffff00')\n"
+            "Set('Border/width', '2pt')\n"
+            "Add('axis', name='x', autoadd=False)\n"));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        const auto ps = pages(doc);
+        QCOMPARE(ps.size(), size_t(1));
+        const double cm = 720.0 / 25.4;
+        QCOMPARE(pageSize(doc, *ps[0]), QSizeF(10 * cm, 5 * cm));
+        const RenderResult page = renderPage(doc, *ps[0]);
+        QCOMPARE(page.skippedTypes, QStringList{QStringLiteral("axis")});
+        const auto& items = page.list.items();
+        QCOMPARE(items.size(), size_t(2));
+        const auto& bg = std::get<PathItem>(items[0]);
+        QCOMPARE(bg.fill->color, QColor(QStringLiteral("#377eb8")));
+        QCOMPARE(bg.path.boundingRect(), QRectF(0, 0, 10 * cm, 5 * cm));
+        const auto& frame = std::get<PathItem>(items[1]);
+        QCOMPARE(frame.fill->color, QColor(QStringLiteral("#ffff00")));
+        QCOMPARE(frame.stroke->width, 2.0);
+        QCOMPARE(frame.stroke->color, QColor(Qt::black));
+        QCOMPARE(frame.path.boundingRect(), QRectF(cm, 0.5 * cm, 8 * cm, 4 * cm));
+
+        // a fixed aspect ratio centres a narrower graph
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Set('aspect', 1.0)\n")).ok);
+        const RenderResult sq = renderPage(doc, *pages(doc)[0]);
+        const auto& f2 = std::get<PathItem>(sq.list.items().back());
+        QCOMPARE(f2.path.boundingRect(), QRectF(2.5 * cm, 0, 5 * cm, 5 * cm));
+    }
+
+    void hatching() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Set('Background/hide', False)\n"
+            "Set('Background/style', 'cross')\n"
+            "Set('Background/backhide', False)\n"
+            "Set('Background/backcolor', 'yellow')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        const auto& items = page.list.items();
+        // back fill, clip, the hatch lines, end of clip
+        QCOMPARE(items.size(), size_t(4));
+        QCOMPARE(std::get<PathItem>(items[0]).fill->color, QColor(Qt::yellow));
+        QVERIFY(std::holds_alternative<ClipBegin>(items[1]));
+        const auto& lines = std::get<PathItem>(items[2]);
+        QVERIFY(lines.stroke && !lines.fill);
+        QVERIFY(lines.path.elementCount() > 20);
+        QVERIFY(std::holds_alternative<ClipEnd>(items[3]));
+    }
+
+    // every bundled example renders without problems
+    void examples() {
+        const QDir golden(QStringLiteral(FEUSZ_GOLDEN_DIR));
+        const QStringList files = golden.entryList({QStringLiteral("*.vsz")}, QDir::Files, QDir::Name);
+        QVERIFY(!files.isEmpty());
+        int rendered = 0;
+        for (const QString& f : files) {
+            Document doc;
+            if (!loadDocumentFile(doc, golden.filePath(f)).ok)
+                continue; // Python programs need the runtime (test_golden covers it)
+            for (const Widget* page : pages(doc)) {
+                const RenderResult r = renderPage(doc, *page);
+                QCOMPARE(r.list.openClips(), 0);
+                QVERIFY2(r.list.pageSize().width() > 0, qPrintable(f));
+                QVERIFY(!writeSvg(r.list).isEmpty());
+                ++rendered;
+            }
+        }
+        QVERIFY(rendered > 40);
+    }
+};
+
+QTEST_MAIN(TestRender)
+#include "test_render.moc"
