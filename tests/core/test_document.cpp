@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/commandinterface.h"
+#include "core/document.h"
+#include "core/error.h"
+#include "core/pyrepr.h"
+#include "core/widget.h"
+
+#include <QSignalSpy>
+#include <QTest>
+
+using namespace feusz;
+
+class TestDocument : public QObject {
+    Q_OBJECT
+
+private slots:
+    void addPageGraphAutoAddsAxes() {
+        Document doc;
+        CommandInterface ci(doc);
+        QCOMPARE(ci.Add(QStringLiteral("page")), QStringLiteral("page1"));
+        ci.To(QStringLiteral("page1"));
+        QCOMPARE(ci.Add(QStringLiteral("graph")), QStringLiteral("graph1"));
+        QCOMPARE(ci.GetChildren(QStringLiteral("graph1")),
+                 (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
+        QCOMPARE(ci.WidgetType(QStringLiteral("graph1/x")), QStringLiteral("axis"));
+        // a second graph gets a unique name
+        QCOMPARE(ci.Add(QStringLiteral("graph")), QStringLiteral("graph2"));
+    }
+
+    void autoaddFalseAndSharedGridAxes() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.Add(QStringLiteral("graph"), {{QStringLiteral("autoadd"), false}});
+        QVERIFY(ci.GetChildren(QStringLiteral("graph1")).isEmpty());
+
+        // graph in a grid that already has an 'x' axis only adds 'y'
+        ci.To(ci.Add(QStringLiteral("grid")));
+        ci.Add(QStringLiteral("axis"), {{QStringLiteral("name"), QStringLiteral("x")}});
+        ci.Add(QStringLiteral("graph"));
+        QCOMPARE(ci.GetChildren(QStringLiteral("graph1")), QStringList{QStringLiteral("y")});
+    }
+
+    void parentTypeIsChecked() {
+        Document doc;
+        CommandInterface ci(doc);
+        QVERIFY_THROWS_EXCEPTION(Error, ci.Add(QStringLiteral("xy")));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.Add(QStringLiteral("nonexistent")));
+        QVERIFY(!doc.canUndo()); // failed operations are not recorded
+    }
+
+    void setGetAndValidation() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.To(ci.Add(QStringLiteral("graph")));
+        ci.To(ci.Add(QStringLiteral("xy")));
+
+        QCOMPARE(ci.Get(QStringLiteral("marker")).toString(), QStringLiteral("circle"));
+        ci.Set(QStringLiteral("marker"), QStringLiteral("square"));
+        QCOMPARE(ci.Get(QStringLiteral("marker")).toString(), QStringLiteral("square"));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.Set(QStringLiteral("marker"), QStringLiteral("no-such-marker")));
+
+        ci.Set(QStringLiteral("markerSize"), QStringLiteral("5pt"));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.Set(QStringLiteral("markerSize"), QStringLiteral("5 parsecs")));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.Set(QStringLiteral("markerSize"), 5));
+
+        // sub-setting paths, both via Set and via Add keyword "__"
+        ci.Set(QStringLiteral("PlotLine/width"), QStringLiteral("2pt"));
+        QCOMPARE(ci.Get(QStringLiteral("PlotLine/width")).toString(), QStringLiteral("2pt"));
+        ci.To(QStringLiteral(".."));
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("MarkerFill__color"), QStringLiteral("red")}});
+        QCOMPARE(ci.Get(QStringLiteral("xy2/MarkerFill/color")).toString(), QStringLiteral("red"));
+
+        // bool/int follow Python semantics (bool accepts int)
+        ci.Set(QStringLiteral("xy1/hide"), 1);
+        QCOMPARE(ci.Get(QStringLiteral("xy1/hide")), QVariant(true));
+    }
+
+    void stylesheetAndReferenceResolution() {
+        Document doc;
+        CommandInterface ci(doc);
+        // document width defaults to the stylesheet value
+        const QString w = ci.Get(QStringLiteral("/width")).toString();
+        QVERIFY(!w.isEmpty());
+        QCOMPARE(ci.Get(QStringLiteral("/StyleSheet/document/width")).toString(), w);
+
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.To(ci.Add(QStringLiteral("graph")));
+        ci.To(ci.Add(QStringLiteral("xy")));
+        // changing the stylesheet changes widgets at their default
+        ci.Set(QStringLiteral("/StyleSheet/xy/marker"), QStringLiteral("cross"));
+        QCOMPARE(ci.Get(QStringLiteral("marker")).toString(), QStringLiteral("cross"));
+
+        // explicit references (SetToReference), absolute and relative
+        ci.SetToReference(QStringLiteral("MarkerFill/color"), QStringLiteral("../PlotLine/color"));
+        ci.Set(QStringLiteral("PlotLine/color"), QStringLiteral("#123456"));
+        QCOMPARE(ci.Get(QStringLiteral("MarkerFill/color")).toString(), QStringLiteral("#123456"));
+    }
+
+    void undoRedo() {
+        Document doc;
+        CommandInterface ci(doc);
+        QSignalSpy changed(&doc, &Document::changed);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.Add(QStringLiteral("graph"));
+        ci.Set(QStringLiteral("graph1/leftMargin"), QStringLiteral("2cm"));
+        QCOMPARE(changed.count(), 3);
+
+        doc.undo();
+        QVERIFY(ci.Get(QStringLiteral("graph1/leftMargin")).toString() != QStringLiteral("2cm"));
+        doc.undo();
+        QVERIFY(ci.GetChildren(QStringLiteral("/page1")).isEmpty());
+        doc.undo();
+        QVERIFY(ci.GetChildren(QStringLiteral("/")).isEmpty());
+        QCOMPARE(ci.CurrentPath(), QStringLiteral("/")); // fell back to root
+        QVERIFY(!doc.canUndo());
+
+        doc.redo();
+        doc.redo();
+        doc.redo();
+        QCOMPARE(ci.Get(QStringLiteral("/page1/graph1/leftMargin")).toString(), QStringLiteral("2cm"));
+        QCOMPARE(ci.GetChildren(QStringLiteral("/page1/graph1")),
+                 (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
+        QVERIFY(!doc.canRedo());
+    }
+
+    void removeRenameMoveAreUndoable() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.Add(QStringLiteral("graph"));
+        ci.Add(QStringLiteral("graph"));
+        ci.Set(QStringLiteral("graph1/x/label"), QStringLiteral("time"));
+
+        ci.Remove(QStringLiteral("graph1"));
+        QCOMPARE(ci.GetChildren(), QStringList{QStringLiteral("graph2")});
+        doc.undo();
+        QCOMPARE(ci.GetChildren(), (QStringList{QStringLiteral("graph1"), QStringLiteral("graph2")}));
+        QCOMPARE(ci.Get(QStringLiteral("graph1/x/label")).toString(), QStringLiteral("time"));
+
+        ci.Rename(QStringLiteral("graph1"), QStringLiteral("main"));
+        QCOMPARE(ci.GetChildren(), (QStringList{QStringLiteral("main"), QStringLiteral("graph2")}));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.Rename(QStringLiteral("main"), QStringLiteral("graph2")));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.Rename(QStringLiteral("main"), QStringLiteral("a/b")));
+        doc.undo();
+        QCOMPARE(ci.GetChildren(), (QStringList{QStringLiteral("graph1"), QStringLiteral("graph2")}));
+        doc.redo();
+        QCOMPARE(ci.GetChildren(), (QStringList{QStringLiteral("main"), QStringLiteral("graph2")}));
+
+        ci.MoveWidget(QStringLiteral("graph2"), QStringLiteral("."), 0);
+        QCOMPARE(ci.GetChildren(), (QStringList{QStringLiteral("graph2"), QStringLiteral("main")}));
+        doc.undo();
+        QCOMPARE(ci.GetChildren(), (QStringList{QStringLiteral("main"), QStringLiteral("graph2")}));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.MoveWidget(QStringLiteral("main"), QStringLiteral("main/x")));
+    }
+
+    void undoLimit() {
+        Document doc;
+        CommandInterface ci(doc);
+        doc.setUndoLimit(3);
+        for (int i = 0; i < 5; ++i)
+            ci.Add(QStringLiteral("page"));
+        int n = 0;
+        while (doc.canUndo()) {
+            doc.undo();
+            ++n;
+        }
+        QCOMPARE(n, 3);
+        QCOMPARE(ci.GetChildren(QStringLiteral("/")).size(), 2);
+    }
+
+    void uiTextConversion() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.To(ci.Add(QStringLiteral("graph")));
+        Widget* x = doc.resolveWidget(ci.currentWidget(), QStringLiteral("x"));
+
+        Setting* log = x->settings().setting(QStringLiteral("log"));
+        QCOMPARE(log->toUIText(), QStringLiteral("False"));
+        QCOMPARE(log->fromUIText(QStringLiteral(" yes ")), QVariant(true));
+        QVERIFY_THROWS_EXCEPTION(Error, log->fromUIText(QStringLiteral("maybe")));
+
+        Setting* mn = x->settings().setting(QStringLiteral("min"));
+        QCOMPARE(mn->toUIText(), QStringLiteral("Auto"));
+        QCOMPARE(mn->fromUIText(QStringLiteral("auto")), QVariant(QStringLiteral("Auto")));
+        QCOMPARE(mn->fromUIText(QStringLiteral("1e-3")).toDouble(), 1e-3);
+        QVERIFY_THROWS_EXCEPTION(Error, mn->fromUIText(QStringLiteral("abc")));
+
+        // uiFloatToString follows Veusz ui_floattostring
+        QCOMPARE(uiFloatToString(0.5), QStringLiteral("0.5"));
+        QCOMPARE(uiFloatToString(12345.0), QStringLiteral("12345"));
+        QCOMPARE(uiFloatToString(1e-6), QStringLiteral("1e-6"));
+        QCOMPARE(uiFloatToString(1.5e20), QStringLiteral("1.5e20"));
+    }
+
+    void pathResolution() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.To(ci.Add(QStringLiteral("graph")));
+        QCOMPARE(ci.NodeType(QStringLiteral("x")), QStringLiteral("widget"));
+        QCOMPARE(ci.NodeType(QStringLiteral("x/Label")), QStringLiteral("settings"));
+        QCOMPARE(ci.NodeType(QStringLiteral("x/Label/color")), QStringLiteral("setting"));
+        QCOMPARE(ci.NodeType(QStringLiteral("../..")), QStringLiteral("widget"));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.NodeType(QStringLiteral("nope")));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.To(QStringLiteral("x/Label")));
+        QVERIFY(ci.NodeChildren(QStringLiteral("x"), QStringLiteral("settings")).contains(QStringLiteral("Label")));
+        QCOMPARE(doc.findSetting(QStringLiteral("/page1/graph1/x/Label/color")),
+                 doc.resolveSetting(nullptr, QStringLiteral("/page1/graph1/x/Label/color")));
+        QCOMPARE(doc.findSetting(QStringLiteral("/page1/nothing")), nullptr);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestDocument)
+#include "test_document.moc"

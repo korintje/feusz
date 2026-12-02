@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary
+# generated compatibility spec: diff as text, do not merge by hand
+spec/*.json linguist-generated=true
