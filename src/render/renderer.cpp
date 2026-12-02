@@ -6,6 +6,7 @@
 #include "render/functionplot.h"
 #include "render/plotters.h"
 #include "render/style.h"
+#include "render/textlabel.h"
 #include "render/xyplot.h"
 
 #include "core/document.h"
@@ -88,6 +89,10 @@ public:
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
             type == QLatin1String("bar")) {
             drawPlotter(w, parent);
+            return;
+        }
+        if (type == QLatin1String("label")) {
+            drawTextLabel(w, parent);
             return;
         }
         m_skipped.insert(type);
@@ -473,6 +478,36 @@ private:
         else
             why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
+        if (!why.isEmpty())
+            m_skipped.insert(why);
+    }
+
+    // Veusz TextLabel.draw(): with "axes" positioning, against the axes
+    // its graph finds (Veusz Graph.getAxes(); a page has none)
+    void drawTextLabel(const Widget& w, const QRectF& posn) {
+        Axis* xa = nullptr;
+        Axis* ya = nullptr;
+        const SettingsGroup& s = w.settings();
+        if (settingString(s, QStringLiteral("positioning"), QStringLiteral("relative")) ==
+            QLatin1String("axes")) {
+            if (!w.parent() || w.parent()->typeName() != QLatin1String("graph"))
+                return;
+            const Widget* xw =
+                lookupAxis(w, settingString(s, QStringLiteral("xAxis"), QStringLiteral("x")));
+            const Widget* yw =
+                lookupAxis(w, settingString(s, QStringLiteral("yAxis"), QStringLiteral("y")));
+            if (!xw || !yw)
+                return;
+            xa = drawableAxis(*xw);
+            ya = drawableAxis(*yw);
+            if (!xa || !ya) {
+                m_skipped.insert(QStringLiteral("label (on an axis not drawn)"));
+                return;
+            }
+            xa->computePlottedRange();
+            ya->computePlottedRange();
+        }
+        const QString why = drawLabel(m_ctx, m_out, w, posn, xa, ya);
         if (!why.isEmpty())
             m_skipped.insert(why);
     }
