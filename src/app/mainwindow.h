@@ -16,6 +16,7 @@ class Widget;
 
 namespace feusz::app {
 
+class DataBrowser;
 class PageView;
 class PropertyEditor;
 class WidgetTreeModel;
@@ -67,6 +68,7 @@ private:
     QTreeView* m_tree = nullptr;
     PropertyEditor* m_properties = nullptr;
     PropertyEditor* m_formatting = nullptr;
+    DataBrowser* m_data = nullptr;
     PageView* m_pageView = nullptr;
     QString m_selectedPath;
     QString m_filename;
