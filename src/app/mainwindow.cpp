@@ -8,9 +8,15 @@
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/vszreader.h"
+#include "core/vszwriter.h"
 #include "core/widget.h"
 
 #include <QApplication>
+#include <QCloseEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QDockWidget>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -107,7 +113,14 @@ void MainWindow::createDocks() {
 
 void MainWindow::createActions() {
     QMenu* file = menuBar()->addMenu(tr("&File"));
-    file->addAction(tr("&New"), QKeySequence::New, this, &MainWindow::newDocument);
+    file->addAction(tr("&New"), QKeySequence::New, this, [this] {
+        if (maybeSave())
+            newDocument();
+    });
+    file->addAction(tr("&Open..."), QKeySequence::Open, this, &MainWindow::openDialog);
+    file->addSeparator();
+    file->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::save);
+    file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
     file->addSeparator();
     file->addAction(tr("&Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
 
@@ -165,6 +178,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     m_pageView = new PageView(m_doc.get(), this);
     setCentralWidget(m_pageView);
     createDocks();
+    m_tree->expandAll();
     connect(m_doc.get(), &Document::historyChanged, this, &MainWindow::updateActions);
     connect(m_doc.get(), &Document::changed, this, [this] {
         setWindowModified(m_doc->isModified());
@@ -172,15 +186,121 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     });
 }
 
+void MainWindow::updateTitle() {
+    const QString name =
+        m_filename.isEmpty() ? tr("Untitled") : QFileInfo(m_filename).fileName();
+    setWindowTitle(tr("%1[*] - Feusz").arg(name));
+    setWindowModified(m_doc->isModified());
+}
+
+namespace {
+
+const QString& documentFilter() {
+    static const QString f = QObject::tr("Feusz and Veusz documents (*.fsz *.vsz);;All files (*)");
+    return f;
+}
+
+} // namespace
+
+void MainWindow::openDialog() {
+    if (!maybeSave())
+        return;
+    const QString fn = QFileDialog::getOpenFileName(
+        this, tr("Open document"), QFileInfo(m_filename).absolutePath(), documentFilter());
+    if (!fn.isEmpty())
+        openFile(fn);
+}
+
+bool MainWindow::openFile(const QString& filename, bool interactive) {
+    auto doc = std::make_unique<Document>();
+    const LoadResult r = loadDocumentFile(*doc, filename);
+    if (!r.ok) {
+        QString msg = tr("Could not open %1.\n\n%2").arg(QFileInfo(filename).fileName(), r.error);
+        if (!interactive)
+            return false;
+        if (r.needsTrustedPython)
+            msg += tr("\n\nRunning documents that contain Python code will be supported in a "
+                      "later version of Feusz.");
+        QMessageBox::warning(this, tr("Open document"), msg);
+        return false;
+    }
+    setDocument(std::move(doc));
+    m_filename = QFileInfo(filename).absoluteFilePath();
+    updateTitle();
+    const auto& pages = m_doc->root()->children();
+    selectPath(pages.empty() ? QStringLiteral("/") : pages.front()->path());
+    updateActions();
+    if (interactive && !r.warnings.isEmpty())
+        QMessageBox::information(
+            this, tr("Open document"),
+            tr("%1 was opened with the following limitations:\n\n%2")
+                .arg(QFileInfo(filename).fileName(), r.warnings.join(QLatin1Char('\n'))));
+    return true;
+}
+
+bool MainWindow::saveFile(const QString& filename) {
+    QSaveFile f(filename);
+    if (!f.open(QIODevice::WriteOnly) || f.write(documentSaveText(*m_doc).toUtf8()) < 0 ||
+        !f.commit()) {
+        QMessageBox::warning(this, tr("Save document"),
+                             tr("Could not save %1:\n%2").arg(filename, f.errorString()));
+        return false;
+    }
+    m_doc->setModified(false);
+    m_filename = QFileInfo(filename).absoluteFilePath();
+    updateTitle();
+    statusBar()->showMessage(tr("Saved %1").arg(QFileInfo(filename).fileName()), 4000);
+    return true;
+}
+
+bool MainWindow::save() {
+    if (m_filename.isEmpty())
+        return saveAs();
+    return saveFile(m_filename);
+}
+
+bool MainWindow::saveAs() {
+    QString suggested = m_filename;
+    if (suggested.isEmpty())
+        suggested = tr("untitled.fsz");
+    QString fn = QFileDialog::getSaveFileName(this, tr("Save document"), suggested,
+                                              documentFilter());
+    if (fn.isEmpty())
+        return false;
+    if (QFileInfo(fn).suffix().isEmpty())
+        fn += QStringLiteral(".fsz");
+    return saveFile(fn);
+}
+
+bool MainWindow::maybeSave() {
+    if (!m_doc || !m_doc->isModified())
+        return true;
+    const auto answer = QMessageBox::warning(
+        this, tr("Unsaved changes"), tr("The document has been modified. Save the changes?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Save)
+        return save();
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (maybeSave())
+        event->accept();
+    else
+        event->ignore();
+}
+
 void MainWindow::newDocument() {
     setDocument(std::make_unique<Document>());
-    // Veusz starts a new document with a page containing a graph.
+    // Veusz makeDefaultDoc(): newest compatibility level, then a page
+    // containing a graph.
+    m_doc->setCompatLevel(-1);
     m_ci->To(m_ci->Add(QStringLiteral("page")));
     m_ci->Add(QStringLiteral("graph"));
     m_doc->clearHistory();
     m_doc->setModified(false);
-    setWindowTitle(tr("Untitled[*] - Feusz"));
-    setWindowModified(false);
+    m_filename.clear();
+    updateTitle();
     selectPath(QStringLiteral("/page1/graph1"));
     updateActions();
 }

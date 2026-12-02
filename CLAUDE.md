@@ -33,6 +33,10 @@ cmake --build build
 ctest --test-dir build --output-on-failure   # set QT_QPA_PLATFORM=offscreen
 ```
 
+- `test_golden` compares Feusz with Veusz itself on all Veusz examples
+  (saved text and every resolved setting value). It must stay green;
+  regenerate the data with `tools/spec_extract/make_golden.py` only when
+  the reference Veusz version changes.
 - Every change needs tests: core logic in `tests/core` (Qt Test), GUI
   flows in `tests/app` (offscreen). `FEUSZ_SMOKE_SCREENSHOT=<file.png>`
   makes the GUI smoke test save a rendering for visual review.

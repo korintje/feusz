@@ -73,6 +73,20 @@ public:
     quint64 changeset() const { return m_changeset; }
 
     bool isModified() const { return m_changeset != m_savedChangeset; }
+
+    // Veusz document compatibility level (Document.compatlevel). Level 0
+    // reproduces old documents; new documents use maxCompatLevel(). It
+    // changes the defaults of some settings (addSettingsCompatLevel).
+    int compatLevel() const { return m_compatLevel; }
+    // Veusz SetCompatLevel(): -1 selects the newest level. Throws
+    // feusz::Error for unsupported levels. Not undoable.
+    void setCompatLevel(int level);
+
+    // Statements of a loaded file that Feusz does not model yet (dataset
+    // import and definitions), kept verbatim so that saving does not lose
+    // them. Temporary until the data model lands.
+    const QStringList& preservedStatements() const { return m_preserved; }
+    void setPreservedStatements(QStringList statements) { m_preserved = std::move(statements); }
     void setModified(bool modified);
 
 signals:
@@ -99,6 +113,8 @@ private:
     // until memory-based limits are measured (docs/plan §5.1).
     int m_undoLimit = 1000;
     quint64 m_changeset = 0;
+    int m_compatLevel = 0;
+    QStringList m_preserved;
     quint64 m_savedChangeset = 0;
 };
 
