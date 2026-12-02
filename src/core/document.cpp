@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/document.h"
+
+#include "core/error.h"
+
+namespace feusz {
+
+Document::Document(std::shared_ptr<const Spec> spec, QObject* parent)
+    : QObject(parent), m_spec(std::move(spec)) {
+    const WidgetTypeSpec* rootType = m_spec->widgetType(QStringLiteral("document"));
+    m_root = std::make_unique<Widget>(rootType, QStringLiteral("/"), nullptr, this,
+                                      &m_spec->rootSettings());
+}
+
+Document::~Document() {
+    // Operations may own detached widgets; destroy history before the tree.
+    m_undo.clear();
+    m_redo.clear();
+}
+
+ResolvedNode Document::resolve(const Widget* from, const QString& path) const {
+    ResolvedNode node;
+    node.widget = (path.startsWith(QLatin1Char('/')) || !from)
+                      ? m_root.get()
+                      : const_cast<Widget*>(from);
+
+    const QStringList parts = path.split(QLatin1Char('/'));
+    for (const QString& p : parts) {
+        if (p.isEmpty() || p == QLatin1String("."))
+            continue;
+        if (p == QLatin1String("..")) {
+            if (!node.widget || !node.widget->parent())
+                throw Error(QStringLiteral("Base graph has no parent"));
+            node.widget = node.widget->parent();
+            continue;
+        }
+        if (node.widget) {
+            // Veusz looks up settings before child widgets.
+            if (SettingNode* s = node.widget->settings().child(p)) {
+                node.widget = nullptr;
+                if (s->isGroup())
+                    node.group = static_cast<SettingsGroup*>(s);
+                else
+                    node.setting = static_cast<Setting*>(s);
+            } else if (Widget* w = node.widget->child(p)) {
+                node.widget = w;
+            } else {
+                throw Error(QStringLiteral("Widget has no child %1").arg(p));
+            }
+        } else if (node.group) {
+            SettingNode* s = node.group->child(p);
+            if (!s)
+                throw Error(QStringLiteral("Settings has no child %1").arg(p));
+            if (s->isGroup()) {
+                node.group = static_cast<SettingsGroup*>(s);
+            } else {
+                node.group = nullptr;
+                node.setting = static_cast<Setting*>(s);
+            }
+        } else {
+            throw Error(QStringLiteral("Item has no children"));
+        }
+    }
+    return node;
+}
+
+Widget* Document::resolveWidget(const Widget* from, const QString& path) const {
+    ResolvedNode n = resolve(from, path);
+    if (!n.widget)
+        throw Error(QStringLiteral("Not path to widget"));
+    return n.widget;
+}
+
+Setting* Document::resolveSetting(const Widget* from, const QString& path) const {
+    ResolvedNode n = resolve(from, path);
+    if (!n.setting)
+        throw Error(QStringLiteral("Not path to setting"));
+    return n.setting;
+}
+
+Setting* Document::findSetting(const QString& absPath) const noexcept {
+    const Widget* w = m_root.get();
+    const SettingsGroup* g = nullptr;
+    const QStringList parts = absPath.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        const QString& p = parts[i];
+        const bool last = (i + 1 == parts.size());
+        SettingNode* n = g ? g->child(p) : w->settings().child(p);
+        if (n) {
+            if (!n->isGroup())
+                return last ? static_cast<Setting*>(n) : nullptr;
+            g = static_cast<SettingsGroup*>(n);
+            continue;
+        }
+        if (g)
+            return nullptr;
+        w = w->child(p);
+        if (!w)
+            return nullptr;
+    }
+    return nullptr;
+}
+
+std::unique_ptr<Widget> Document::makeWidget(const QString& type, const QString& name) {
+    const WidgetTypeSpec* t = m_spec->widgetType(type);
+    if (!t || type == QLatin1String("document"))
+        throw Error(QStringLiteral("Unknown widget type '%1'").arg(type));
+    return std::make_unique<Widget>(t, name, nullptr, this);
+}
+
+QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
+    emit aboutToChange();
+    QVariant result;
+    try {
+        result = op->apply(*this); // throws -> nothing recorded
+    } catch (...) {
+        emit changeAborted();
+        throw;
+    }
+    m_undo.push_back(std::move(op));
+    if (m_undoLimit > 0)
+        while (static_cast<int>(m_undo.size()) > m_undoLimit)
+            m_undo.pop_front();
+    m_redo.clear();
+    markChanged();
+    emit historyChanged();
+    return result;
+}
+
+QString Document::undoDescription() const {
+    return m_undo.empty() ? QString() : m_undo.back()->description();
+}
+
+QString Document::redoDescription() const {
+    return m_redo.empty() ? QString() : m_redo.back()->description();
+}
+
+void Document::undo() {
+    if (m_undo.empty())
+        return;
+    emit aboutToChange();
+    std::unique_ptr<Operation> op = std::move(m_undo.back());
+    m_undo.pop_back();
+    op->revert(*this);
+    m_redo.push_back(std::move(op));
+    markChanged();
+    emit historyChanged();
+}
+
+void Document::redo() {
+    if (m_redo.empty())
+        return;
+    emit aboutToChange();
+    std::unique_ptr<Operation> op = std::move(m_redo.back());
+    m_redo.pop_back();
+    try {
+        op->apply(*this);
+    } catch (...) {
+        m_redo.push_back(std::move(op));
+        emit changeAborted();
+        throw;
+    }
+    m_undo.push_back(std::move(op));
+    markChanged();
+    emit historyChanged();
+}
+
+void Document::clearHistory() {
+    m_undo.clear();
+    m_redo.clear();
+    emit historyChanged();
+}
+
+void Document::setUndoLimit(int limit) {
+    m_undoLimit = limit < 0 ? 0 : limit;
+    if (m_undoLimit > 0)
+        while (static_cast<int>(m_undo.size()) > m_undoLimit)
+            m_undo.pop_front();
+    emit historyChanged();
+}
+
+void Document::setModified(bool modified) {
+    // A changeset value no real state can have marks "always modified".
+    m_savedChangeset = modified ? ~quint64(0) : m_changeset;
+}
+
+void Document::markChanged() {
+    ++m_changeset;
+    emit changed();
+}
+
+} // namespace feusz
