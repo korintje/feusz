@@ -105,7 +105,24 @@ std::unique_ptr<Widget> Document::makeWidget(const QString& type, const QString&
     const WidgetTypeSpec* t = m_spec->widgetType(type);
     if (!t || type == QLatin1String("document"))
         throw Error(QStringLiteral("Unknown widget type '%1'").arg(type));
-    return std::make_unique<Widget>(t, name, nullptr, this);
+    auto w = std::make_unique<Widget>(t, name, nullptr, this);
+    // Veusz Axis.__init__() and Axis3D.__init__(): an axis named after a
+    // direction points that way
+    static const QStringList axes = {QStringLiteral("axis"), QStringLiteral("axis-broken"),
+                                     QStringLiteral("axis-function")};
+    QString direction;
+    if (axes.contains(type) && name == QLatin1String("x"))
+        direction = QStringLiteral("horizontal");
+    else if (axes.contains(type) && name == QLatin1String("y"))
+        direction = QStringLiteral("vertical");
+    else if (type == QLatin1String("axis3d") &&
+             (name == QLatin1String("x") || name == QLatin1String("y") || name == QLatin1String("z")))
+        direction = name;
+    if (!direction.isEmpty())
+        if (Setting* s = w->settings().findSetting(QStringLiteral("direction"));
+            s && s->value().toString() != direction)
+            s->setValue(direction);
+    return w;
 }
 
 QVariant Document::applyOperation(std::unique_ptr<Operation> op) {

@@ -23,7 +23,9 @@ its decisions D1–D19 are settled — do not re-litigate them.
 - **Security (plan §6):** never `eval`/`exec` document content outside the
   trust model; untrusted expressions must pass the allow-list validator.
 - **Measure before optimising** (plan principle 3).
-- Core (`src/core`) depends on Qt Core only — no Gui/Widgets.
+- Core (`src/core`) depends on Qt Core only — no Gui/Widgets, no Python.
+  The embedded interpreter lives in `src/python`; include Python/nanobind
+  headers before Qt headers there (Qt's `slots` macro breaks them).
 
 ## Build and test
 

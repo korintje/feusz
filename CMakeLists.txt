@@ -14,6 +14,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(FEUSZ_BUILD_APP "Build the Qt Widgets application" ON)
 option(FEUSZ_BUILD_TESTS "Build the unit tests" ON)
 option(FEUSZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(FEUSZ_WITH_PYTHON "Embed CPython (needed for documents that are Python programs)" ON)
 
 # Minimum supported Qt (D10: CI and releases track the latest stable Qt)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
@@ -42,6 +43,21 @@ function(feusz_set_warnings target)
 endfunction()
 
 add_subdirectory(src/core)
+if(FEUSZ_WITH_PYTHON)
+    # D2: the API is exposed with nanobind; the interpreter is embedded
+    # with the CPython C API. D17: the latest stable Python.
+    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module Development.Embed)
+    include(FetchContent)
+    FetchContent_Declare(nanobind
+        GIT_REPOSITORY https://github.com/wjakob/nanobind.git
+        GIT_TAG v3.1.0
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(nanobind)
+    if(NOT COMMAND nanobind_build_library)
+        include("${nanobind_SOURCE_DIR}/cmake/nanobind-config.cmake")
+    endif()
+    add_subdirectory(src/python)
+endif()
 if(FEUSZ_BUILD_APP)
     add_subdirectory(src/app)
 endif()

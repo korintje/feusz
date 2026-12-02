@@ -13,6 +13,11 @@ feusz_add_test(test_vszio)
 feusz_add_test(test_golden)
 target_compile_definitions(test_golden PRIVATE
     FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")
+if(FEUSZ_WITH_PYTHON)
+    feusz_use_python(test_golden)
+    feusz_add_test(test_python)
+    feusz_use_python(test_python)
+endif()
 feusz_add_test(test_datasets)
 target_compile_definitions(test_datasets PRIVATE
     FEUSZ_DATA_CASES="${PROJECT_SOURCE_DIR}/tests/data/data_cases.txt")

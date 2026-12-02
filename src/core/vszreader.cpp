@@ -539,7 +539,7 @@ CommandClass classify(const QString& f) {
         QStringLiteral("TagDatasets"),    QStringLiteral("ImportFile"),
         QStringLiteral("ImportFileCSV"),  QStringLiteral("ImportFile2D"),
         QStringLiteral("ImportFileND"),   QStringLiteral("ImportStringND"),
-        QStringLiteral("AddImportPath")};
+        QStringLiteral("AddImportPath"),  QStringLiteral("Action")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
@@ -556,7 +556,7 @@ CommandClass classify(const QString& f) {
         QStringLiteral("ResolveReference"), QStringLiteral("SettingType"),
         QStringLiteral("WidgetType"),    QStringLiteral("ReloadData")};
     static const QStringList skip = {
-        QStringLiteral("Action"), QStringLiteral("CloneWidget"),
+        QStringLiteral("CloneWidget"),
         // Veusz CommandInterface.unsafe_commands
         QStringLiteral("Export"), QStringLiteral("Print"), QStringLiteral("Save")};
     if (apply.contains(f))
@@ -662,7 +662,7 @@ private:
     KwArgs m_extra;
 };
 
-void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
+QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
     const QString& f = st.function;
     auto strict = [&](const Args& a) {
         if (a.hasUnknownKeywords())
@@ -678,7 +678,12 @@ void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         doc.setCompatLevel(int(v.toLongLong()));
     } else if (f == QLatin1String("Add")) {
         Args a(st, {QStringLiteral("widgettype")});
-        ci.Add(a.requiredString(QStringLiteral("widgettype")), a.extra());
+        return ci.Add(a.requiredString(QStringLiteral("widgettype")), a.extra());
+    } else if (f == QLatin1String("Action")) {
+        Args a(st, {QStringLiteral("action"), QStringLiteral("widget")});
+        strict(a);
+        ci.Action(a.requiredString(QStringLiteral("action")),
+                  a.optionalString(QStringLiteral("widget"), QStringLiteral(".")));
     } else if (f == QLatin1String("To")) {
         Args a(st, {QStringLiteral("where")});
         strict(a);
@@ -861,6 +866,71 @@ void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         strict(a);
         ci.TagDatasets(a.requiredString(QStringLiteral("tag")), a.required(QStringLiteral("datasets")));
     }
+    return {};
+}
+
+QVariant columnOrNone(const std::optional<Column>& c) {
+    if (!c)
+        return {};
+    QVariantList l;
+    for (double v : *c)
+        l << v;
+    return l;
+}
+
+// Commands that only return information (Veusz' query commands). Those
+// Feusz cannot answer yet return None, or throw if `strictMode`.
+QVariant query(Document& doc, CommandInterface& ci, const ScriptStatement& st, bool strictMode) {
+    const QString& f = st.function;
+    if (f == QLatin1String("Get")) {
+        Args a(st, {QStringLiteral("var")});
+        return ci.Get(a.requiredString(QStringLiteral("var")));
+    }
+    if (f == QLatin1String("GetChildren")) {
+        Args a(st, {QStringLiteral("where")});
+        return ci.GetChildren(a.optionalString(QStringLiteral("where"), QStringLiteral(".")));
+    }
+    if (f == QLatin1String("GetDatasets"))
+        return ci.GetDatasets();
+    if (f == QLatin1String("CurrentPath"))
+        return ci.CurrentPath();
+    if (f == QLatin1String("WidgetType")) {
+        Args a(st, {QStringLiteral("path")});
+        return ci.WidgetType(a.requiredString(QStringLiteral("path")));
+    }
+    if (f == QLatin1String("NodeType")) {
+        Args a(st, {QStringLiteral("path")});
+        return ci.NodeType(a.requiredString(QStringLiteral("path")));
+    }
+    if (f == QLatin1String("NodeChildren")) {
+        Args a(st, {QStringLiteral("path"), QStringLiteral("types")});
+        return ci.NodeChildren(a.requiredString(QStringLiteral("path")),
+                               a.optionalString(QStringLiteral("types"), QStringLiteral("all")));
+    }
+    if (f == QLatin1String("GetData")) {
+        Args a(st, {QStringLiteral("name")});
+        const QString name = a.requiredString(QStringLiteral("name"));
+        const auto ds = doc.dataset(name);
+        if (!ds)
+            throw Error(QStringLiteral("No dataset '%1'").arg(name));
+        if (const auto* d1 = dynamic_cast<const Dataset1D*>(ds.get()))
+            return QVariant::fromValue(PyTuple{{columnOrNone(d1->data()), columnOrNone(d1->serr()),
+                                                columnOrNone(d1->nerr()),
+                                                columnOrNone(d1->perr())}});
+        if (const auto* dt = dynamic_cast<const DatasetText*>(ds.get())) {
+            QVariantList l;
+            for (const QString& s : dt->data())
+                l << s;
+            return l;
+        }
+        if (const auto* dd = dynamic_cast<const DatasetDateTime*>(ds.get()))
+            return columnOrNone(dd->data());
+    }
+    if (f == QLatin1String("SetVerbose") || f == QLatin1String("ReloadData"))
+        return {};
+    if (strictMode)
+        throw Error(QStringLiteral("%1() is not supported by Feusz yet").arg(f));
+    return {};
 }
 
 // Name of the dataset a preserved SetData* command defines, if obvious.
@@ -937,6 +1007,140 @@ std::vector<ScriptStatement> parseCommandScript(const QString& text) {
     return out;
 }
 
+// --------------------------------------------------------------------------
+// ScriptRunner
+
+struct ScriptRunner::Impl {
+    Document& doc;
+    CommandInterface ci;
+    bool python;
+    // preserved statements, with the dataset each defines (if known)
+    std::vector<std::pair<QString, std::optional<QString>>> preserved;
+    QHash<QString, int> ignoredCounts;
+    QStringList warnings;
+
+    Impl(Document& d, bool py) : doc(d), ci(d), python(py) {}
+
+    void preserve(const ScriptStatement& st) {
+        const std::optional<QString> name = preservedDatasetName(st);
+        // a later definition replaces a modelled dataset of the same name
+        if (name && doc.datasets().count(*name))
+            doc.applyOperation(OperationDatasetsSet::remove(*name));
+        preserved.emplace_back(st.source, name);
+    }
+};
+
+ScriptRunner::ScriptRunner(Document& doc, const QString& directory, bool python)
+    : d(std::make_unique<Impl>(doc, python)) {
+    clearDocument(doc);
+    doc.setCompatLevel(0);
+    if (!directory.isEmpty())
+        d->ci.AddImportPath(directory);
+}
+
+ScriptRunner::~ScriptRunner() = default;
+
+QStringList ScriptRunner::knownCommands() {
+    QStringList out;
+    for (const char* c :
+         {// Veusz CommandInterface.safe_commands
+          "Action", "Add", "AddCustom", "AddImportPath", "CurrentPath", "CloneWidget",
+          "SetCompatLevel", "CreateHistogram", "DatasetPlugin", "FilterDatasets", "Get",
+          "GetChildren", "GetColormap", "GetData", "GetDataType", "GetDatasets",
+          "ImportFITSFile", "List", "NodeChildren", "NodeType", "ReloadData", "Remove",
+          "RemoveCustom", "Rename", "ResolveReference", "Set", "SetData", "SetData2D",
+          "SetData2DExpression", "SetData2DExpressionXYZ", "SetData2DXYFunc", "SetDataDateTime",
+          "SetDataExpression", "SetDataND", "SetDataRange", "SetDataText", "SetToReference",
+          "SetVerbose", "SettingType", "TagDatasets", "To", "WidgetType",
+          // import_commands (registered by the import plugins)
+          "ImportFile", "ImportFile2D", "ImportFileCSV", "ImportFileHDF5", "ImportFileND",
+          "ImportFilePlugin", "ImportString", "ImportString2D", "ImportStringND",
+          // unsafe_commands
+          "Export", "Print", "Save"})
+        out << QString::fromLatin1(c);
+    return out;
+}
+
+QVariant ScriptRunner::run(const ScriptStatement& st) {
+    Document& doc = d->doc;
+    switch (classify(st.function)) {
+    case CommandClass::Apply: {
+        if (st.function == QLatin1String("TagDatasets") && !tagsModelledDatasets(doc, st)) {
+            d->preserve(st);
+            return {};
+        }
+        const auto before = doc.datasets();
+        QVariant result;
+        if (st.function.startsWith(QLatin1String("ImportFile"))) {
+            // a file that cannot be read keeps its command, so that
+            // saving does not lose the link
+            try {
+                result = apply(doc, d->ci, st);
+            } catch (const Error& e) {
+                d->warnings << QStringLiteral("Line %1: data not imported: %2")
+                                   .arg(st.line)
+                                   .arg(e.message());
+                d->preserve(st);
+                return {};
+            }
+        } else {
+            result = apply(doc, d->ci, st);
+        }
+        // ... and a modelled dataset replaces a preserved definition
+        for (const auto& kv : doc.datasets()) {
+            auto old = before.find(kv.first);
+            if (old != before.end() && old->second.dataset == kv.second.dataset)
+                continue;
+            std::erase_if(d->preserved, [&](const auto& p) { return p.second == kv.first; });
+        }
+        return result;
+    }
+    case CommandClass::Preserve:
+        d->preserve(st);
+        return {};
+    case CommandClass::Ignore:
+        return query(doc, d->ci, st, d->python);
+    case CommandClass::Unknown:
+        if (d->python)
+            throw Error(QStringLiteral("%1() is not supported by Feusz yet").arg(st.function));
+        [[fallthrough]];
+    case CommandClass::Skip:
+        ++d->ignoredCounts[st.function];
+        return {};
+    }
+    return {};
+}
+
+void ScriptRunner::finish(LoadResult& r) {
+    Document& doc = d->doc;
+    QStringList preservedText;
+    for (const auto& p : d->preserved)
+        preservedText << p.first;
+    doc.setPreservedStatements(preservedText);
+    r.preservedCount = int(d->preserved.size());
+    r.warnings << d->warnings;
+    if (!d->preserved.empty())
+        r.warnings << QStringLiteral("%1 data command(s) were kept but not applied: this kind "
+                                     "of dataset is not supported yet")
+                          .arg(qsizetype(d->preserved.size()));
+    for (auto it = d->ignoredCounts.constBegin(); it != d->ignoredCounts.constEnd(); ++it)
+        r.warnings << QStringLiteral("Command '%1' was ignored (%2 time(s))")
+                          .arg(it.key())
+                          .arg(it.value());
+    doc.clearHistory();
+    doc.setModified(false);
+    r.ok = true;
+}
+
+void ScriptRunner::abort() {
+    try {
+        clearDocument(d->doc);
+    } catch (const Error&) {
+    }
+    d->doc.clearHistory();
+    d->doc.setModified(false);
+}
+
 LoadResult loadCommandScript(Document& doc, const QString& text, const QString& directory) {
     LoadResult r;
     std::vector<ScriptStatement> stmts;
@@ -969,98 +1173,24 @@ LoadResult loadCommandScript(Document& doc, const QString& text, const QString& 
         }
     }
 
-    clearDocument(doc);
-    doc.setCompatLevel(0);
-    CommandInterface ci(doc);
-    if (!directory.isEmpty())
-        ci.AddImportPath(directory);
-    // preserved statements, with the dataset each defines (if known)
-    std::vector<std::pair<QString, std::optional<QString>>> preserved;
-    QHash<QString, int> ignoredCounts;
-    auto preserve = [&](const ScriptStatement& st) {
-        const std::optional<QString> name = preservedDatasetName(st);
-        // a later definition replaces a modelled dataset of the same name
-        if (name && doc.datasets().count(*name))
-            doc.applyOperation(OperationDatasetsSet::remove(*name));
-        preserved.emplace_back(st.source, name);
-    };
+    ScriptRunner runner(doc, directory);
     try {
         for (const ScriptStatement& st : stmts) {
             r.errorLine = st.line;
-            switch (classify(st.function)) {
-            case CommandClass::Apply: {
-                if (st.function == QLatin1String("TagDatasets") && !tagsModelledDatasets(doc, st)) {
-                    preserve(st);
-                    break;
-                }
-                const auto before = doc.datasets();
-                if (st.function.startsWith(QLatin1String("ImportFile"))) {
-                    // a file that cannot be read keeps its command, so
-                    // that saving does not lose the link
-                    try {
-                        apply(doc, ci, st);
-                    } catch (const Error& e) {
-                        r.warnings << QStringLiteral("Line %1: data not imported: %2")
-                                          .arg(st.line)
-                                          .arg(e.message());
-                        preserve(st);
-                        break;
-                    }
-                } else {
-                    apply(doc, ci, st);
-                }
-                // ... and a modelled dataset replaces a preserved definition
-                for (const auto& kv : doc.datasets()) {
-                    auto old = before.find(kv.first);
-                    if (old != before.end() && old->second.dataset == kv.second.dataset)
-                        continue;
-                    std::erase_if(preserved, [&](const auto& p) { return p.second == kv.first; });
-                }
-                break;
-            }
-            case CommandClass::Preserve:
-                preserve(st);
-                break;
-            case CommandClass::Ignore:
-                break;
-            case CommandClass::Skip:
-            case CommandClass::Unknown:
-                ++ignoredCounts[st.function];
-                break;
-            }
+            runner.run(st);
         }
     } catch (const Error& e) {
         r.error = QStringLiteral("Line %1: %2").arg(r.errorLine).arg(e.message());
-        try {
-            clearDocument(doc);
-        } catch (const Error&) {
-        }
-        doc.clearHistory();
-        doc.setModified(false);
+        runner.abort();
         return r;
     }
     r.errorLine = 0;
-
-    QStringList preservedText;
-    for (const auto& p : preserved)
-        preservedText << p.first;
-    doc.setPreservedStatements(preservedText);
-    r.preservedCount = int(preserved.size());
-    if (!preserved.empty())
-        r.warnings << QStringLiteral("%1 data command(s) were kept but not applied: this kind "
-                                     "of dataset is not supported yet")
-                          .arg(qsizetype(preserved.size()));
-    for (auto it = ignoredCounts.constBegin(); it != ignoredCounts.constEnd(); ++it)
-        r.warnings << QStringLiteral("Command '%1' was ignored (%2 time(s))")
-                          .arg(it.key())
-                          .arg(it.value());
-    doc.clearHistory();
-    doc.setModified(false);
-    r.ok = true;
+    runner.finish(r);
     return r;
 }
 
-LoadResult loadDocumentFile(Document& doc, const QString& filename) {
+LoadResult loadDocumentFile(Document& doc, const QString& filename,
+                            const LoadOptions& options) {
     QFile f(filename);
     if (!f.open(QIODevice::ReadOnly)) {
         LoadResult r;
@@ -1068,8 +1198,12 @@ LoadResult loadDocumentFile(Document& doc, const QString& filename) {
         return r;
     }
     // Python 3 source files are UTF-8 unless declared otherwise.
-    return loadCommandScript(doc, QString::fromUtf8(f.readAll()),
-                             QFileInfo(filename).absolutePath());
+    const QString text = QString::fromUtf8(f.readAll());
+    const QString dir = QFileInfo(filename).absolutePath();
+    LoadResult r = loadCommandScript(doc, text, dir);
+    if (!r.ok && r.needsTrustedPython && options.runPython)
+        return options.runPython(doc, text, QFileInfo(filename).absoluteFilePath(), dir);
+    return r;
 }
 
 } // namespace feusz

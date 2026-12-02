@@ -52,7 +52,13 @@ QVariant OperationWidgetAdd::apply(Document& doc) {
         Setting* s = w->settings().findSetting(spath);
         if (!s)
             throw Error(QStringLiteral("Widget type '%1' has no setting '%2'").arg(m_type, spath));
-        s->setValue(kv.second);
+        QVariant v = kv.second;
+        // backward-compatibility names (e.g. colorbar 'image')
+        while (Setting* fwd = s->forwardTarget()) {
+            v = s->translateForward(v);
+            s = fwd;
+        }
+        s->setValue(v);
     }
 
     Widget* added = parent->insertChild(std::move(w), m_index);

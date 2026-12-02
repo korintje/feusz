@@ -49,6 +49,25 @@ QString CommandInterface::Add(const QString& widgetType, const KwArgs& kwargs) {
         .toString();
 }
 
+void CommandInterface::Action(const QString& action, const QString& widget) {
+    Widget* w = m_doc.resolveWidget(currentWidget(), widget);
+    if (w->typeName() == QLatin1String("grid") && action == QLatin1String("zeroMargins")) {
+        // Veusz Grid.actionZeroMargins()
+        auto ops = std::make_unique<OperationMultiple>(QStringLiteral("zero margins"));
+        for (const auto& c : w->children()) {
+            if (c->typeName() != QLatin1String("graph"))
+                continue;
+            for (const char* m : {"leftMargin", "topMargin", "rightMargin", "bottomMargin"})
+                ops->add(OperationSettingSet::value(
+                    c->path() + QLatin1Char('/') + QString::fromLatin1(m), QStringLiteral("0cm")));
+        }
+        m_doc.applyOperation(std::move(ops));
+        return;
+    }
+    throw Error(QStringLiteral("Action '%1' of widget type '%2' is not supported by Feusz yet")
+                    .arg(action, w->typeName()));
+}
+
 void CommandInterface::To(const QString& where) {
     m_currentPath = m_doc.resolveWidget(currentWidget(), where)->path();
 }
