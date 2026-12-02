@@ -219,6 +219,53 @@ QString Dataset2D::saveText(const QString& name) const {
 }
 
 // --------------------------------------------------------------------------
+// DatasetND
+
+DatasetND::DatasetND(std::vector<qsizetype> shape, Column data)
+    : m_shape(std::move(shape)), m_data(std::move(data)) {
+    qsizetype n = 1;
+    for (qsizetype d : m_shape)
+        n *= d;
+    if (m_shape.empty() || n != qsizetype(m_data.size()))
+        throw Error(QStringLiteral("Could not convert data to nD numpy array."));
+}
+
+namespace {
+
+// Veusz DatasetNDBase.datasetAsText(fmt='%e', join=' ') (fmtrecurse)
+QString ndText(const std::vector<qsizetype>& shape, size_t dim, const Column& data,
+               qsizetype& offset) {
+    if (dim + 1 == shape.size()) {
+        QStringList vals;
+        for (qsizetype i = 0; i < shape[dim]; ++i)
+            vals << pyFormatE(data[size_t(offset++)]);
+        return vals.join(QLatin1Char(' '));
+    }
+    QStringList out;
+    for (qsizetype i = 0; i < shape[dim]; ++i)
+        out << ndText(shape, dim + 1, data, offset);
+    out << QString();
+    return out.join(QLatin1Char('\n'));
+}
+
+} // namespace
+
+// Veusz DatasetND.saveDataDumpToText()
+QString DatasetND::saveText(const QString& name) const {
+    QString text = QStringLiteral("ImportStringND(%1, '''\n").arg(pyReprString(name));
+    if (m_shape[0] == 1) {
+        QStringList dims;
+        for (qsizetype d : m_shape)
+            dims << QString::number(d);
+        text += QStringLiteral("shape %1\n").arg(dims.join(QLatin1Char(' ')));
+    }
+    qsizetype offset = 0;
+    text += ndText(m_shape, 0, m_data, offset);
+    text += QStringLiteral("''')\n");
+    return text;
+}
+
+// --------------------------------------------------------------------------
 // DatasetText
 
 // Veusz DatasetText.saveDataDumpToText()

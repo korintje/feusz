@@ -1158,3 +1158,204 @@ ImportString('mabc(numeric)','''
 ImportString('mx(numeric)','''
 1.000000e+00
 ''')
+=== nd_string
+ImportStringND('a', '1 2 3\n4 5 6\n')
+ImportStringND('b', '1 2\n3 4\n\n5 6\n7 8\n')
+ImportStringND('c', '1 2 3')
+ImportStringND('d', '1 2 3 4 5 6', shape=(2, 3))
+ImportStringND('e', '1 2\n3 4\n5 6\n', transpose=True)
+ImportStringND('f', '1\n\n2\n\n\n3\n\n4\n')
+ImportStringND('g', 'shape 1 3\n1 2 3\n')
+ImportStringND('h', '1 2\n3 4\n\n5 6\n7 8\n', transpose=True)
+---
+ImportStringND('a', '''
+1.000000e+00 2.000000e+00 3.000000e+00
+4.000000e+00 5.000000e+00 6.000000e+00
+''')
+ImportStringND('b', '''
+1.000000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+
+5.000000e+00 6.000000e+00
+7.000000e+00 8.000000e+00
+
+''')
+ImportStringND('c', '''
+1.000000e+00 2.000000e+00 3.000000e+00''')
+ImportStringND('d', '''
+1.000000e+00 2.000000e+00 3.000000e+00
+4.000000e+00 5.000000e+00 6.000000e+00
+''')
+ImportStringND('e', '''
+1.000000e+00 3.000000e+00 5.000000e+00
+2.000000e+00 4.000000e+00 6.000000e+00
+''')
+ImportStringND('f', '''
+1.000000e+00
+
+2.000000e+00
+
+
+3.000000e+00
+
+4.000000e+00
+
+
+''')
+ImportStringND('g', '''
+shape 1 3
+1.000000e+00 2.000000e+00 3.000000e+00
+''')
+ImportStringND('h', '''
+1.000000e+00 5.000000e+00
+3.000000e+00 7.000000e+00
+
+2.000000e+00 6.000000e+00
+4.000000e+00 8.000000e+00
+
+''')
+### contents
+=== a	DatasetND
+ImportStringND('a', '''
+1.000000e+00 2.000000e+00 3.000000e+00
+4.000000e+00 5.000000e+00 6.000000e+00
+''')
+=== b	DatasetND
+ImportStringND('b', '''
+1.000000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+
+5.000000e+00 6.000000e+00
+7.000000e+00 8.000000e+00
+
+''')
+=== c	DatasetND
+ImportStringND('c', '''
+1.000000e+00 2.000000e+00 3.000000e+00''')
+=== d	DatasetND
+ImportStringND('d', '''
+1.000000e+00 2.000000e+00 3.000000e+00
+4.000000e+00 5.000000e+00 6.000000e+00
+''')
+=== e	DatasetND
+ImportStringND('e', '''
+1.000000e+00 3.000000e+00 5.000000e+00
+2.000000e+00 4.000000e+00 6.000000e+00
+''')
+=== f	DatasetND
+ImportStringND('f', '''
+1.000000e+00
+
+2.000000e+00
+
+
+3.000000e+00
+
+4.000000e+00
+
+
+''')
+=== g	DatasetND
+ImportStringND('g', '''
+shape 1 3
+1.000000e+00 2.000000e+00 3.000000e+00
+''')
+=== h	DatasetND
+ImportStringND('h', '''
+1.000000e+00 5.000000e+00
+3.000000e+00 7.000000e+00
+
+2.000000e+00 6.000000e+00
+4.000000e+00 8.000000e+00
+
+''')
+=== nd_file
+ImportFileND('n.csv', 'nd', mode='csv', csvdelimiter=';', csvlocale='de_DE', linked=True)
+ImportFileND('n.dat', 'nt', prefix='p')
++++ n.csv
+1,5;2
+3;4
+
+5;6
+7;8,25
+
++++ n.dat
+# comment
+1 2
+3 4
+
+---
+ImportFileND('n.csv', 'nd', csvdelimiter=';', csvlocale='de_DE', linked=True, mode='csv')
+ImportStringND('pnt', '''
+1.000000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+''')
+### contents
+=== nd	DatasetND
+ImportStringND('nd', '''
+1.500000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+
+5.000000e+00 6.000000e+00
+7.000000e+00 8.250000e+00
+
+''')
+=== pnt	DatasetND
+ImportStringND('pnt', '''
+1.000000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+''')
+=== file2d
+ImportFile2D('m.dat', ['p', 'q'], linked=True, invertrows=True, xrange=(0, 2))
++++ m.dat
+1 2
+3 4
+
+5 6
+
+---
+ImportFile2D('m.dat', ['p', 'q'], invertrows=True, linked=True, xrange=(0, 2))
+### contents
+=== p	Dataset2D
+ImportString2D('p', '''
+xrange 0.000000e+00 2.000000e+00
+yrange 0.000000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+1.000000e+00 2.000000e+00
+''')
+=== q	Dataset2D
+ImportString2D('q', '''
+xrange 0.000000e+00 2.000000e+00
+yrange 0.000000e+00 1.000000e+00
+5.000000e+00 6.000000e+00
+''')
+=== file2d_csv
+ImportFile2D('g.csv', 'g', gridatedge=True, mode='csv', linked=True)
+ImportFile2D('l.csv', 'l', mode='csv', csvlocale='de_DE', csvdelimiter=';', prefix='p', renames={'pl': 'z'}, linked=True)
++++ g.csv
+,1,2
+10,1,2
+20,3,4
+
++++ l.csv
+1,5;2
+3;4,25
+
+---
+ImportFile2D('g.csv', ['g'], gridatedge=True, linked=True, mode='csv')
+ImportFile2D('l.csv', ['l'], csvdelimiter=';', csvlocale='de_DE', linked=True, mode='csv', prefix='p', renames={'pl': 'z'})
+### contents
+=== g	Dataset2D
+ImportString2D('g', '''
+xrange 5.000000e-01 2.500000e+00
+yrange 5.000000e+00 2.500000e+01
+3.000000e+00 4.000000e+00
+1.000000e+00 2.000000e+00
+''')
+=== z	Dataset2D
+ImportString2D('z', '''
+xrange 0.000000e+00 2.000000e+00
+yrange 0.000000e+00 2.000000e+00
+1.500000e+00 2.000000e+00
+3.000000e+00 4.250000e+00
+''')

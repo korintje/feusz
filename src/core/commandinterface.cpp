@@ -411,6 +411,141 @@ QStringList CommandInterface::ImportFileCSV(const QString& filename, const CsvIm
         .toStringList();
 }
 
+QStringList CommandInterface::ImportStringND(const QString& dataset, const QString& dstring,
+                                             const QVariant& shape, bool transpose) {
+    ReadNDOptions o;
+    o.transpose = transpose;
+    if (const std::optional<Column> s = toColumn(shape, "shape")) {
+        std::vector<qsizetype> sizes;
+        for (double d : *s)
+            sizes.push_back(qsizetype(d));
+        o.shape = sizes;
+    }
+    DataSource src;
+    src.text = dstring;
+    auto read = readND(dataset, src, o);
+    OperationDatasetsSet::Datasets sets(read.begin(), read.end());
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(std::move(sets),
+                                                               QStringLiteral("import nD data")))
+        .toStringList();
+}
+
+namespace {
+
+DataSource fileSource(const QString& text, const CommandInterface::FileMatrixImport& a) {
+    DataSource s;
+    s.text = text;
+    s.csv = a.mode == QLatin1String("csv");
+    s.delimiter = a.csvdelimiter;
+    s.textDelimiter = a.csvtextdelimiter;
+    s.locale = a.csvlocale;
+    return s;
+}
+
+// parameters common to ImportParams2D and ImportParamsND, with defaults
+void matrixParams(const CommandInterface::FileMatrixImport& a, const QString& realname,
+                  QVariantMap& defaults, QVariantMap& params) {
+    defaults.insert({{QStringLiteral("datastr"), QVariant()},
+                     {QStringLiteral("transpose"), false},
+                     {QStringLiteral("mode"), QStringLiteral("text")},
+                     {QStringLiteral("csvdelimiter"), QStringLiteral(",")},
+                     {QStringLiteral("csvtextdelimiter"), QStringLiteral("\"")},
+                     {QStringLiteral("csvlocale"), QStringLiteral("en_US")},
+                     {QStringLiteral("filename"), QVariant()},
+                     {QStringLiteral("linked"), false},
+                     {QStringLiteral("encoding"), QStringLiteral("utf_8")},
+                     {QStringLiteral("prefix"), QString()},
+                     {QStringLiteral("suffix"), QString()},
+                     {QStringLiteral("tags"), QVariant()},
+                     {QStringLiteral("renames"), QVariant()}});
+    params.insert({{QStringLiteral("transpose"), a.transpose},
+                   {QStringLiteral("mode"), a.mode},
+                   {QStringLiteral("csvdelimiter"), a.csvdelimiter},
+                   {QStringLiteral("csvtextdelimiter"), a.csvtextdelimiter},
+                   {QStringLiteral("csvlocale"), a.csvlocale},
+                   {QStringLiteral("filename"), realname},
+                   {QStringLiteral("linked"), a.linked},
+                   {QStringLiteral("prefix"), a.prefix},
+                   {QStringLiteral("suffix"), a.suffix}});
+}
+
+} // namespace
+
+QStringList CommandInterface::ImportFile2D(const QString& filename, const QVariant& datasetnames,
+                                           const File2DImport& a) {
+    const QString realname = findFileOnImportPath(filename);
+    const QStringList names = toNames(datasetnames);
+    Read2DOptions o;
+    o.xrange = toRange(a.xrange, "xrange");
+    o.yrange = toRange(a.yrange, "yrange");
+    o.invertRows = a.invertrows;
+    o.invertCols = a.invertcols;
+    o.transpose = a.transpose;
+    o.gridAtEdge = a.gridatedge;
+    o.prefix = a.prefix;
+    o.suffix = a.suffix;
+    auto read = read2D(names, fileSource(readTextFile(realname, a.encoding), a), o);
+
+    std::shared_ptr<const LinkedFile> link;
+    if (a.linked) {
+        QVariantMap defaults{{QStringLiteral("datasetnames"), QVariant()},
+                             {QStringLiteral("xrange"), QVariant()},
+                             {QStringLiteral("yrange"), QVariant()},
+                             {QStringLiteral("invertrows"), false},
+                             {QStringLiteral("invertcols"), false},
+                             {QStringLiteral("gridatedge"), false}};
+        QVariantList nameList;
+        for (const QString& n : names)
+            nameList << n;
+        QVariantMap params{{QStringLiteral("datasetnames"), nameList},
+                           {QStringLiteral("xrange"), a.xrange},
+                           {QStringLiteral("yrange"), a.yrange},
+                           {QStringLiteral("invertrows"), a.invertrows},
+                           {QStringLiteral("invertcols"), a.invertcols},
+                           {QStringLiteral("gridatedge"), a.gridatedge},
+                           {QStringLiteral("encoding"), a.encoding},
+                           {QStringLiteral("renames"), noneIfEmpty(a.renames)}};
+        matrixParams(a, realname, defaults, params);
+        link = std::make_shared<LinkedFile>(
+            QStringLiteral("ImportFile2D"),
+            QStringList{QStringLiteral("filename"), QStringLiteral("datasetnames")}, defaults,
+            params);
+    }
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(
+            renamed(std::move(read), a.renames), QStringLiteral("import 2D data"), QStringList{},
+            std::move(link)))
+        .toStringList();
+}
+
+QStringList CommandInterface::ImportFileND(const QString& filename, const QString& dataset,
+                                           const FileMatrixImport& a) {
+    const QString realname = findFileOnImportPath(filename);
+    ReadNDOptions o;
+    o.transpose = a.transpose;
+    o.prefix = a.prefix;
+    o.suffix = a.suffix;
+    // Veusz does not pass the encoding on: files are read as UTF-8
+    auto read = readND(dataset, fileSource(readTextFile(realname), a), o);
+
+    std::shared_ptr<const LinkedFile> link;
+    if (a.linked) {
+        QVariantMap defaults{{QStringLiteral("dataset"), QVariant()},
+                             {QStringLiteral("shape"), QVariant()}};
+        QVariantMap params{{QStringLiteral("dataset"), dataset}};
+        matrixParams(a, realname, defaults, params);
+        link = std::make_shared<LinkedFile>(
+            QStringLiteral("ImportFileND"),
+            QStringList{QStringLiteral("filename"), QStringLiteral("dataset")}, defaults, params);
+    }
+    OperationDatasetsSet::Datasets sets(read.begin(), read.end());
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(
+            std::move(sets), QStringLiteral("import nD data"), QStringList{}, std::move(link)))
+        .toStringList();
+}
+
 void CommandInterface::TagDatasets(const QString& tag, const QVariant& datasets) {
     QVariantList items;
     if (!pySequence(datasets, &items))

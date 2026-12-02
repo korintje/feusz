@@ -111,6 +111,22 @@ ImportFileCSV('a.csv', dsprefix='k')""",
     ('csv_textinfloat', r"""ImportFileCSV('a.csv', dsprefix='m')
 ImportFileCSV('a.csv', headermode='1st', dsprefix='f')""",
      {'a.csv': 'x\n1\nabc\n2\n'}),
+    ('nd_string', r"""ImportStringND('a', '1 2 3\n4 5 6\n')
+ImportStringND('b', '1 2\n3 4\n\n5 6\n7 8\n')
+ImportStringND('c', '1 2 3')
+ImportStringND('d', '1 2 3 4 5 6', shape=(2, 3))
+ImportStringND('e', '1 2\n3 4\n5 6\n', transpose=True)
+ImportStringND('f', '1\n\n2\n\n\n3\n\n4\n')
+ImportStringND('g', 'shape 1 3\n1 2 3\n')
+ImportStringND('h', '1 2\n3 4\n\n5 6\n7 8\n', transpose=True)""", {}),
+    ('nd_file', r"""ImportFileND('n.csv', 'nd', mode='csv', csvdelimiter=';', csvlocale='de_DE', linked=True)
+ImportFileND('n.dat', 'nt', prefix='p')""",
+     {'n.csv': '1,5;2\n3;4\n\n5;6\n7;8,25\n', 'n.dat': '# comment\n1 2\n3 4\n'}),
+    ('file2d', r"""ImportFile2D('m.dat', ['p', 'q'], linked=True, invertrows=True, xrange=(0, 2))""",
+     {'m.dat': '1 2\n3 4\n\n5 6\n'}),
+    ('file2d_csv', r"""ImportFile2D('g.csv', 'g', gridatedge=True, mode='csv', linked=True)
+ImportFile2D('l.csv', 'l', mode='csv', csvlocale='de_DE', csvdelimiter=';', prefix='p', renames={'pl': 'z'}, linked=True)""",
+     {'g.csv': ',1,2\n10,1,2\n20,3,4\n', 'l.csv': '1,5;2\n3;4,25\n'}),
 ]
 
 
@@ -156,7 +172,8 @@ def main():
                 env = {k: getattr(ci, k) for k in (
                     'ImportString', 'SetData', 'SetDataText', 'SetDataRange',
                     'TagDatasets', 'SetData2D', 'ImportString2D',
-                    'ImportFile', 'ImportFileCSV')}
+                    'ImportFile', 'ImportFileCSV', 'ImportStringND',
+                    'ImportFileND', 'ImportFile2D')}
                 exec(cmds, env)
                 # saved relative to the data directory, without the
                 # AddImportPath() line (a local path)
