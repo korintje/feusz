@@ -43,6 +43,11 @@ QString uiFloatToString(double v, int maxdp = 14);
 // Veusz utils.rrepr(): Python repr() with dict keys sorted.
 QString pyRepr(const QVariant& v);
 
+// Python `a == b`: numbers compare by value across bool/int/float,
+// lists and tuples are never equal to each other, containers compare
+// element-wise, None equals only None.
+bool pyEqual(const QVariant& a, const QVariant& b);
+
 // Is the QVariant a sequence (list or tuple)? Returns its items.
 bool pySequence(const QVariant& v, QVariantList* items = nullptr);
 

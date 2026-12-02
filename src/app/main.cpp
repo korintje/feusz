@@ -2,6 +2,7 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QCommandLineParser>
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
@@ -10,7 +11,18 @@ int main(int argc, char** argv) {
     QApplication::setOrganizationDomain(QStringLiteral("feusz.github.io"));
     QApplication::setApplicationVersion(QStringLiteral(FEUSZ_VERSION));
 
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Feusz scientific plotting"));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.addPositionalArgument(QStringLiteral("file"),
+                                 QStringLiteral("Document to open (.fsz or .vsz)."),
+                                 QStringLiteral("[file]"));
+    parser.process(app);
+
     feusz::app::MainWindow w;
     w.show();
+    if (!parser.positionalArguments().isEmpty())
+        w.openFile(parser.positionalArguments().constFirst());
     return QApplication::exec();
 }

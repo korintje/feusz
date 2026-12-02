@@ -76,8 +76,11 @@ public:
     void setReference(const QString& path);
     void resetToDefault();
 
-    // True if neither an explicit value nor reference is set.
-    bool isDefault() const { return !m_state.value && !m_state.reference; }
+    // Veusz Setting.isDefault(): true unless the setting differs from its
+    // (stylesheet-linked) default. Non-default settings are saved.
+    bool isDefault() const;
+    // True if an explicit value or reference is set.
+    bool hasExplicitState() const { return m_state.value || m_state.reference; }
 
     const SettingState& state() const { return m_state; }
     void restoreState(const SettingState& s) { m_state = s; }
@@ -85,6 +88,21 @@ public:
     // Path of the stylesheet setting this widget setting falls back to,
     // or empty if there is none (hidden settings are never linked).
     QString stylesheetPath() const;
+    // The stylesheet setting this setting is linked to, if it exists.
+    const Setting* stylesheetSetting() const;
+
+    // Spec default, adjusted for the document compatibility level.
+    DefaultSpec effectiveDefault() const;
+    // Default override from the document compatibility level, if any.
+    const DefaultSpec* compatOverride() const;
+
+    // Resolve a Veusz reference path relative to this setting.
+    const Setting* followReference(const QString& ref) const;
+
+    // Backward-compatibility settings (spec().isBackwardCompat()) forward
+    // values, translated by translateForward(), to forwardTarget().
+    Setting* forwardTarget() const;
+    QVariant translateForward(const QVariant& v) const;
 
 private:
     QVariant resolve(int depth) const;

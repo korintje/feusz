@@ -12,6 +12,7 @@
 #include <QVariant>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace feusz {
@@ -25,11 +26,29 @@ struct SettingSpec {
     QString descr;
     bool formatting = false;
     bool hidden = false;
+    bool readonly = false;   // never saved (Veusz Setting.readonly)
     QVariant defaultValue;   // invalid if the default is a reference
     QString defaultRef;      // path of referenced setting, if any
     QVariantList choices;    // Veusz vallist (Choice-like settings)
     QVariant minval;
     QVariant maxval;
+    int dimensions = 0;      // DatasetExtended: dataset dimensions
+    // State of a new setting when it differs from the default.
+    std::optional<QVariant> initialValue;
+    QString initialRef;
+    // SettingBackwardCompat: path (relative to the parent group) of the
+    // setting that values are forwarded to, and an optional translation
+    // of the old values into new ones. Never saved.
+    QString forward;
+    QList<QPair<QVariant, QVariant>> translate;
+
+    bool isBackwardCompat() const { return !forward.isEmpty(); }
+};
+
+// A default value or reference (one of the two is set).
+struct DefaultSpec {
+    QVariant value;
+    QString ref;
 };
 
 // A node of the settings tree: either a setting or a group of settings.
@@ -58,6 +77,13 @@ struct WidgetTypeSpec {
     QStringList allowedParents;
     SpecNode settings;     // root settings group
     std::vector<DefaultChild> defaultChildren;
+    // Defaults changed by Veusz Widget.addSettingsCompatLevel(), by level
+    // and setting path relative to the widget.
+    QHash<int, QHash<QString, DefaultSpec>> compatDefaults;
+
+    // Effective default override for `relpath` at compatibility `level`,
+    // or nullptr if the spec default applies.
+    const DefaultSpec* compatDefault(const QString& relpath, int level) const;
 };
 
 struct CommandSpec {
@@ -79,6 +105,8 @@ public:
     QStringList widgetTypeNames() const;
     const SpecNode& rootSettings() const { return m_rootSettings; }
     const QHash<QString, CommandSpec>& commands() const { return m_commands; }
+    // Highest Veusz document compatibility level (Document.maxcompatlevel).
+    int maxCompatLevel() const { return m_maxCompatLevel; }
 
     // Can a widget of type `child` be placed in a widget of type `parent`?
     bool isAllowedParent(const QString& child, const QString& parent) const;
@@ -88,6 +116,7 @@ private:
     QHash<QString, WidgetTypeSpec> m_widgets;
     SpecNode m_rootSettings;
     QHash<QString, CommandSpec> m_commands;
+    int m_maxCompatLevel = 0;
 };
 
 } // namespace feusz

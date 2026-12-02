@@ -118,6 +118,7 @@ private:
     QString m_path;
     SettingState m_new;
     SettingState m_old;
+    bool m_ignored = false;
 };
 
 // Several operations applied and undone as one (OperationMultiple).

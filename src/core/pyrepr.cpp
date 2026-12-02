@@ -152,6 +152,64 @@ QString pyReprString(const QString& s) {
     return out;
 }
 
+namespace {
+
+bool pyIsNumber(const QVariant& v) {
+    switch (v.metaType().id()) {
+    case QMetaType::Bool:
+    case QMetaType::Int:
+    case QMetaType::UInt:
+    case QMetaType::LongLong:
+    case QMetaType::ULongLong:
+    case QMetaType::Long:
+    case QMetaType::ULong:
+    case QMetaType::Double:
+    case QMetaType::Float:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool pyListEqual(const QVariantList& a, const QVariantList& b) {
+    if (a.size() != b.size())
+        return false;
+    for (qsizetype i = 0; i < a.size(); ++i)
+        if (!pyEqual(a[i], b[i]))
+            return false;
+    return true;
+}
+
+} // namespace
+
+bool pyEqual(const QVariant& a, const QVariant& b) {
+    if (!a.isValid() || !b.isValid()) // None
+        return !a.isValid() && !b.isValid();
+    if (pyIsNumber(a) && pyIsNumber(b))
+        return a.toDouble() == b.toDouble(); // NaN != NaN, as in Python
+    if (a.metaType() != b.metaType())
+        return false;
+    if (a.metaType() == QMetaType::fromType<PyTuple>())
+        return pyListEqual(a.value<PyTuple>().items, b.value<PyTuple>().items);
+    switch (a.metaType().id()) {
+    case QMetaType::QVariantList:
+        return pyListEqual(a.toList(), b.toList());
+    case QMetaType::QVariantMap: {
+        const QVariantMap ma = a.toMap(), mb = b.toMap();
+        if (ma.keys() != mb.keys())
+            return false;
+        for (auto it = ma.constBegin(); it != ma.constEnd(); ++it)
+            if (!pyEqual(it.value(), mb.value(it.key())))
+                return false;
+        return true;
+    }
+    case QMetaType::QString:
+        return a.toString() == b.toString();
+    default:
+        return a == b;
+    }
+}
+
 bool pySequence(const QVariant& v, QVariantList* items) {
     if (v.metaType() == QMetaType::fromType<PyTuple>()) {
         if (items)
