@@ -282,6 +282,28 @@ private slots:
             QVERIFY2(doc.evaluationLog(dsname).isEmpty(),
                      qPrintable(dsname + QStringLiteral(": ") +
                                 doc.evaluationLog(dsname).join(QLatin1Char('\n'))));
+            if (const auto* d2 = dynamic_cast<const Dataset2D*>(ds.get())) {
+                const Column shape = want.parts.at(QStringLiteral("shape"));
+                QCOMPARE(double(d2->rowCount()), shape.at(0));
+                QCOMPARE(double(d2->columnCount()), shape.at(1));
+                Column flat;
+                for (const Column& row : d2->rows())
+                    flat.insert(flat.end(), row.begin(), row.end());
+                const auto& xr = d2->xAxis().range;
+                const auto& yr = d2->yAxis().range;
+                QVERIFY2(xr && yr, qPrintable(dsname + QStringLiteral(": no ranges")));
+                QString why;
+                QVERIFY2(closeEnough(Column{xr->first, xr->second},
+                                     want.parts.at(QStringLiteral("xrange")), &why),
+                         qPrintable(dsname + QStringLiteral(" xrange: ") + why));
+                QVERIFY2(closeEnough(Column{yr->first, yr->second},
+                                     want.parts.at(QStringLiteral("yrange")), &why),
+                         qPrintable(dsname + QStringLiteral(" yrange: ") + why));
+                QVERIFY2(closeEnough(flat, want.parts.at(QStringLiteral("data")), &why),
+                         qPrintable(dsname + QStringLiteral(": ") + why));
+                ++compared;
+                continue;
+            }
             const auto* d1 = dynamic_cast<const Dataset1D*>(ds.get());
             QVERIFY2(d1, qPrintable(dsname));
             for (const auto& [part, values] : want.parts) {

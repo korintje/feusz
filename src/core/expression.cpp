@@ -5,6 +5,8 @@
 #include "core/error.h"
 #include "core/pyrepr.h"
 
+#include <QRegularExpression>
+
 #include <cmath>
 #include <limits>
 
@@ -78,6 +80,108 @@ std::shared_ptr<const Dataset> DatasetExpression::compute(const Document& doc,
         }
     }
     return Dataset1D::raw(parts[0].value_or(Column{}), parts[1], parts[2], parts[3]);
+}
+
+// --------------------------------------------------------------------------
+// 2D
+
+namespace {
+
+// Veusz returns N.array([[]]) for a 2D dataset that cannot be evaluated
+std::shared_ptr<const Dataset> emptyGrid() {
+    return std::make_shared<Dataset2D>(std::vector<Column>{}, Dataset2D::Range{0.0, 1.0},
+                                       Dataset2D::Range{0.0, 1.0}, std::nullopt, std::nullopt,
+                                       std::nullopt, std::nullopt);
+}
+
+} // namespace
+
+std::shared_ptr<const Dataset> Derived2D::compute(const Document& doc, QStringList& log) const {
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    if (!evaluator) {
+        log << QStringLiteral("2D expression not evaluated: this build of Feusz has no Python");
+        return emptyGrid();
+    }
+    try {
+        return makeDataset(doc, evaluator->evaluate2D(doc, kind(), args(), log));
+    } catch (const Error& e) {
+        log << e.message();
+        return emptyGrid();
+    }
+}
+
+std::shared_ptr<const Dataset> Derived2D::makeDataset(const Document&,
+                                                      ExpressionEvaluator::Grid grid) const {
+    return std::make_shared<Dataset2D>(std::move(grid.rows), grid.xrange, grid.yrange,
+                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+}
+
+Dataset2DXYFunc::Dataset2DXYFunc(QVariant xstep, QVariant ystep, QString expr)
+    : m_xstep(std::move(xstep)), m_ystep(std::move(ystep)), m_expr(std::move(expr)) {
+    for (const QVariant* s : {&m_xstep, &m_ystep}) {
+        QVariantList l;
+        if (!pySequence(*s, &l) || l.size() != 3)
+            throw Error(QStringLiteral("Steps are not set"));
+    }
+}
+
+// Veusz Dataset2DXYFunc.saveDataRelationToText()
+QString Dataset2DXYFunc::saveText(const QString& name) const {
+    return QStringLiteral("SetData2DXYFunc(%1, %2, %3, %4, linked=True)\n")
+        .arg(pyReprString(name), pyRepr(m_xstep), pyRepr(m_ystep), pyReprString(m_expr));
+}
+
+QString Dataset2DExpression::saveText(const QString& name) const {
+    return QStringLiteral("SetData2DExpression(%1, %2, linked=True)\n")
+        .arg(pyReprString(name), pyReprString(m_expr));
+}
+
+// Veusz evalDatasetExpression(dimensions=2)
+std::shared_ptr<const Dataset> Dataset2DExpression::compute(const Document& doc,
+                                                            QStringList& log) const {
+    if (m_expr.isEmpty())
+        return emptyGrid();
+    // the name of a dataset gives that dataset
+    if (const auto d = doc.evaluated(m_expr)) {
+        if (d->dimensions() == 2)
+            return d;
+        if (const auto* nd = dynamic_cast<const DatasetND*>(d.get()); nd && nd->shape().size() == 2) {
+            std::vector<Column> rows;
+            const auto cols = size_t(nd->shape()[1]);
+            for (qsizetype r = 0; r < nd->shape()[0]; ++r)
+                rows.emplace_back(nd->data().begin() + qsizetype(size_t(r) * cols),
+                                  nd->data().begin() + qsizetype(size_t(r + 1) * cols));
+            return std::make_shared<Dataset2D>(std::move(rows), std::nullopt, std::nullopt,
+                                               std::nullopt, std::nullopt, std::nullopt,
+                                               std::nullopt);
+        }
+    }
+    // any other name is not a dataset (yet): nothing, without an error
+    static const QRegularExpression identifier(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+    if (identifier.match(m_expr).hasMatch())
+        return emptyGrid();
+    return Derived2D::compute(doc, log);
+}
+
+// Veusz _returnNumericDataset(): the grid gets the coordinates of the first
+// 2D dataset in the expression
+std::shared_ptr<const Dataset> Dataset2DExpression::makeDataset(const Document& doc,
+                                                                ExpressionEvaluator::Grid grid) const {
+    for (const QString& name : grid.substituted) {
+        const auto* d = dynamic_cast<const Dataset2D*>(doc.evaluated(name).get());
+        if (!d)
+            continue;
+        const auto& x = d->xAxis();
+        const auto& y = d->yAxis();
+        return std::make_shared<Dataset2D>(std::move(grid.rows), x.range, y.range, x.edge, y.edge,
+                                           x.cent, y.cent);
+    }
+    return Derived2D::makeDataset(doc, std::move(grid));
+}
+
+QString Dataset2DXYZExpression::saveText(const QString& name) const {
+    return QStringLiteral("SetData2DExpressionXYZ(%1, %2, %3, %4, linked=True)\n")
+        .arg(pyReprString(name), pyReprString(m_x), pyReprString(m_y), pyReprString(m_z));
 }
 
 } // namespace feusz
