@@ -31,4 +31,9 @@ bool functionRange(const Document& doc, const Widget& function, Axis& variableAx
 QString drawFunction(const Context& ctx, DisplayList& out, const Widget& function, Axis& xaxis,
                      Axis& yaxis, const QRectF& posn);
 
+// Veusz FunctionPlotter.drawKeySymbol(): a line across the middle of the
+// box (x, y, width, height)
+void drawFunctionKeySymbol(const Context& ctx, DisplayList& out, const Widget& function, double x,
+                           double y, double width, double height);
+
 } // namespace feusz::render

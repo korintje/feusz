@@ -22,4 +22,9 @@ class Context;
 QString drawXY(const Context& ctx, DisplayList& out, const Widget& xy, Axis& xaxis, Axis& yaxis,
                const QRectF& posn);
 
+// Veusz PointPlotter.drawKeySymbol(): the symbol of `xy` in a key, in the
+// box (x, y, width, height). Returns why Feusz cannot draw it, or "".
+QString drawXYKeySymbol(const Context& ctx, DisplayList& out, const Widget& xy, double x,
+                        double y, double width, double height);
+
 } // namespace feusz::render

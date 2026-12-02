@@ -10,6 +10,7 @@
 
 #include <optional>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -476,6 +477,7 @@ Comparison compareUnits(const std::vector<Unit>& feusz, const std::vector<Unit>&
     c.feuszUnits = int(feusz.size());
     c.veuszUnits = int(veusz.size());
     std::vector<bool> used(veusz.size(), false);
+    std::vector<const Unit*> matchedFeusz;
     // candidates by kind and size, in drawing order
     QHash<QPair<int, int>, std::vector<size_t>> buckets;
     for (size_t i = 0; i < veusz.size(); ++i)
@@ -489,8 +491,21 @@ Comparison compareUnits(const std::vector<Unit>& feusz, const std::vector<Unit>&
                 break;
             }
         }
-        if (found)
+        if (found) {
             ++c.matched;
+            matchedFeusz.push_back(&f);
+            continue;
+        }
+        // the same opaque line drawn again changes nothing (Veusz' output
+        // sometimes leaves such repeats out): not counted
+        const bool repeat =
+            f.kind == Unit::Stroke && f.color.alpha() == 255 &&
+            std::any_of(matchedFeusz.begin(), matchedFeusz.end(), [&](const Unit* m) {
+                return m->kind == f.kind && m->color == f.color && m->width == f.width &&
+                       m->points == f.points;
+            });
+        if (repeat)
+            --c.feuszUnits;
         else
             c.unmatched << f.describe();
     }

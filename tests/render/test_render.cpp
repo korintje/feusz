@@ -467,6 +467,51 @@ private slots:
         QVERIFY(texts[0]->origin.x() > 2.5 * cm + margin - 1e-9);
     }
 
+    // a key lists the plotters with keys in order, one row each, in
+    // the bottom right corner by default; two columns split the entries
+    void keys() {
+        const QString script = QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+            "Add('xy', name='a', autoadd=False)\nTo('a')\n"
+            "Set('xData', [0.5])\nSet('yData', [0.5])\nSet('key', 'First')\nTo('..')\n"
+            "Add('xy', name='b', autoadd=False)\nTo('b')\n"
+            "Set('xData', [0.5])\nSet('yData', [0.5])\nTo('..')\n"
+            "Add('xy', name='c', autoadd=False)\nTo('c')\n"
+            "Set('xData', [0.5])\nSet('yData', [0.5])\nSet('key', 'Second')\nTo('..')\n"
+            "Add('key', name='key1', autoadd=False)\nTo('key1')\n");
+        auto keyTexts = [](const RenderResult& page) {
+            std::vector<const TextItem*> out;
+            for (const Item& item : page.list.items())
+                if (const auto* t = std::get_if<TextItem>(&item);
+                    t && (t->text == QLatin1String("First") || t->text == QLatin1String("Second")))
+                    out.push_back(t);
+            return out;
+        };
+        Document doc;
+        QVERIFY(loadCommandScript(doc, script).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        auto texts = keyTexts(page);
+        QCOMPARE(texts.size(), size_t(2));
+        QCOMPARE(texts[0]->text, QStringLiteral("First"));
+        QVERIFY(texts[1]->origin.y() > texts[0]->origin.y());
+        QCOMPARE(texts[1]->origin.x(), texts[0]->origin.x());
+
+        Document two;
+        QVERIFY(loadCommandScript(two, script + QStringLiteral("Set('columns', 2)\n")).ok);
+        const RenderResult page2 = renderPage(two, *pages(two)[0]);
+        texts = keyTexts(page2);
+        QCOMPARE(texts.size(), size_t(2));
+        QCOMPARE(texts[1]->origin.y(), texts[0]->origin.y());
+        QVERIFY(texts[1]->origin.x() > texts[0]->origin.x());
+    }
+
     // Veusz' line and polygon clipping (qtloops)
     void clipping() {
         const QRectF box(0, 0, 10, 10);

@@ -14,6 +14,7 @@ add_library(feusz_render STATIC
     markers.h markers.cpp markershapes.inc
     barplot.h barplot.cpp
     functionplot.h functionplot.cpp
+    key.h key.cpp
     textlabel.h textlabel.cpp
     xyplot.h xyplot.cpp
     renderer.h renderer.cpp

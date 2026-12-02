@@ -4,6 +4,7 @@
 #include "render/axis.h"
 #include "render/barplot.h"
 #include "render/functionplot.h"
+#include "render/key.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/textlabel.h"
@@ -93,6 +94,10 @@ public:
         }
         if (type == QLatin1String("label")) {
             drawTextLabel(w, parent);
+            return;
+        }
+        if (type == QLatin1String("key")) {
+            drawKeyWidget(w, parent);
             return;
         }
         m_skipped.insert(type);
@@ -508,6 +513,31 @@ private:
             ya->computePlottedRange();
         }
         const QString why = drawLabel(m_ctx, m_out, w, posn, xa, ya);
+        if (!why.isEmpty())
+            m_skipped.insert(why);
+    }
+
+    // Veusz Key.draw(): the plotters' symbols in their automatic colours
+    void drawKeyWidget(const Widget& w, const QRectF& posn) {
+        auto symbol = [this](DisplayList& out, const Widget& p, int num, double x, double y,
+                             double width, double height) -> QString {
+            const auto it = m_autoIndex.find(&p);
+            const int index = it == m_autoIndex.end() ? -1 : it->second;
+            if (p.typeName() == QLatin1String("bar")) {
+                drawBarKeySymbol(m_ctx, out, p, num, x, y, width, height, index);
+                return {};
+            }
+            m_ctx.setAutoColor(index < 0 ? QStringLiteral("foreground")
+                                         : m_ctx.colors().indexName(index + 1));
+            QString why;
+            if (p.typeName() == QLatin1String("function"))
+                drawFunctionKeySymbol(m_ctx, out, p, x, y, width, height);
+            else
+                why = drawXYKeySymbol(m_ctx, out, p, x, y, width, height);
+            m_ctx.setAutoColor(QStringLiteral("foreground"));
+            return why;
+        };
+        const QString why = drawKey(m_ctx, m_out, w, posn, symbol);
         if (!why.isEmpty())
             m_skipped.insert(why);
     }
