@@ -8,6 +8,7 @@
 #include "core/widget.h"
 
 #include <QFile>
+#include <QFileInfo>
 
 #include <cmath>
 #include <limits>
@@ -535,7 +536,8 @@ CommandClass classify(const QString& f) {
         QStringLiteral("SetData"),        QStringLiteral("SetDataText"),
         QStringLiteral("SetDataRange"),   QStringLiteral("ImportString"),
         QStringLiteral("SetData2D"),      QStringLiteral("ImportString2D"),
-        QStringLiteral("TagDatasets")};
+        QStringLiteral("TagDatasets"),    QStringLiteral("ImportFile"),
+        QStringLiteral("AddImportPath")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
@@ -543,7 +545,7 @@ CommandClass classify(const QString& f) {
         QStringLiteral("FilterDatasets"), QStringLiteral("TagDatasets")};
     // Commands without effect on a loaded document.
     static const QStringList ignore = {
-        QStringLiteral("AddImportPath"), QStringLiteral("SetVerbose"),
+        QStringLiteral("SetVerbose"),
         QStringLiteral("CurrentPath"),   QStringLiteral("Get"),
         QStringLiteral("GetChildren"),   QStringLiteral("GetColormap"),
         QStringLiteral("GetData"),       QStringLiteral("GetDataType"),
@@ -603,6 +605,23 @@ public:
         if (v.metaType().id() != QMetaType::Bool && v.metaType().id() != QMetaType::LongLong)
             throw Error(QStringLiteral("%1(): '%2' must be True or False").arg(m_st.function, p));
         return v.toBool();
+    }
+
+    QString optionalString(const QString& p, const QString& def = {}) const {
+        const QVariant v = m_values.value(p);
+        if (!v.isValid())
+            return def;
+        if (v.metaType().id() != QMetaType::QString)
+            throw Error(QStringLiteral("%1(): '%2' must be a string").arg(m_st.function, p));
+        return v.toString();
+    }
+    QVariantMap optionalDict(const QString& p) const {
+        const QVariant v = m_values.value(p);
+        if (!v.isValid())
+            return {};
+        if (v.metaType().id() != QMetaType::QVariantMap)
+            throw Error(QStringLiteral("%1(): '%2' must be a dict").arg(m_st.function, p));
+        return v.toMap();
     }
 
     QVariant required(const QString& p) const {
@@ -723,6 +742,25 @@ void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
                           a.optionalBool(QStringLiteral("invertrows"), false),
                           a.optionalBool(QStringLiteral("invertcols"), false),
                           a.optionalBool(QStringLiteral("transpose"), false));
+    } else if (f == QLatin1String("ImportFile")) {
+        Args a(st, {QStringLiteral("filename"), QStringLiteral("descriptor"),
+                    QStringLiteral("useblocks"), QStringLiteral("linked"), QStringLiteral("prefix"),
+                    QStringLiteral("suffix"), QStringLiteral("ignoretext"),
+                    QStringLiteral("encoding"), QStringLiteral("renames")});
+        strict(a);
+        ci.ImportFile(a.requiredString(QStringLiteral("filename")),
+                      a.requiredString(QStringLiteral("descriptor")),
+                      a.optionalBool(QStringLiteral("useblocks"), false),
+                      a.optionalBool(QStringLiteral("linked"), false),
+                      a.optionalString(QStringLiteral("prefix")),
+                      a.optionalString(QStringLiteral("suffix")),
+                      a.optionalBool(QStringLiteral("ignoretext"), false),
+                      a.optionalString(QStringLiteral("encoding"), QStringLiteral("utf_8")),
+                      a.optionalDict(QStringLiteral("renames")));
+    } else if (f == QLatin1String("AddImportPath")) {
+        Args a(st, {QStringLiteral("directory")});
+        strict(a);
+        ci.AddImportPath(a.requiredString(QStringLiteral("directory")));
     } else if (f == QLatin1String("TagDatasets")) {
         Args a(st, {QStringLiteral("tag"), QStringLiteral("datasets")});
         strict(a);
@@ -804,7 +842,7 @@ std::vector<ScriptStatement> parseCommandScript(const QString& text) {
     return out;
 }
 
-LoadResult loadCommandScript(Document& doc, const QString& text) {
+LoadResult loadCommandScript(Document& doc, const QString& text, const QString& directory) {
     LoadResult r;
     std::vector<ScriptStatement> stmts;
     try {
@@ -839,6 +877,8 @@ LoadResult loadCommandScript(Document& doc, const QString& text) {
     clearDocument(doc);
     doc.setCompatLevel(0);
     CommandInterface ci(doc);
+    if (!directory.isEmpty())
+        ci.AddImportPath(directory);
     // preserved statements, with the dataset each defines (if known)
     std::vector<std::pair<QString, std::optional<QString>>> preserved;
     QHash<QString, int> ignoredCounts;
@@ -859,7 +899,21 @@ LoadResult loadCommandScript(Document& doc, const QString& text) {
                     break;
                 }
                 const auto before = doc.datasets();
-                apply(doc, ci, st);
+                if (st.function.startsWith(QLatin1String("ImportFile"))) {
+                    // a file that cannot be read keeps its command, so
+                    // that saving does not lose the link
+                    try {
+                        apply(doc, ci, st);
+                    } catch (const Error& e) {
+                        r.warnings << QStringLiteral("Line %1: data not imported: %2")
+                                          .arg(st.line)
+                                          .arg(e.message());
+                        preserve(st);
+                        break;
+                    }
+                } else {
+                    apply(doc, ci, st);
+                }
                 // ... and a modelled dataset replaces a preserved definition
                 for (const auto& kv : doc.datasets()) {
                     auto old = before.find(kv.first);
@@ -919,7 +973,8 @@ LoadResult loadDocumentFile(Document& doc, const QString& filename) {
         return r;
     }
     // Python 3 source files are UTF-8 unless declared otherwise.
-    return loadCommandScript(doc, QString::fromUtf8(f.readAll()));
+    return loadCommandScript(doc, QString::fromUtf8(f.readAll()),
+                             QFileInfo(filename).absolutePath());
 }
 
 } // namespace feusz

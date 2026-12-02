@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/linkedfile.h"
+
+#include "core/error.h"
+#include "core/pyrepr.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QStringDecoder>
+
+namespace feusz {
+
+bool pyTruth(const QVariant& v) {
+    if (!v.isValid() || v.isNull())
+        return false;
+    switch (v.metaType().id()) {
+    case QMetaType::Bool:
+        return v.toBool();
+    case QMetaType::Int:
+    case QMetaType::LongLong:
+        return v.toLongLong() != 0;
+    case QMetaType::Double:
+        return v.toDouble() != 0.0;
+    case QMetaType::QString:
+        return !v.toString().isEmpty();
+    case QMetaType::QVariantMap:
+        return !v.toMap().isEmpty();
+    default:
+        break;
+    }
+    QVariantList items;
+    if (pySequence(v, &items))
+        return !items.isEmpty();
+    return true;
+}
+
+LinkedFile::LinkedFile(QString command, QStringList fixed, QVariantMap defaults, QVariantMap params,
+                       QMap<QString, QString> renamed)
+    : m_command(std::move(command)), m_fixed(std::move(fixed)), m_defaults(std::move(defaults)),
+      m_params(std::move(params)), m_renamed(std::move(renamed)) {}
+
+QString LinkedFile::filename() const { return m_params.value(QStringLiteral("filename")).toString(); }
+
+QString LinkedFile::saveText(const QString& relDir) const {
+    QStringList args;
+    for (const QString& par : m_fixed) {
+        if (par == QLatin1String("filename")) {
+            QString f = relDir.isEmpty() ? filename() : relativeFilePath(filename(), relDir);
+            // Veusz does this on Windows only; Feusz always writes '/',
+            // which every platform reads
+            args << pyReprString(f.replace(QLatin1Char('\\'), QLatin1Char('/')));
+        } else {
+            args << pyRepr(m_params.value(par));
+        }
+    }
+    // QVariantMap iterates in sorted key order, as Veusz sorts
+    for (auto it = m_defaults.constBegin(); it != m_defaults.constEnd(); ++it) {
+        const QString& par = it.key();
+        const QVariant val = m_params.value(par, it.value());
+        if (!pyTruth(val) || pyEqual(it.value(), val) || m_fixed.contains(par) ||
+            par == QLatin1String("tags"))
+            continue;
+        args << QStringLiteral("%1=%2").arg(m_renamed.value(par, par), pyRepr(val));
+    }
+    return QStringLiteral("%1(%2)\n").arg(m_command, args.join(QStringLiteral(", ")));
+}
+
+QString relativeFilePath(const QString& filename, const QString& dir) {
+    const QString absFile = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
+    QStringList fileParts = absFile.split(QLatin1Char('/'));
+    QStringList dirParts = QDir::cleanPath(QDir(dir).absolutePath()).split(QLatin1Char('/'));
+
+    // if the first non-empty parts differ (e.g. another drive), keep
+    // the absolute name
+    qsizetype i = 0;
+    while (i < fileParts.size() && i < dirParts.size() && fileParts[i].isEmpty() &&
+           dirParts[i].isEmpty())
+        ++i;
+    if (i >= fileParts.size() || i >= dirParts.size() || fileParts[i] != dirParts[i])
+        return absFile;
+
+    while (!fileParts.isEmpty() && !dirParts.isEmpty() && fileParts.first() == dirParts.first()) {
+        fileParts.removeFirst();
+        dirParts.removeFirst();
+    }
+    QStringList out;
+    for (const QString& d : dirParts)
+        if (!d.isEmpty())
+            out << QStringLiteral("..");
+    out << fileParts;
+    return out.join(QLatin1Char('/'));
+}
+
+QString readTextFile(const QString& filename, const QString& encoding) {
+    QFile f(filename);
+    if (!f.open(QIODevice::ReadOnly))
+        throw Error(QStringLiteral("Cannot read file '%1': %2").arg(filename, f.errorString()));
+    const QByteArray bytes = f.readAll();
+
+    // Python codec names (case and '-'/'_' insensitive)
+    const QString enc = encoding.toLower().replace(QLatin1Char('-'), QLatin1Char('_'));
+    QString text;
+    auto decode = [&](QStringConverter::Encoding e) {
+        QStringDecoder d(e); // skips an initial BOM
+        return QString(d(bytes));
+    };
+    if (enc == QLatin1String("utf_8") || enc == QLatin1String("utf8") ||
+        enc == QLatin1String("utf_8_sig") || enc == QLatin1String("u8")) {
+        text = decode(QStringConverter::Utf8);
+    } else if (enc == QLatin1String("utf_16") || enc == QLatin1String("utf16")) {
+        text = decode(QStringConverter::Utf16);
+    } else if (enc == QLatin1String("utf_16_le")) {
+        text = decode(QStringConverter::Utf16LE);
+    } else if (enc == QLatin1String("utf_16_be")) {
+        text = decode(QStringConverter::Utf16BE);
+    } else if (enc == QLatin1String("utf_32") || enc == QLatin1String("utf32")) {
+        text = decode(QStringConverter::Utf32);
+    } else if (enc == QLatin1String("latin_1") || enc == QLatin1String("latin1") ||
+               enc == QLatin1String("iso8859_1") || enc == QLatin1String("l1")) {
+        text = QString::fromLatin1(bytes);
+    } else if (enc == QLatin1String("ascii")) {
+        QByteArray ascii;
+        for (char c : bytes)
+            if (static_cast<unsigned char>(c) < 128)
+                ascii += c;
+        text = QString::fromLatin1(ascii);
+    } else {
+        QStringDecoder d(encoding.toLatin1().constData());
+        if (!d.isValid())
+            throw Error(QStringLiteral("Unsupported text encoding '%1'").arg(encoding));
+        text = d(bytes);
+    }
+    // errors='ignore'
+    text.remove(QChar::ReplacementCharacter);
+    // universal newlines
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    return text;
+}
+
+} // namespace feusz

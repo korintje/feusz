@@ -3,9 +3,13 @@
 
 #include "core/document.h"
 #include "core/error.h"
+#include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/simpleread.h"
 #include "core/widget.h"
+
+#include <QDir>
+#include <QFileInfo>
 
 namespace feusz {
 
@@ -283,6 +287,71 @@ QStringList CommandInterface::ImportString2D(const QVariant& datasetnames, const
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(std::move(sets),
                                                                QStringLiteral("import 2D data")))
+        .toStringList();
+}
+
+QString CommandInterface::findFileOnImportPath(const QString& filename) const {
+    for (const QString& dir : m_importPath) {
+        const QString f = QDir(dir).filePath(filename);
+        const QFileInfo fi(f);
+        if (fi.isFile() && fi.isReadable())
+            return f;
+    }
+    return filename;
+}
+
+namespace {
+
+// Veusz OperationDataImportBase: apply `renames` to the datasets read.
+OperationDatasetsSet::Datasets renamed(std::map<QString, std::shared_ptr<const Dataset>> read,
+                                       const QVariantMap& renames) {
+    OperationDatasetsSet::Datasets out;
+    for (auto& [name, ds] : read)
+        out[renames.contains(name) ? renames.value(name).toString() : name] = std::move(ds);
+    return out;
+}
+
+QVariant noneIfEmpty(const QVariantMap& m) { return m.isEmpty() ? QVariant() : QVariant(m); }
+
+} // namespace
+
+QStringList CommandInterface::ImportFile(const QString& filename, const QString& descriptor,
+                                         bool useblocks, bool linked, const QString& prefix,
+                                         const QString& suffix, bool ignoretext,
+                                         const QString& encoding, const QVariantMap& renames) {
+    const QString realname = findFileOnImportPath(filename);
+    SimpleReadOptions opts;
+    opts.useBlocks = useblocks;
+    opts.ignoreText = ignoretext;
+    opts.prefix = prefix;
+    opts.suffix = suffix;
+    SimpleReadResult r = simpleRead(descriptor, readTextFile(realname, encoding), opts);
+
+    std::shared_ptr<const LinkedFile> link;
+    if (linked) {
+        // Veusz ImportParamsSimple
+        const QVariantMap defaults{
+            {QStringLiteral("descriptor"), QString()}, {QStringLiteral("useblocks"), false},
+            {QStringLiteral("datastr"), QVariant()},   {QStringLiteral("ignoretext"), false},
+            {QStringLiteral("filename"), QVariant()},  {QStringLiteral("linked"), false},
+            {QStringLiteral("encoding"), QStringLiteral("utf_8")},
+            {QStringLiteral("prefix"), QString()},     {QStringLiteral("suffix"), QString()},
+            {QStringLiteral("tags"), QVariant()},      {QStringLiteral("renames"), QVariant()}};
+        const QVariantMap params{
+            {QStringLiteral("descriptor"), descriptor}, {QStringLiteral("useblocks"), useblocks},
+            {QStringLiteral("ignoretext"), ignoretext}, {QStringLiteral("filename"), realname},
+            {QStringLiteral("linked"), linked},         {QStringLiteral("encoding"), encoding},
+            {QStringLiteral("prefix"), prefix},         {QStringLiteral("suffix"), suffix},
+            {QStringLiteral("renames"), noneIfEmpty(renames)}};
+        link = std::make_shared<LinkedFile>(QStringLiteral("ImportFile"),
+                                            QStringList{QStringLiteral("filename"),
+                                                        QStringLiteral("descriptor")},
+                                            defaults, params);
+    }
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(
+            renamed(std::move(r.datasets), renames), QStringLiteral("import data"), QStringList{},
+            std::move(link)))
         .toStringList();
 }
 

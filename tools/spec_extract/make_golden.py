@@ -14,6 +14,12 @@ this loads the document with Veusz itself and writes to <out-dir>:
                       widget, resolved through references and stylesheets
   <name>.data.txt     the data part of Veusz' Document.saveToFile(): linked
                       files, datasets, dataset tags and custom definitions
+  <name>.datasets.txt the contents of every dataset, linked or not, as
+                      "=== <name><TAB><class>" followed by Veusz'
+                      saveDataDumpToText() (empty for derived datasets);
+                      left out when larger than 300 KB
+
+The data files the examples import are copied as well (up to 100 KB).
 
 Examples that Veusz cannot load without running unsafe code are skipped.
 Feusz' tests (tests/core/test_golden.cpp) load each copy, save it and
@@ -31,6 +37,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from extract_veusz_spec import _install_stubs  # noqa: E402
+
+
+MAX_DATA_FILE_SIZE = 100 * 1024
 
 
 def setting_values(widget, out):
@@ -64,6 +73,18 @@ class _NamedStringIO(io.StringIO):
     def __init__(self, name):
         super().__init__()
         self.name = name
+
+
+def datasets_text(doc):
+    out = []
+    for name, ds in sorted(doc.data.items()):
+        buf = io.StringIO()
+        try:
+            ds.saveDataDumpToText(buf, name)
+        except Exception:  # datasets that cannot be evaluated
+            buf = io.StringIO()
+        out.append('=== %s\t%s\n%s' % (name, type(ds).__name__, buf.getvalue()))
+    return ''.join(out)
 
 
 def data_text(doc, filename):
@@ -101,6 +122,14 @@ def main():
     for old in glob.glob(os.path.join(outdir, '*')):
         os.remove(old)
 
+    # data files the examples import, so that Feusz can read them too
+    # (large files are left out to keep the repository small)
+    for fname in sorted(glob.glob(os.path.join(veuszdir, 'examples', '*'))):
+        ext = os.path.splitext(fname)[1].lower()
+        if (ext not in ('.vsz', '.py') and os.path.isfile(fname) and
+                os.path.getsize(fname) <= MAX_DATA_FILE_SIZE):
+            shutil.copyfile(fname, os.path.join(outdir, os.path.basename(fname)))
+
     done, skipped = [], []
     for fname in sorted(glob.glob(os.path.join(veuszdir, 'examples', '*.vsz'))):
         name = os.path.splitext(os.path.basename(fname))[0]
@@ -125,6 +154,11 @@ def main():
         with open(os.path.join(outdir, name + '.data.txt'), 'w',
                   encoding='utf-8', newline='\n') as f:
             f.write(data_text(doc, fname))
+        dstext = datasets_text(doc)
+        if len(dstext) <= 3 * MAX_DATA_FILE_SIZE:  # keep the repository small
+            with open(os.path.join(outdir, name + '.datasets.txt'), 'w',
+                      encoding='utf-8', newline='\n') as f:
+                f.write(dstext)
         values = []
         setting_values(doc.basewidget, values)
         with open(os.path.join(outdir, name + '.values.txt'), 'w',

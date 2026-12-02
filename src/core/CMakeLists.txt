@@ -12,6 +12,7 @@ add_library(feusz_core STATIC
     dataset.h dataset.cpp
     dates.h dates.cpp
     simpleread.h simpleread.cpp
+    linkedfile.h linkedfile.cpp
 )
 add_library(Feusz::core ALIAS feusz_core)
 

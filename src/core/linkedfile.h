@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Files that datasets are linked to (veusz/dataimport/base.py).
+//
+// A linked dataset is not stored in the saved document; the import
+// command is written instead, so the data is read again from the file
+// when the document is opened.
+
+#include <QMap>
+#include <QString>
+#include <QStringList>
+#include <QVariantMap>
+
+namespace feusz {
+
+class LinkedFile {
+public:
+    // `command`: the import command, e.g. "ImportFile". `fixed`: the
+    // parameters written positionally, in order. `defaults`: every
+    // parameter of the command with its default (Python values).
+    // `params`: the values used, including "filename", the file as found.
+    // `renamed`: parameters written under another keyword.
+    LinkedFile(QString command, QStringList fixed, QVariantMap defaults, QVariantMap params,
+               QMap<QString, QString> renamed = {});
+
+    const QString& command() const { return m_command; }
+    QString filename() const;
+    const QVariantMap& params() const { return m_params; }
+
+    // Veusz LinkedFileBase._saveHelper(): the command that reloads the
+    // file, with the filename relative to `relDir` if given, then every
+    // parameter that is set and differs from its default (except tags),
+    // sorted by name.
+    QString saveText(const QString& relDir = {}) const;
+
+private:
+    QString m_command;
+    QStringList m_fixed;
+    QVariantMap m_defaults, m_params;
+    QMap<QString, QString> m_renamed;
+};
+
+// Veusz utils.relpath(): `filename` relative to directory `dir`, or the
+// absolute filename if they share no root. Uses '/' separators.
+QString relativeFilePath(const QString& filename, const QString& dir);
+
+// Veusz utils.openEncoding(): the text of a file decoded with a Python
+// codec name (utf_8 skips a BOM; undecodable bytes are dropped), with
+// universal newlines. Throws feusz::Error if the file cannot be read or
+// the encoding is unknown.
+QString readTextFile(const QString& filename, const QString& encoding = QStringLiteral("utf_8"));
+
+// Python truth value of a QVariant (None, False, 0, '' and empty
+// containers are false).
+bool pyTruth(const QVariant& v);
+
+} // namespace feusz

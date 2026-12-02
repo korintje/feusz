@@ -220,8 +220,13 @@ void OperationSettingSet::revert(Document& doc) {
 // --------------------------------------------------------------------------
 // OperationDatasetsSet
 
-OperationDatasetsSet::OperationDatasetsSet(Datasets datasets, QString descr)
-    : m_new(std::move(datasets)), m_descr(std::move(descr)) {}
+OperationDatasetsSet::OperationDatasetsSet(Datasets datasets, QString descr, QStringList tags,
+                                           std::shared_ptr<const LinkedFile> link)
+    : m_new(std::move(datasets)), m_descr(std::move(descr)), m_tags(std::move(tags)),
+      m_link(std::move(link)) {
+    m_tags.sort();
+    m_tags.removeDuplicates();
+}
 
 std::unique_ptr<OperationDatasetsSet> OperationDatasetsSet::one(const QString& name,
                                                                 std::shared_ptr<const Dataset> ds) {
@@ -244,7 +249,7 @@ QVariant OperationDatasetsSet::apply(Document& doc) {
         auto it = doc.datasets().find(name);
         m_old[name] = it == doc.datasets().end() ? std::nullopt
                                                   : std::optional<DatasetEntry>(it->second);
-        doc.replaceDatasetEntry(name, ds ? std::optional<DatasetEntry>(DatasetEntry{ds, {}})
+        doc.replaceDatasetEntry(name, ds ? std::optional<DatasetEntry>(DatasetEntry{ds, m_tags, m_link})
                                          : std::nullopt);
         names << name;
     }

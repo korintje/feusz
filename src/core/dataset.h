@@ -163,10 +163,14 @@ private:
     Axis m_x, m_y;
 };
 
-// A dataset in a document with its tags (sorted, unique).
+class LinkedFile;
+
+// A dataset in a document with its tags (sorted, unique) and the file
+// it is linked to, if any (shared by the datasets read from it).
 struct DatasetEntry {
     std::shared_ptr<const Dataset> dataset;
     QStringList tags;
+    std::shared_ptr<const LinkedFile> link;
 };
 
 // Python '%e' % v (e.g. 1.500000e+00, nan, -inf).
