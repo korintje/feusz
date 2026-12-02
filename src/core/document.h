@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/operations.h"
+#include "core/spec.h"
+#include "core/widget.h"
+
+#include <QObject>
+#include <QString>
+
+#include <deque>
+#include <memory>
+
+namespace feusz {
+
+// Result of resolving a document path: exactly one member is non-null.
+struct ResolvedNode {
+    Widget* widget = nullptr;
+    SettingsGroup* group = nullptr;
+    Setting* setting = nullptr;
+    QString nodeType() const {
+        return widget ? QStringLiteral("widget")
+             : group  ? QStringLiteral("settings")
+                      : QStringLiteral("setting");
+    }
+};
+
+// A Feusz document: widget tree, stylesheet and undo history.
+//
+// All modifications must go through applyOperation() so that they are
+// undoable and observers are notified. The document is not thread-safe;
+// background work must use snapshots (see docs/plan §5.2).
+class Document : public QObject {
+    Q_OBJECT
+
+public:
+    explicit Document(std::shared_ptr<const Spec> spec = Spec::veusz(),
+                      QObject* parent = nullptr);
+    ~Document() override;
+
+    const Spec& spec() const { return *m_spec; }
+    Widget* root() const { return m_root.get(); }
+
+    // Veusz Document.resolvePath(): `path` is absolute if it starts with
+    // '/' or `from` is null, otherwise relative to `from`. Supports "."
+    // and "..", and descends into settings groups and settings.
+    // Throws feusz::Error if the path does not exist.
+    ResolvedNode resolve(const Widget* from, const QString& path) const;
+    Widget* resolveWidget(const Widget* from, const QString& path) const;
+    Setting* resolveSetting(const Widget* from, const QString& path) const;
+    // Non-throwing lookup of an absolute setting path; nullptr if absent.
+    Setting* findSetting(const QString& absPath) const noexcept;
+
+    // Construct a (detached) widget of a registered type.
+    std::unique_ptr<Widget> makeWidget(const QString& type, const QString& name);
+
+    // Apply an operation and record it for undo. Clears the redo stack.
+    QVariant applyOperation(std::unique_ptr<Operation> op);
+
+    bool canUndo() const { return !m_undo.empty(); }
+    bool canRedo() const { return !m_redo.empty(); }
+    QString undoDescription() const;
+    QString redoDescription() const;
+    void undo();
+    void redo();
+    void clearHistory();
+
+    // Maximum number of operations kept for undo (0 = unlimited).
+    int undoLimit() const { return m_undoLimit; }
+    void setUndoLimit(int limit);
+
+    // Incremented on every change (Veusz changeset).
+    quint64 changeset() const { return m_changeset; }
+
+    bool isModified() const { return m_changeset != m_savedChangeset; }
+    void setModified(bool modified);
+
+signals:
+    // Emitted before the document is modified; always followed by
+    // changed() or, if the modification failed, changeAborted().
+    // Item models use this pair to bracket model resets.
+    void aboutToChange();
+    // Emitted after any change to the document.
+    void changed();
+    // Emitted when a modification announced by aboutToChange() failed
+    // and left the document unchanged.
+    void changeAborted();
+    // Emitted when undo/redo availability or descriptions change.
+    void historyChanged();
+
+private:
+    void markChanged();
+
+    std::shared_ptr<const Spec> m_spec;
+    std::unique_ptr<Widget> m_root;
+    std::deque<std::unique_ptr<Operation>> m_undo;
+    std::deque<std::unique_ptr<Operation>> m_redo;
+    // Veusz kept only 10 operations; the default here is provisional
+    // until memory-based limits are measured (docs/plan §5.1).
+    int m_undoLimit = 1000;
+    quint64 m_changeset = 0;
+    quint64 m_savedChangeset = 0;
+};
+
+} // namespace feusz

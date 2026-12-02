@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/spec.h"
+
+#include "core/error.h"
+#include "core/pyrepr.h"
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutex>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+// Q_INIT_RESOURCE must be used outside of any namespace.
+static void initSpecResource() { Q_INIT_RESOURCE(feusz_spec); }
+
+namespace feusz {
+
+namespace {
+
+// Convert a JSON value written by the extractor into a QVariant.
+// Special floats are encoded as {"float": "nan"|"inf"|"-inf"}.
+QVariant jsonToVariant(const QJsonValue& v) {
+    if (v.isObject()) {
+        const QJsonObject o = v.toObject();
+        if (o.size() == 1 && o.contains(QStringLiteral("tuple"))) {
+            PyTuple t;
+            t.items = jsonToVariant(o.value(QStringLiteral("tuple"))).toList();
+            return QVariant::fromValue(t);
+        }
+        if (o.size() == 1 && o.contains(QStringLiteral("dict"))) {
+            const QJsonObject d = o.value(QStringLiteral("dict")).toObject();
+            QVariantMap m;
+            for (auto it = d.begin(); it != d.end(); ++it)
+                m.insert(it.key(), jsonToVariant(it.value()));
+            return m;
+        }
+        if (o.contains(QStringLiteral("float"))) {
+            const QString f = o.value(QStringLiteral("float")).toString();
+            if (f == QLatin1String("nan"))
+                return std::numeric_limits<double>::quiet_NaN();
+            if (f == QLatin1String("inf"))
+                return std::numeric_limits<double>::infinity();
+            if (f == QLatin1String("-inf"))
+                return -std::numeric_limits<double>::infinity();
+        }
+        QVariantMap m;
+        for (auto it = o.begin(); it != o.end(); ++it)
+            m.insert(it.key(), jsonToVariant(it.value()));
+        return m;
+    }
+    if (v.isArray()) {
+        QVariantList l;
+        for (const QJsonValue& e : v.toArray())
+            l.append(jsonToVariant(e));
+        return l;
+    }
+    // Qt 6 keeps integers distinct from doubles when parsing JSON,
+    // which preserves Python's int/float distinction for repr().
+    return v.toVariant();
+}
+
+SpecNode parseNode(const QJsonObject& o) {
+    SpecNode n;
+    n.isGroup = o.value(QStringLiteral("kind")).toString() == QLatin1String("settings");
+    if (n.isGroup) {
+        n.groupName = o.value(QStringLiteral("name")).toString();
+        n.groupClass = o.value(QStringLiteral("class")).toString();
+        n.groupUsertext = o.value(QStringLiteral("usertext")).toString();
+        for (const QJsonValue& item : o.value(QStringLiteral("items")).toArray())
+            n.children.push_back(parseNode(item.toObject()));
+        return n;
+    }
+
+    SettingSpec& s = n.setting;
+    s.name = o.value(QStringLiteral("name")).toString();
+    s.cls = o.value(QStringLiteral("class")).toString();
+    s.typeName = o.value(QStringLiteral("typename")).toString();
+    s.usertext = o.value(QStringLiteral("usertext")).toString();
+    s.descr = o.value(QStringLiteral("descr")).toString();
+    s.formatting = o.value(QStringLiteral("formatting")).toBool();
+    s.hidden = o.value(QStringLiteral("hidden")).toBool();
+
+    const QJsonValue def = o.value(QStringLiteral("default"));
+    if (def.isObject() && def.toObject().contains(QStringLiteral("ref")))
+        s.defaultRef = def.toObject().value(QStringLiteral("ref")).toString();
+    else
+        s.defaultValue = jsonToVariant(def);
+
+    if (o.contains(QStringLiteral("vallist")))
+        pySequence(jsonToVariant(o.value(QStringLiteral("vallist"))), &s.choices);
+    if (o.contains(QStringLiteral("minval")))
+        s.minval = jsonToVariant(o.value(QStringLiteral("minval")));
+    if (o.contains(QStringLiteral("maxval")))
+        s.maxval = jsonToVariant(o.value(QStringLiteral("maxval")));
+    return n;
+}
+
+SpecNode parseGroup(const QJsonObject& o) {
+    QJsonObject g = o;
+    g.insert(QStringLiteral("kind"), QStringLiteral("settings"));
+    return parseNode(g);
+}
+
+} // namespace
+
+std::shared_ptr<const Spec> Spec::fromJson(const QByteArray& json) {
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &err);
+    if (doc.isNull())
+        throw Error(QStringLiteral("Invalid spec JSON: %1").arg(err.errorString()));
+
+    const QJsonObject top = doc.object();
+    if (top.value(QStringLiteral("format")).toString() != QLatin1String("feusz-veusz-spec"))
+        throw Error(QStringLiteral("Not a Feusz spec file"));
+
+    auto spec = std::make_shared<Spec>();
+    spec->m_veuszVersion = top.value(QStringLiteral("veusz_version")).toString();
+
+    const QJsonObject widgets = top.value(QStringLiteral("widgets")).toObject();
+    const QJsonObject subw = top.value(QStringLiteral("default_subwidgets")).toObject();
+    for (auto it = widgets.begin(); it != widgets.end(); ++it) {
+        const QJsonObject w = it.value().toObject();
+        WidgetTypeSpec t;
+        t.name = it.key();
+        t.className = w.value(QStringLiteral("class")).toString();
+        t.description = w.value(QStringLiteral("description")).toString();
+        t.allowUserCreation = w.value(QStringLiteral("allowusercreation")).toBool();
+        t.isPlotter = w.value(QStringLiteral("isplotter")).toBool();
+        for (const QJsonValue& p : w.value(QStringLiteral("allowedparents")).toArray())
+            t.allowedParents.append(p.toString());
+        t.settings = parseGroup(w.value(QStringLiteral("settings")).toObject());
+        const QJsonValue kids = subw.value(t.name);
+        if (kids.isArray()) {
+            for (const QJsonValue& k : kids.toArray()) {
+                const QJsonObject ko = k.toObject();
+                t.defaultChildren.push_back(
+                    {ko.value(QStringLiteral("name")).toString(),
+                     ko.value(QStringLiteral("type")).toString()});
+            }
+        }
+        spec->m_widgets.insert(t.name, std::move(t));
+    }
+
+    spec->m_rootSettings = parseGroup(top.value(QStringLiteral("root_settings")).toObject());
+
+    const QJsonObject cmds = top.value(QStringLiteral("commands")).toObject();
+    for (auto it = cmds.begin(); it != cmds.end(); ++it) {
+        const QJsonObject c = it.value().toObject();
+        spec->m_commands.insert(it.key(),
+            {it.key(), c.value(QStringLiteral("signature")).toString(),
+             c.value(QStringLiteral("doc")).toString()});
+    }
+
+    if (!spec->m_widgets.contains(QStringLiteral("document")))
+        throw Error(QStringLiteral("Spec has no 'document' widget type"));
+    return spec;
+}
+
+std::shared_ptr<const Spec> Spec::veusz() {
+    static QMutex mutex;
+    static std::shared_ptr<const Spec> cached;
+    QMutexLocker lock(&mutex);
+    if (!cached) {
+        initSpecResource();
+        QFile f(QStringLiteral(":/feusz/spec/veusz-4.2.1.json"));
+        if (!f.open(QIODevice::ReadOnly))
+            throw Error(QStringLiteral("Bundled Veusz spec resource is missing"));
+        cached = fromJson(f.readAll());
+    }
+    return cached;
+}
+
+const WidgetTypeSpec* Spec::widgetType(const QString& name) const {
+    auto it = m_widgets.constFind(name);
+    return it == m_widgets.constEnd() ? nullptr : &it.value();
+}
+
+QStringList Spec::widgetTypeNames() const {
+    QStringList names = m_widgets.keys();
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+bool Spec::isAllowedParent(const QString& child, const QString& parent) const {
+    const WidgetTypeSpec* t = widgetType(child);
+    return t && t->allowedParents.contains(parent);
+}
+
+} // namespace feusz

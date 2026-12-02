@@ -1,1 +1,71 @@
-start from empty
+# Feusz
+
+Feusz ("Forked Veusz") is a scientific plotting application that succeeds
+[Veusz](https://veusz.github.io/). It keeps Veusz' philosophy and user
+interface — graphs built from widgets, publication-quality vector output,
+GUI, scripting and command line on equal footing — while being rewritten
+from scratch as a **C++20 / Qt 6** application with an **embedded Python**
+runtime.
+
+> **Status: early development.** The document model, the Veusz-compatible
+> command interface and a GUI shell exist; plot rendering, file loading and
+> Python integration are being built. Feusz is not usable for real work yet.
+
+## Goals
+
+* Open existing Veusz documents (`.vsz`, `.vszh5`) and reproduce them;
+  save as Feusz documents (`.fsz`, `.fszh5`).
+* Same widgets, settings and commands as Veusz, plus requested features
+  (implicit functions, better fitting and bar charts, re-editable images,
+  improved selection and alignment tools, ...).
+* Fast, robust and easy to install: native binaries for Windows, macOS
+  and Linux, and `pip install feusz`.
+
+See [`docs/plan/feusz_plan_v3.md`](docs/plan/feusz_plan_v3.md) for the
+full plan (Japanese).
+
+## Building
+
+Requirements: CMake ≥ 3.21, a C++20 compiler, Qt ≥ 6.8 (Core, Gui,
+Widgets, Test).
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/<platform>
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/core` | Document model: widgets, settings, operations/undo, command interface |
+| `src/app` | Qt Widgets GUI |
+| `spec/` | Veusz compatibility specification (generated, see below) |
+| `tools/spec_extract` | Extracts the spec from a Veusz source checkout |
+| `tests/` | Unit and GUI smoke tests |
+| `docs/plan` | Project plan |
+
+### The compatibility spec
+
+`spec/veusz-4.2.1.json` lists every Veusz widget type with its full settings
+tree (names, types, defaults, choices, stylesheet links) and the command
+signatures. It is generated from the reference implementation and drives
+the Feusz document model:
+
+```sh
+QT_QPA_PLATFORM=offscreen python tools/spec_extract/extract_veusz_spec.py \
+    /path/to/veusz-checkout spec/veusz-4.2.1.json
+```
+
+(Requires Python with PyQt6 and numpy; Veusz' C++ extensions need not be built.)
+
+## License
+
+Feusz is free software, licensed under the GNU General Public License
+version 3 or later (see [LICENSE](LICENSE)).
+
+Feusz is derived from Veusz, Copyright © 2003-2025 Jeremy Sanders and
+contributors, which is licensed under the GPL version 2 or later.
+Third-party components keep their own licenses; see
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

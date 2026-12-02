@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/error.h"
+#include "core/pyrepr.h"
+#include "core/spec.h"
+
+#include <QTest>
+
+using namespace feusz;
+
+class TestSpec : public QObject {
+    Q_OBJECT
+
+private slots:
+    void bundledSpecLoads() {
+        auto spec = Spec::veusz();
+        QCOMPARE(spec->veuszVersion(), QStringLiteral("4.2.1"));
+        // counts come from the extraction, not hard-coded expectations
+        // elsewhere; check a few well-known types exist
+        for (const char* t : {"document", "page", "graph", "axis", "xy", "function",
+                              "label", "key", "grid", "scene3d", "graph3d", "point3d"})
+            QVERIFY2(spec->widgetType(QString::fromLatin1(t)), t);
+        QVERIFY(spec->commands().contains(QStringLiteral("Add")));
+        QVERIFY(spec->commands().contains(QStringLiteral("SetToReference")));
+    }
+
+    void parentRules() {
+        auto spec = Spec::veusz();
+        QVERIFY(spec->isAllowedParent(QStringLiteral("page"), QStringLiteral("document")));
+        QVERIFY(spec->isAllowedParent(QStringLiteral("graph"), QStringLiteral("page")));
+        QVERIFY(spec->isAllowedParent(QStringLiteral("graph"), QStringLiteral("grid")));
+        QVERIFY(spec->isAllowedParent(QStringLiteral("xy"), QStringLiteral("graph")));
+        QVERIFY(!spec->isAllowedParent(QStringLiteral("xy"), QStringLiteral("page")));
+        QVERIFY(!spec->isAllowedParent(QStringLiteral("page"), QStringLiteral("page")));
+    }
+
+    void defaultChildren() {
+        auto spec = Spec::veusz();
+        const WidgetTypeSpec* g = spec->widgetType(QStringLiteral("graph"));
+        QCOMPARE(g->defaultChildren.size(), size_t(2));
+        QCOMPARE(g->defaultChildren[0].name, QStringLiteral("x"));
+        QCOMPARE(g->defaultChildren[0].type, QStringLiteral("axis"));
+        QCOMPARE(spec->widgetType(QStringLiteral("graph3d"))->defaultChildren.size(), size_t(3));
+    }
+
+    void settingDefaultsKeepPythonTypes() {
+        auto spec = Spec::veusz();
+        const WidgetTypeSpec* xy = spec->widgetType(QStringLiteral("xy"));
+        const SettingSpec* marker = nullptr;
+        const SettingSpec* markerSize = nullptr;
+        for (const SpecNode& n : xy->settings.children) {
+            if (!n.isGroup && n.setting.name == QLatin1String("marker"))
+                marker = &n.setting;
+            if (!n.isGroup && n.setting.name == QLatin1String("markerSize"))
+                markerSize = &n.setting;
+        }
+        QVERIFY(marker && markerSize);
+        QCOMPARE(marker->defaultValue.toString(), QStringLiteral("circle"));
+        QVERIFY(marker->choices.contains(QStringLiteral("square")));
+        QCOMPARE(markerSize->cls, QStringLiteral("DistancePt"));
+        QCOMPARE(pyRepr(markerSize->defaultValue), QStringLiteral("'3pt'"));
+    }
+
+    void rejectsGarbage() {
+        QVERIFY_THROWS_EXCEPTION(Error, Spec::fromJson("not json"));
+        QVERIFY_THROWS_EXCEPTION(Error, Spec::fromJson("{\"format\": \"other\"}"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestSpec)
+#include "test_spec.moc"
