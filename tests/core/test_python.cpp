@@ -108,17 +108,18 @@ private slots:
         QVERIFY(widgetSaveText(*doc.root()).contains(QLatin1String("Set('leftMargin', '1cm')")));
     }
 
-    // data commands Feusz does not model yet are kept as their call
+    // data commands Feusz cannot run (here a plugin it does not have) are
+    // kept as their call
     void preserved() {
         Document doc;
         const LoadResult r = run(doc, QStringLiteral(
             "for i in range(2):\n"
-            "    DatasetPlugin('Add', {'ds_in': 'x', 'ds_out': 'f%d' % i, 'value': i})\n"));
+            "    DatasetPlugin('Not In Feusz', {'ds_out': 'f%d' % i})\n"));
         QVERIFY2(r.ok, qPrintable(r.error));
         QCOMPARE(r.preservedCount, 2);
         QCOMPARE(doc.preservedStatements(),
-                 (QStringList{QStringLiteral("DatasetPlugin('Add', {'ds_in': 'x', 'ds_out': 'f0', 'value': 0})"),
-                              QStringLiteral("DatasetPlugin('Add', {'ds_in': 'x', 'ds_out': 'f1', 'value': 1})")}));
+                 (QStringList{QStringLiteral("DatasetPlugin('Not In Feusz', {'ds_out': 'f0'})"),
+                              QStringLiteral("DatasetPlugin('Not In Feusz', {'ds_out': 'f1'})")}));
     }
 
     // errors give the document's line, and leave the document empty
@@ -260,6 +261,97 @@ private slots:
                            QVariant::fromValue(PyTuple{{0, 1, 1}}), QStringLiteral("x.tofile('f')"), true);
         QCOMPARE(grid(QStringLiteral("bad"))->rowCount(), 0);
         QVERIFY(doc.evaluationLog(QStringLiteral("bad")).join(QLatin1Char(' ')).contains(QLatin1String("unsafe")));
+    }
+
+    // Veusz' dataset plugins, run by the embedded Python. The examples
+    // check Add, Add Datasets, Extremes, Mean, Multiply, Subtract Datasets
+    // and Thin against Veusz.
+    void datasetPlugins() {
+        Document doc;
+        CommandInterface ci(doc);
+        auto fields = [](std::initializer_list<std::pair<const char*, QVariant>> l) {
+            QVariantMap m;
+            for (const auto& [k, v] : l)
+                m.insert(QString::fromLatin1(k), v);
+            return m;
+        };
+        const QString x = QStringLiteral("x");
+        ci.SetData(x, QVariantList{1, 2, 3, 4, 5}, QVariantList{1, 1, 1, 1, 1});
+        ci.DatasetPlugin(QStringLiteral("Add"),
+                         fields({{"ds_in", x}, {"ds_out", QStringLiteral("y")}, {"value", 1.0}}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("y")), (Column{2, 3, 4, 5, 6}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("y"), QStringLiteral("serr")), (Column{1, 1, 1, 1, 1}));
+        QCOMPARE(doc.dataset(QStringLiteral("y"))->veuszClass(), QStringLiteral("Dataset1DPlugin"));
+        QVERIFY(dataSaveText(doc).contains(QLatin1String(
+            "DatasetPlugin('Add', {'ds_in': 'x', 'ds_out': 'y', 'value': 1.0})\n")));
+        // outputs follow their inputs, also through undo
+        ci.SetData(x, QVariantList{10});
+        QCOMPARE(valuesOf(doc, QStringLiteral("y")), (Column{11}));
+        doc.undo();
+        QCOMPARE(valuesOf(doc, QStringLiteral("y")), (Column{2, 3, 4, 5, 6}));
+
+        // missing fields get their defaults, and are saved
+        ci.DatasetPlugin(QStringLiteral("MovingAverage"),
+                         fields({{"ds_in", x}, {"ds_out", QStringLiteral("ma")}}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("ma")), (Column{1.5, 2, 3, 4, 4.5}));
+        QVERIFY(dataSaveText(doc).contains(QLatin1String(
+            "DatasetPlugin('MovingAverage', {'ds_in': 'x', 'ds_out': 'ma', 'weighterrors': True, "
+            "'width': 1})\n")));
+        // binning (Veusz qtloops.binData, here numpy)
+        ci.DatasetPlugin(QStringLiteral("RebinXY"),
+                         fields({{"ds_y", x}, {"ds_yout", QStringLiteral("rb")},
+                                 {"mode", QStringLiteral("average")}}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("rb")), (Column{1.5, 3.5, 5}));
+        const Column rbErr = valuesOf(doc, QStringLiteral("rb"), QStringLiteral("serr"));
+        QCOMPARE(rbErr.size(), size_t(3));
+        QVERIFY(qFuzzyCompare(rbErr[0], std::sqrt(2.0) / 2) && rbErr[2] == 1.0);
+        // text output, with Veusz' number formats
+        ci.DatasetPlugin(QStringLiteral("NumbersToText"),
+                         fields({{"ds_in", QStringLiteral("ma")}, {"ds_out", QStringLiteral("txt")}}));
+        const auto* txt = dynamic_cast<const DatasetText*>(doc.evaluated(QStringLiteral("txt")).get());
+        QVERIFY(txt);
+        QCOMPARE(txt->data(), (QStringList{QStringLiteral("1.5"), QStringLiteral("2"),
+                                           QStringLiteral("3"), QStringLiteral("4"),
+                                           QStringLiteral("4.5")}));
+        QCOMPARE(doc.dataset(QStringLiteral("txt"))->dataType(), QStringLiteral("text"));
+
+        // several outputs: renamed or not made (datasetnames), saved by the
+        // first one in the document
+        ci.SetData(QStringLiteral("theta"), QVariantList{0, 0, 0, 0, 0});
+        ci.DatasetPlugin(QStringLiteral("PolarToCartesian"),
+                         fields({{"r_in", x}, {"theta_in", QStringLiteral("theta")},
+                                 {"units", QStringLiteral("radians")},
+                                 {"x_out", QStringLiteral("cx")}, {"y_out", QStringLiteral("cy")}}),
+                         fields({{"cx", QStringLiteral("px")}, {"cy", QVariant()}}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("px")), (Column{1, 2, 3, 4, 5}));
+        QVERIFY(!doc.dataset(QStringLiteral("cx")) && !doc.dataset(QStringLiteral("cy")));
+        QVERIFY2(dataSaveText(doc).contains(QLatin1String(
+                     "'x_out': 'cx', 'y_out': 'cy'}, datasetnames={'cx': 'px', 'cy': None})\n")),
+                 qPrintable(dataSaveText(doc)));
+        QCOMPARE(dataSaveText(doc).count(QLatin1String("PolarToCartesian")), 1);
+
+        // problems while running empty the outputs and are logged
+        ci.DatasetPlugin(QStringLiteral("Add"), fields({{"ds_in", QStringLiteral("nothing")},
+                                                        {"ds_out", QStringLiteral("bad")}}));
+        QVERIFY(valuesOf(doc, QStringLiteral("bad")).empty());
+        QCOMPARE(doc.evaluationLog(QStringLiteral("bad")), QStringList{QStringLiteral("Unknown dataset 'nothing'")});
+        // unknown plugins and bad fields are errors of the command
+        QVERIFY_THROWS_EXCEPTION(Error, ci.DatasetPlugin(QStringLiteral("Nothing"), {}));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.DatasetPlugin(QStringLiteral("Add"),
+                                                         fields({{"ds_in", x}})));
+
+        // expressions given to plugins pass the allow-list in untrusted
+        // documents
+        ci.DatasetPlugin(QStringLiteral("FilterExpression"),
+                         fields({{"ds_in", x}, {"filter", QStringLiteral("x > 2")},
+                                 {"ds_out", QStringLiteral("fx")}}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("fx")), (Column{3, 4, 5}));
+        ci.DatasetPlugin(QStringLiteral("FilterExpression"),
+                         fields({{"ds_in", x}, {"filter", QStringLiteral("x.tofile('f') or x")},
+                                 {"ds_out", QStringLiteral("fbad")}}));
+        QVERIFY(valuesOf(doc, QStringLiteral("fbad")).empty());
+        QVERIFY(doc.evaluationLog(QStringLiteral("fbad")).join(QLatin1Char(' ')).contains(
+            QLatin1String("unsafe expression")));
     }
 
     // AddCustom definitions are used by expressions, saved and undoable

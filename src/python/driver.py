@@ -315,6 +315,25 @@ def _context(trusted, imports, definitions):
         entry = _contexts[key] = (ctx, log)
     return entry
 
+def _evaluate(ctx, names, trusted, expr, part, parametric=None):
+    """Evaluate a dataset expression (dataset names replaced by their part)."""
+    import numpy as N
+    newexpr = _substitute(frozenset(names), expr, part)
+    allowed = _allowed_names(ctx) | {'_DS_'}
+    if parametric is not None:
+        allowed.add('t')
+    code = _compile(newexpr, trusted, allowed)
+    env = dict(ctx)
+    env['_DS_'] = _dataset
+    if parametric is not None:
+        p = parametric
+        if p[2] >= 2:
+            deltat = (p[1]-p[0]) / (p[2]-1)
+            env['t'] = N.arange(p[2])*deltat + p[0]
+        else:
+            env['t'] = N.array([p[0]])
+    return eval(code, env)
+
 def evaluate1d(expr, part, names, imports, definitions, trusted, parametric):
     """Veusz DatasetExpression._evaluatePart(). Returns (log, scalar,
     values as float64 bytes, error or None)."""
@@ -323,21 +342,7 @@ def evaluate1d(expr, part, names, imports, definitions, trusted, parametric):
                         tuple(map(tuple, definitions)))
     log = list(log)
     try:
-        newexpr = _substitute(frozenset(names), expr, part)
-        allowed = _allowed_names(ctx) | {'_DS_'}
-        if parametric is not None:
-            allowed.add('t')
-        code = _compile(newexpr, trusted, allowed)
-        env = dict(ctx)
-        env['_DS_'] = _dataset
-        if parametric is not None:
-            p = parametric
-            if p[2] >= 2:
-                deltat = (p[1]-p[0]) / (p[2]-1)
-                env['t'] = N.arange(p[2])*deltat + p[0]
-            else:
-                env['t'] = N.array([p[0]])
-        out = N.array(eval(code, env), N.float64)
+        out = N.array(_evaluate(ctx, names, trusted, expr, part, parametric), N.float64)
         if out.ndim > 1:
             raise RuntimeError('Number of dimensions is not 1')
         return (log, out.ndim == 0, N.ascontiguousarray(out.ravel()).tobytes(), None)
@@ -461,6 +466,155 @@ def _ds_calls(expr):
              isinstance(n.args[0], ast.Constant)]
     calls.sort(key=lambda n: (n.lineno, n.col_offset))
     return [c.args[0] for c in calls]
+
+# --------------------------------------------------------------------------
+# Dataset plugins (Veusz plugins/datasetplugin.py, adapted in
+# datasetplugin.py)
+
+def _load_module(modname, filename):
+    """Run one of Feusz' Python files (Qt resources) as a module."""
+    import types
+    mod = types.ModuleType(modname)
+    mod.__file__ = ':/feusz/python/' + filename
+    sys.modules[modname] = mod
+    try:
+        exec(compile(_feusz.resource(filename), mod.__file__, 'exec'), mod.__dict__)
+    except BaseException:
+        del sys.modules[modname]
+        raise
+    return mod
+
+def _plugins():
+    mod = sys.modules.get('feusz_datasetplugin')
+    if mod is None:
+        _load_module('feusz_plugin_field', 'plugin_field.py')
+        _load_module('feusz_plugin_formatting', 'plugin_formatting.py')
+        mod = _load_module('feusz_datasetplugin', 'datasetplugin.py')
+    return mod
+
+def _id(text):
+    import re
+    return re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', text) is not None
+
+class _PluginDocument:
+    """The document as DatasetPluginHelper sees it."""
+
+    def __init__(self, ctx, names, trusted, log):
+        self._ctx, self._names, self._trusted, self._log = ctx, names, trusted, log
+        self._list = None
+
+    def datasets(self):
+        """[(name, dimensions, datatype, isdatetime)] as Veusz has them."""
+        if self._list is None:
+            self._list = []
+            for name, dims, dtype, cls in _feusz.datasets():
+                isdate = dtype == 'date'
+                self._list.append((name, -1 if cls == 'DatasetND' else dims,
+                                   'numeric' if isdate else dtype, isdate))
+        return self._list
+
+    def part(self, name, part):
+        try:
+            v = _dataset(name, part)
+        except ValueError:
+            return None
+        if part.endswith('range') and v is not None:
+            v = tuple(v)
+        return v
+
+    def evaluate(self, expr, part):
+        """Veusz evalDatasetExpression(doc, expr, part=part).data"""
+        import numpy as N
+        if not expr:
+            return None
+        for name, dims, dtype, isdate in self.datasets():
+            if name == expr and dims == 1 and dtype == 'numeric':
+                return self.part(name, 'data')
+        if _id(expr):
+            return None
+        try:
+            vals = N.array(_evaluate(self._ctx, self._names, self._trusted, expr, part),
+                           dtype=N.float64)
+        except UnsafeExpression as e:
+            self._log.append("Error evaluating '%s': 'unsafe expression: %s'" % (expr, e))
+            return None
+        except Exception as e:
+            self._log.append("Error evaluating '%s': '%s'" % (expr, e))
+            return None
+        if vals.ndim == 0:
+            return N.array([vals])
+        if vals.ndim == 1 or (vals.ndim == 2 and vals.shape[0] in (2, 3)):
+            return vals if vals.ndim == 1 else vals[0, :]
+        self._log.append("Error evaluating '%s': Expression has wrong dimensions\n" % expr)
+        return None
+
+def _array(v):
+    import numpy as N
+    if v is None:
+        return None
+    a = N.ascontiguousarray(N.array(v, dtype=N.float64))
+    return (a.tobytes(), list(a.shape))
+
+def _plugin_output(dp, ds):
+    """(name, kind, values) of a plugin's output dataset."""
+    if isinstance(ds, dp.Dataset1D):
+        return (ds.name, '1d', tuple(_array(getattr(ds, p)) for p in
+                                     ('data', 'serr', 'perr', 'nerr')))
+    if isinstance(ds, dp.Dataset2D):
+        rng = lambda r: None if r is None else (float(r[0]), float(r[1]))
+        return (ds.name, '2d', (_array(ds.data), rng(ds.rangex), rng(ds.rangey),
+                                _array(ds.xedge), _array(ds.yedge),
+                                _array(ds.xcent), _array(ds.ycent)))
+    if isinstance(ds, dp.DatasetND):
+        return (ds.name, 'nd', _array(ds.data))
+    if isinstance(ds, dp.DatasetDateTime):
+        return (ds.name, 'date', _array(ds.data))
+    if isinstance(ds, dp.DatasetText):
+        return (ds.name, 'text', [str(x) for x in ds.data])
+    raise RuntimeError('Plugin returned an unknown kind of dataset: %r' % (ds,))
+
+def has_dataset_plugin(name):
+    return any(k.name == name for k in _plugins().datasetpluginregistry)
+
+def dataset_plugin(name, fields, compute, names, imports, definitions, trusted):
+    """Veusz DatasetPluginManager: the plugin's fields (missing ones set to
+    their defaults) and its output datasets, computed if `compute`.
+    Returns (log, fields, [(name, kind, values)], error or None)."""
+    log = []
+    try:
+        dp = _plugins()
+        for kls in dp.datasetpluginregistry:
+            if kls.name == name:
+                plugin = kls()
+                break
+        else:
+            raise RuntimeError("Cannot find dataset plugin '%s'" % name)
+        fields = dict(fields)
+        for f in plugin.fields:
+            if f.name not in fields:
+                fields[f.name] = f.default
+        outputs = plugin.getDatasets(fields)
+        if not compute:
+            return (log, fields, [(ds.name, _plugin_output(dp, ds)[1], None)
+                                  for ds in outputs], None)
+    except Exception as e:
+        return (log, None, None, str(e))
+
+    ctx, ctxlog = _context(bool(trusted), tuple(map(tuple, imports)),
+                           tuple(map(tuple, definitions)))
+    log.extend(ctxlog)
+    helper = dp.DatasetPluginHelper(_PluginDocument(ctx, frozenset(names), trusted, log))
+    try:
+        plugin.updateDatasets(fields, helper)
+    except Exception as e:
+        # Veusz logs DatasetPluginException and empties the outputs
+        log.append(str(e))
+        for ds in outputs:
+            ds._null()
+    try:
+        return (log, fields, [_plugin_output(dp, ds) for ds in outputs], None)
+    except Exception as e:
+        return (log, None, None, str(e))
 
 def diagnostics():
     lines = ['Python %s' % sys.version, 'executable: %s' % sys.executable,

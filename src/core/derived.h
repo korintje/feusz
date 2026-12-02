@@ -93,4 +93,43 @@ private:
     QString m_type;
 };
 
+// Veusz DatasetPluginManager: one DatasetPlugin() call, shared by its
+// output datasets.
+struct PluginCall {
+    QString plugin;
+    QVariantMap fields;   // complete, as saved
+    QStringList names;    // the outputs' names as the plugin gave them
+    QStringList kinds;    // 1d, 2d, nd, text or date
+    std::vector<const Dataset*> outputs; // the output datasets, in order
+
+    // the values for one state of one document
+    mutable const Document* doc = nullptr;
+    mutable quint64 changeset = ~quint64(0);
+    mutable std::vector<std::shared_ptr<const Dataset>> values;
+    mutable QStringList log;
+};
+
+// An output of a dataset plugin (Veusz Dataset1DPlugin, Dataset2DPlugin,
+// DatasetNDPlugin, DatasetTextPlugin, DatasetDateTimePlugin). The first
+// output still in the document saves the DatasetPlugin() call.
+class DatasetPluginOutput final : public DerivedDataset {
+public:
+    DatasetPluginOutput(std::shared_ptr<PluginCall> call, int index)
+        : m_call(std::move(call)), m_index(index) {}
+    QString veuszClass() const override;
+    int dimensions() const override;
+    QString dataType() const override;
+    QString saveText(const QString&) const override { return {}; }
+    QString saveTextIn(const Document& doc, const QString& name) const override;
+    std::shared_ptr<const Dataset> compute(const Document& doc, QStringList& log) const override;
+
+    const PluginCall& call() const { return *m_call; }
+    int index() const { return m_index; }
+
+private:
+    const QString& kind() const { return m_call->kinds[m_index]; }
+    std::shared_ptr<PluginCall> m_call;
+    int m_index;
+};
+
 } // namespace feusz
