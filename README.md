@@ -10,9 +10,10 @@ runtime.
 > **Status: early development.** The document model, the Veusz-compatible
 > command interface, loading and saving of `.vsz`/`.fsz` documents, static
 > datasets (numbers with errors, text, dates, ranges, 2D and n-dimensional
-> data), data files linked from text, CSV, 2D and nD imports, and a GUI shell
-> exist; expression datasets, plot rendering and Python integration are being
-> built. Feusz is not usable for real work yet.
+> data), data files linked from text, CSV, 2D and nD imports, an embedded
+> Python that runs documents written as Python programs, and a GUI shell
+> exist; expression datasets and plot rendering are being built. Feusz is not
+> usable for real work yet.
 
 ## Goals
 
@@ -30,7 +31,10 @@ full plan (Japanese).
 ## Building
 
 Requirements: CMake ≥ 3.21, a C++20 compiler, Qt ≥ 6.8 (Core, Gui,
-Widgets, Test).
+Widgets, Test), and Python ≥ 3.12 with its development files and numpy
+(nanobind is downloaded at configure time). Use `-DFEUSZ_WITH_PYTHON=OFF`
+to build without Python; documents that are Python programs then cannot be
+opened. `-DPython_EXECUTABLE=...` selects the Python to embed.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/<platform>
@@ -43,6 +47,7 @@ ctest --test-dir build --output-on-failure
 | Path | Contents |
 |---|---|
 | `src/core` | Document model: widgets, settings, operations/undo, command interface |
+| `src/python` | Embedded CPython runtime (nanobind) |
 | `src/app` | Qt Widgets GUI |
 | `spec/` | Veusz compatibility specification (generated, see below) |
 | `tools/spec_extract` | Extracts the spec from a Veusz source checkout |

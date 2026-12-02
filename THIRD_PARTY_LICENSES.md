@@ -21,8 +21,13 @@ Veusz: Copyright © 2003-2025 Jeremy Sanders and contributors,
 | Dependency | Use | License |
 |---|---|---|
 | Qt 6 (Core, Gui, Widgets, Test) | Application framework | LGPL-3.0 (or commercial) |
+| CPython ≥ 3.12 | Embedded interpreter for documents that are Python programs | PSF-2.0 |
+| nanobind 3.1.0 (fetched at build time) | C++/Python bindings | BSD-3-Clause |
+| NumPy (run time, in the embedded Python) | Names available to documents, as in Veusz | BSD-3-Clause |
 
-Planned (not yet used): CPython (PSF-2.0), nanobind (BSD-3-Clause),
-HDF5 (BSD-3-Clause-like). Veusz assets with separate licenses that may be
+The marker-name tuple `veusz_markercodes` in `src/python/runtime.cpp` is
+copied from Veusz `utils/points.py` (GPL-2.0-or-later).
+
+Planned (not yet used): HDF5 (BSD-3-Clause-like). Veusz assets with separate licenses that may be
 adopted later: `src/qtmml` (LGPL-2.1), `icons/kde_*.svg` (LGPL-2.1),
 `src/nc_cntr` (matplotlib license; to be replaced).

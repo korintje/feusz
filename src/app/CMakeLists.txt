@@ -10,11 +10,18 @@ add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(feusz_gui PUBLIC Feusz::core Qt6::Gui Qt6::Widgets)
 feusz_set_warnings(feusz_gui)
+if(FEUSZ_WITH_PYTHON)
+    target_link_libraries(feusz_gui PUBLIC Feusz::python)
+    target_compile_definitions(feusz_gui PRIVATE FEUSZ_WITH_PYTHON)
+endif()
 
 qt_add_executable(feusz WIN32 MACOSX_BUNDLE main.cpp)
 target_link_libraries(feusz PRIVATE Feusz::gui)
 target_compile_definitions(feusz PRIVATE FEUSZ_VERSION="${PROJECT_VERSION}")
 feusz_set_warnings(feusz)
+if(FEUSZ_WITH_PYTHON)
+    feusz_copy_python_dll(feusz)
+endif()
 
 set_target_properties(feusz PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "Feusz"
