@@ -7,6 +7,7 @@
 
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 
 #include <array>
 
@@ -34,5 +35,13 @@ int barAutoColors(const Document& doc, const Widget& bar);
 // (nothing is drawn then), or an empty string.
 QString drawBar(const Context& ctx, DisplayList& out, const Widget& bar, Axis& xaxis, Axis& yaxis,
                 const QRectF& posn, int autoIndex);
+
+// Veusz BarPlotter.getNumberKeys(), getKeyText(): the non-empty keys, as
+// many as there are datasets
+int barKeyCount(const Document& doc, const Widget& bar);
+QStringList barKeyTexts(const Widget& bar);
+// Veusz BarPlotter.drawKeySymbol(): the fill of dataset `number`
+void drawBarKeySymbol(const Context& ctx, DisplayList& out, const Widget& bar, int number,
+                      double x, double y, double width, double height, int autoIndex);
 
 } // namespace feusz::render

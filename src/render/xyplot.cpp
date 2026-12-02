@@ -87,7 +87,8 @@ Vec reversed(const Vec& v) { return Vec(v.rbegin(), v.rend()); }
 
 class XYDrawer {
 public:
-    XYDrawer(const Context& ctx, DisplayList& out, const Widget& w, Axis& xa, Axis& ya,
+    // (no axes for drawing key symbols)
+    XYDrawer(const Context& ctx, DisplayList& out, const Widget& w, Axis* xa, Axis* ya,
              const QRectF& posn)
         : m_ctx(ctx), m_out(out), m_w(w), m_s(w.settings()), m_xa(xa), m_ya(ya), m_posn(posn) {}
 
@@ -136,10 +137,10 @@ public:
             return {};
 
         // Veusz clipAxesBounds()
-        m_xa.updateLocation(m_posn);
-        m_ya.updateLocation(m_posn);
-        m_clip = QRectF(QPointF(std::min(m_xa.parr1(), m_xa.parr2()), std::min(m_ya.parr1(), m_ya.parr2())),
-                        QPointF(std::max(m_xa.parr1(), m_xa.parr2()), std::max(m_ya.parr1(), m_ya.parr2())));
+        m_xa->updateLocation(m_posn);
+        m_ya->updateLocation(m_posn);
+        m_clip = QRectF(QPointF(std::min(m_xa->parr1(), m_xa->parr2()), std::min(m_ya->parr1(), m_ya->parr2())),
+                        QPointF(std::max(m_xa->parr1(), m_xa->parr2()), std::max(m_ya->parr1(), m_ya->parr2())));
         QPainterPath clipPath;
         clipPath.addRect(m_clip);
         m_out.beginClip(clipPath);
@@ -176,8 +177,8 @@ public:
     }
 
 private:
-    Vec toX(const Vec& v) const { return m_xa.dataToPlotter(v); }
-    Vec toY(const Vec& v) const { return m_ya.dataToPlotter(v); }
+    Vec toX(const Vec& v) const { return m_xa->dataToPlotter(v); }
+    Vec toY(const Vec& v) const { return m_ya->dataToPlotter(v); }
 
     void drawPart(const PlotData& xd, const PlotData& yd) {
         const Vec xplt = toX(xd.data), yplt = toY(yd.data);
@@ -346,9 +347,14 @@ private:
         }
         if (!xmin && !ymin)
             return;
-        xplt = thinned(xplt, thin);
-        yplt = thinned(yplt, thin);
+        errorBars(style, xmin, xmax, ymin, ymax, thinned(xplt, thin), thinned(yplt, thin));
+    }
 
+    // Veusz ErrorBarDraw.plot(): error bars of `style` from the extents
+    // given (in page coordinates)
+    void errorBars(const QString& style, const std::optional<Vec>& xmin,
+                   const std::optional<Vec>& xmax, const std::optional<Vec>& ymin,
+                   const std::optional<Vec>& ymax, const Vec& xplt, const Vec& yplt) {
         const SettingsGroup& el = group(m_w, QStringLiteral("ErrorBarLine"));
         m_errPen = m_ctx.stroke(el);
         if (m_errPen)
@@ -577,6 +583,77 @@ private:
         }
     }
 
+public:
+    // Veusz PointPlotter.drawKeySymbol(): fills, error bars, line and
+    // marker in the box (x, y, width, height), clipped to it
+    QString drawKeySymbol(double x, double y, double width, double height) {
+        bool unknown = false;
+        const auto xv = plotData(m_ctx.document(), m_s.setting(QStringLiteral("xData")), unknown);
+        const auto yv = plotData(m_ctx.document(), m_s.setting(QStringLiteral("yData")), unknown);
+        if (unknown)
+            return QStringLiteral("key (of xy data needing Python)");
+        bool xerrs = xv && !xv->data.empty() && xv->hasErrors();
+        bool yerrs = yv && !yv->data.empty() && yv->hasErrors();
+        QString style = settingString(m_s, QStringLiteral("errorStyle"), QStringLiteral("bar"));
+        if (style == QLatin1String("linehorz") || style == QLatin1String("fillhorz") ||
+            style == QLatin1String("linehorzbar")) {
+            style.replace(QLatin1String("horz"), QLatin1String("vert"));
+            std::swap(xerrs, yerrs);
+        }
+        const double yp = y + height / 2;
+        const Vec xpts{x - width, x + width / 2, x + 2 * width};
+        const Vec ypts{yp, yp, yp};
+        m_clip = QRectF(QPointF(x, y), QPointF(x + width, y + height));
+        QPainterPath clip;
+        clip.addRect(m_clip);
+        m_out.beginClip(clip);
+
+        const SettingsGroup& below = group(m_w, QStringLiteral("FillBelow"));
+        if (!settingBool(below, QStringLiteral("hide"))) {
+            QPainterPath p;
+            p.addRect(QRectF(QPointF(x, yp), QPointF(x + width, yp + height * 0.45)));
+            m_ctx.fillPath(m_out, below, p);
+        }
+        const SettingsGroup& above = group(m_w, QStringLiteral("FillAbove"));
+        if (!settingBool(above, QStringLiteral("hide"))) {
+            QPainterPath p;
+            p.moveTo(x, yp);
+            p.lineTo(x + width, yp);
+            p.lineTo(x + width, yp - height * 0.45);
+            p.lineTo(x, yp - height * 0.45);
+            p.closeSubpath();
+            m_ctx.fillPath(m_out, above, p);
+        }
+
+        // (Veusz draws every error style here, with or without errors)
+        const double errorsize = height * 0.4;
+        Vec xneg = xpts, xpos = xpts, yneg = ypts, ypos = ypts;
+        if (xerrs) {
+            xneg = {x - width, x + width / 2 - errorsize, x + 2 * width};
+            xpos = {x - width, x + width / 2 + errorsize, x + 2 * width};
+        }
+        if (yerrs) {
+            yneg = Vec(3, yp - errorsize);
+            ypos = Vec(3, yp + errorsize);
+        }
+        if (style != QLatin1String("none"))
+            errorBars(style, xneg, xpos, yneg, ypos, xpts, ypts);
+
+        const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
+        if (!settingBool(line, QStringLiteral("hide")))
+            if (const auto pen = m_ctx.stroke(line, true)) {
+                QPainterPath p;
+                p.moveTo(x, yp);
+                p.lineTo(x + width, yp);
+                m_out.strokePath(p, *pen);
+            }
+        m_clip = QRectF(-32767, -32767, 65534, 65534);
+        drawMarkers({x + width / 2}, {yp});
+        m_out.endClip();
+        return {};
+    }
+
+private:
     void drawMarkers(const Vec& x, const Vec& y) {
         const SettingsGroup& ml = group(m_w, QStringLiteral("MarkerLine"));
         const SettingsGroup& mf = group(m_w, QStringLiteral("MarkerFill"));
@@ -606,8 +683,8 @@ private:
     DisplayList& m_out;
     const Widget& m_w;
     const SettingsGroup& m_s;
-    Axis& m_xa;
-    Axis& m_ya;
+    Axis* m_xa;
+    Axis* m_ya;
     QRectF m_posn;
     QRectF m_clip;
     std::optional<Stroke> m_errPen;
@@ -615,9 +692,15 @@ private:
 
 } // namespace
 
+QString drawXYKeySymbol(const Context& ctx, DisplayList& out, const Widget& xy, double x,
+                        double y, double width, double height) {
+    XYDrawer d(ctx, out, xy, nullptr, nullptr, QRectF(x, y, width, height));
+    return d.drawKeySymbol(x, y, width, height);
+}
+
 QString drawXY(const Context& ctx, DisplayList& out, const Widget& xy, Axis& xaxis, Axis& yaxis,
                const QRectF& posn) {
-    XYDrawer d(ctx, out, xy, xaxis, yaxis, posn);
+    XYDrawer d(ctx, out, xy, &xaxis, &yaxis, posn);
     return d.draw();
 }
 
