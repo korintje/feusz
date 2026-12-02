@@ -8,6 +8,7 @@
 // intentionally keep Veusz' CamelCase spelling.
 
 #include "core/operations.h"
+#include "core/readcsv.h"
 
 #include <QString>
 #include <QStringList>
@@ -86,6 +87,17 @@ public:
                            bool ignoretext = false,
                            const QString& encoding = QStringLiteral("utf_8"),
                            const QVariantMap& renames = {});
+    // ImportFileCSV(filename, readrows, delimiter, skipwhitespace,
+    // textdelimiter, encoding, headerignore, rowsignore, blanksaredata,
+    // numericlocale, dateformat, headermode, dsprefix, dssuffix, prefix,
+    // renames, linked); `csv.prefix`/`csv.suffix` are dsprefix/dssuffix.
+    struct CsvImport {
+        CsvOptions csv;
+        QString encoding = QStringLiteral("utf_8");
+        QVariantMap renames;
+        bool linked = false;
+    };
+    QStringList ImportFileCSV(const QString& filename, const CsvImport& args);
     void TagDatasets(const QString& tag, const QVariant& datasets);
 
     // Directories searched for files to import (Veusz importpath); the
