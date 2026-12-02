@@ -34,6 +34,9 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
+    // Exports the page shown to `filename` (format by extension); returns
+    // an empty string on success, otherwise the problem.
+    QString exportPage(const QString& filename);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -44,6 +47,7 @@ private:
     void createActions();
     void newDocument();
     void openDialog();
+    void exportDialog();
     bool save();
     bool saveAs();
     // Ask to save unsaved changes; false if the user cancelled.
