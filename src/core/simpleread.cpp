@@ -2,11 +2,13 @@
 #include "core/simpleread.h"
 
 #include "core/dates.h"
+#include "core/error.h"
 #include "core/vszreader.h"
 
 #include <QLocale>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -337,6 +339,160 @@ DescriptorPart autoPart(size_t n) {
 }
 
 } // namespace
+
+int checkOrder(const Column& v) {
+    for (double x : v)
+        if (!std::isfinite(x))
+            return 0;
+    bool asc = true, desc = true;
+    for (size_t i = 1; i < v.size(); ++i) {
+        const double d = v[i] - v[i - 1];
+        asc = asc && d > 0;
+        desc = desc && d < 0;
+    }
+    return asc ? 1 : desc ? -1 : 0;
+}
+
+std::map<QString, std::shared_ptr<const Dataset>> read2D(const QStringList& names,
+                                                         const QString& text,
+                                                         const Read2DOptions& options) {
+    std::map<QString, std::shared_ptr<const Dataset>> out;
+    Stream stream(text);
+    auto number = [](const QString& v, const QString& what) {
+        const std::optional<double> f = pyFloatFromString(v);
+        if (!f)
+            throw Error(what);
+        return *f;
+    };
+    for (const QString& name : names) {
+        Read2DOptions p = options;
+        std::optional<Column> xedge, yedge, xcent, ycent;
+        std::vector<Column> rows; // highest y first in the text: inserted at the front
+
+        auto rangeParam = [&](const QStringList& cols, const QString& attr) {
+            const QString err = QStringLiteral("%1 is not two numerical values").arg(attr);
+            if (cols.size() < 3)
+                throw Error(err);
+            return Dataset2D::Range(number(cols[1], err), number(cols[2], err));
+        };
+        auto numList = [&](const QStringList& cols, const QString& attr) {
+            Column g;
+            for (qsizetype i = 1; i < cols.size(); ++i)
+                g.push_back(number(cols[i],
+                                   QStringLiteral("%1 is not a list of numerical values").arg(attr)));
+            if (checkOrder(g) == 0)
+                throw Error(QStringLiteral("%1 are not ascending or descending").arg(attr));
+            return g;
+        };
+
+        while (stream.newLine()) {
+            const QStringList cols = stream.remaining;
+            if (cols.isEmpty()) {
+                if (!rows.empty())
+                    break;
+                continue;
+            }
+            const QString c = cols[0].toLower();
+            bool param = true;
+            if (c == QLatin1String("xrange"))
+                p.xrange = rangeParam(cols, c);
+            else if (c == QLatin1String("yrange"))
+                p.yrange = rangeParam(cols, c);
+            else if (c == QLatin1String("xedge"))
+                xedge = numList(cols, c);
+            else if (c == QLatin1String("yedge"))
+                yedge = numList(cols, c);
+            else if (c == QLatin1String("xcent"))
+                xcent = numList(cols, c);
+            else if (c == QLatin1String("ycent"))
+                ycent = numList(cols, c);
+            else if (c == QLatin1String("invertrows"))
+                p.invertRows = true;
+            else if (c == QLatin1String("invertcols"))
+                p.invertCols = true;
+            else if (c == QLatin1String("transpose"))
+                p.transpose = true;
+            else if (c == QLatin1String("gridatedge"))
+                p.gridAtEdge = true;
+            else
+                param = false;
+            stream.flushLine();
+            if (param)
+                continue;
+            Column line;
+            for (const QString& v : cols)
+                line.push_back(number(v, QStringLiteral("Could not interpret number '%1'").arg(v)));
+            rows.insert(rows.begin(), std::move(line));
+        }
+
+        if (p.gridAtEdge) {
+            if (xedge || yedge || xcent || ycent)
+                throw Error(QStringLiteral("x|y grid|cent are incompatible with gridatedge"));
+            xcent = rows.empty() ? Column{} : rows.back();
+            Column yc;
+            std::vector<Column> inner;
+            for (size_t i = 0; i + 1 < rows.size(); ++i) {
+                yc.push_back(rows[i].empty() ? std::numeric_limits<double>::quiet_NaN()
+                                             : rows[i][0]);
+                inner.emplace_back(rows[i].begin() + (rows[i].empty() ? 0 : 1), rows[i].end());
+            }
+            ycent = std::move(yc);
+            rows = std::move(inner);
+        }
+        if (rows.empty())
+            throw Error(QStringLiteral("No data could be imported for dataset"));
+        for (const Column& r : rows)
+            if (r.size() != rows.front().size())
+                throw Error(QStringLiteral("Could not convert data to 2D matrix"));
+
+        if (p.invertCols)
+            for (Column& r : rows)
+                std::reverse(r.begin(), r.end());
+        if (p.invertRows)
+            std::reverse(rows.begin(), rows.end());
+        if (p.transpose) {
+            std::vector<Column> t(rows.front().size(), Column(rows.size()));
+            for (size_t y = 0; y < rows.size(); ++y)
+                for (size_t x = 0; x < rows[y].size(); ++x)
+                    t[x][y] = rows[y][x];
+            rows = std::move(t);
+            std::swap(xedge, yedge);
+            std::swap(xcent, ycent);
+        }
+
+        // descending coordinates: flip them and the data
+        auto fix = [&](std::optional<Column>& v, const char* attr, bool xaxis) {
+            if (!v)
+                return;
+            const int order = checkOrder(*v);
+            if (order == 0)
+                throw Error(QStringLiteral("%1 must be ascending or descending").arg(QLatin1String(attr)));
+            if (order == -1) {
+                std::reverse(v->begin(), v->end());
+                if (xaxis)
+                    for (Column& r : rows)
+                        std::reverse(r.begin(), r.end());
+                else
+                    std::reverse(rows.begin(), rows.end());
+            }
+        };
+        fix(xedge, "xedge", true);
+        fix(xcent, "xcent", true);
+        fix(yedge, "yedge", false);
+        fix(ycent, "ycent", false);
+
+        const size_t ny = rows.size(), nx = rows.empty() ? 0 : rows.front().size();
+        if ((xedge && xedge->size() != nx + 1) || (yedge && yedge->size() != ny + 1))
+            throw Error(QStringLiteral("xedge and yedge lengths must be data shape+1"));
+        if ((xcent && xcent->size() != nx) || (ycent && ycent->size() != ny))
+            throw Error(QStringLiteral("xcent and ycent lengths must be data shape"));
+
+        out[p.prefix + name + p.suffix] = std::make_shared<Dataset2D>(
+            std::move(rows), p.xrange, p.yrange, std::move(xedge), std::move(yedge),
+            std::move(xcent), std::move(ycent));
+    }
+    return out;
+}
 
 SimpleReadResult simpleRead(const QString& descriptor, const QString& text,
                             const SimpleReadOptions& options) {
