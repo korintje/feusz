@@ -537,7 +537,8 @@ CommandClass classify(const QString& f) {
         QStringLiteral("SetDataRange"),   QStringLiteral("ImportString"),
         QStringLiteral("SetData2D"),      QStringLiteral("ImportString2D"),
         QStringLiteral("TagDatasets"),    QStringLiteral("ImportFile"),
-        QStringLiteral("ImportFileCSV"),
+        QStringLiteral("ImportFileCSV"),  QStringLiteral("ImportFile2D"),
+        QStringLiteral("ImportFileND"),   QStringLiteral("ImportStringND"),
         QStringLiteral("AddImportPath")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
@@ -800,6 +801,57 @@ void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         c.renames = a.optionalDict(QStringLiteral("renames"));
         c.linked = a.optionalBool(QStringLiteral("linked"), false);
         ci.ImportFileCSV(a.requiredString(QStringLiteral("filename")), c);
+    } else if (f == QLatin1String("ImportStringND")) {
+        Args a(st, {QStringLiteral("dataset"), QStringLiteral("dstring"), QStringLiteral("shape"),
+                    QStringLiteral("transpose")});
+        strict(a);
+        ci.ImportStringND(a.requiredString(QStringLiteral("dataset")),
+                          a.requiredString(QStringLiteral("dstring")),
+                          a.optional(QStringLiteral("shape")),
+                          a.optionalBool(QStringLiteral("transpose"), false));
+    } else if (f == QLatin1String("ImportFile2D") || f == QLatin1String("ImportFileND")) {
+        const bool is2D = f == QLatin1String("ImportFile2D");
+        const QStringList params =
+            is2D ? QStringList{QStringLiteral("filename"), QStringLiteral("datasetnames"),
+                               QStringLiteral("xrange"), QStringLiteral("yrange"),
+                               QStringLiteral("invertrows"), QStringLiteral("invertcols"),
+                               QStringLiteral("transpose"), QStringLiteral("gridatedge"),
+                               QStringLiteral("mode"), QStringLiteral("csvdelimiter"),
+                               QStringLiteral("csvtextdelimiter"), QStringLiteral("csvlocale"),
+                               QStringLiteral("prefix"), QStringLiteral("suffix"),
+                               QStringLiteral("encoding"), QStringLiteral("renames"),
+                               QStringLiteral("linked")}
+                 : QStringList{QStringLiteral("filename"), QStringLiteral("dataset"),
+                               QStringLiteral("shape"), QStringLiteral("transpose"),
+                               QStringLiteral("mode"), QStringLiteral("csvdelimiter"),
+                               QStringLiteral("csvtextdelimiter"), QStringLiteral("csvlocale"),
+                               QStringLiteral("prefix"), QStringLiteral("suffix"),
+                               QStringLiteral("encoding"), QStringLiteral("linked")};
+        Args a(st, params);
+        strict(a);
+        CommandInterface::File2DImport m;
+        m.transpose = a.optionalBool(QStringLiteral("transpose"), false);
+        m.mode = a.optionalString(QStringLiteral("mode"), QStringLiteral("text"));
+        m.csvdelimiter = a.optionalString(QStringLiteral("csvdelimiter"), QStringLiteral(","));
+        m.csvtextdelimiter =
+            a.optionalString(QStringLiteral("csvtextdelimiter"), QStringLiteral("\""));
+        m.csvlocale = a.optionalString(QStringLiteral("csvlocale"), QStringLiteral("en_US"));
+        m.prefix = a.optionalString(QStringLiteral("prefix"));
+        m.suffix = a.optionalString(QStringLiteral("suffix"));
+        m.encoding = a.optionalString(QStringLiteral("encoding"), QStringLiteral("utf_8"));
+        m.linked = a.optionalBool(QStringLiteral("linked"), false);
+        const QString filename = a.requiredString(QStringLiteral("filename"));
+        if (is2D) {
+            m.xrange = a.optional(QStringLiteral("xrange"));
+            m.yrange = a.optional(QStringLiteral("yrange"));
+            m.invertrows = a.optionalBool(QStringLiteral("invertrows"), false);
+            m.invertcols = a.optionalBool(QStringLiteral("invertcols"), false);
+            m.gridatedge = a.optionalBool(QStringLiteral("gridatedge"), false);
+            m.renames = a.optionalDict(QStringLiteral("renames"));
+            ci.ImportFile2D(filename, a.required(QStringLiteral("datasetnames")), m);
+        } else {
+            ci.ImportFileND(filename, a.requiredString(QStringLiteral("dataset")), m);
+        }
     } else if (f == QLatin1String("AddImportPath")) {
         Args a(st, {QStringLiteral("directory")});
         strict(a);
