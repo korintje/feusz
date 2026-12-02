@@ -43,7 +43,7 @@ ctest --test-dir build --output-on-failure   # set QT_QPA_PLATFORM=offscreen
 ## Workflow
 
 - One topic per branch; push to the `korintje/feusz` fork and open a PR
-  against `feusz/feusz` `master`. The owner merges.
+  against `feusz/feusz` `main`. The owner merges.
 - Private test documents live outside the repository
   (`corpus_private/` is git-ignored) and are never committed.
 - Record new dependencies and derived assets in `THIRD_PARTY_LICENSES.md`.
