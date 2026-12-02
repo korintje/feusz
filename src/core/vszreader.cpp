@@ -4,6 +4,7 @@
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/expression.h"
 #include "core/pyrepr.h"
 #include "core/widget.h"
 
@@ -543,11 +544,12 @@ CommandClass classify(const QString& f) {
         QStringLiteral("AddCustom"),      QStringLiteral("RemoveCustom"),
         QStringLiteral("SetDataExpression"), QStringLiteral("SetData2DXYFunc"),
         QStringLiteral("SetData2DExpression"), QStringLiteral("SetData2DExpressionXYZ"),
-        QStringLiteral("CreateHistogram"), QStringLiteral("FilterDatasets")};
+        QStringLiteral("CreateHistogram"), QStringLiteral("FilterDatasets"),
+        QStringLiteral("DatasetPlugin")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
-        QStringLiteral("DatasetPlugin"), QStringLiteral("TagDatasets")};
+        QStringLiteral("TagDatasets")};
     // Commands without effect on a loaded document.
     static const QStringList ignore = {
         QStringLiteral("SetVerbose"),
@@ -744,6 +746,14 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
                              a.optionalString(QStringLiteral("poserr")),
                              a.optionalBool(QStringLiteral("linked"), false),
                              a.optional(QStringLiteral("parametric")));
+    } else if (f == QLatin1String("DatasetPlugin")) {
+        Args a(st, {QStringLiteral("pluginname"), QStringLiteral("fields"),
+                    QStringLiteral("datasetnames")});
+        strict(a);
+        a.required(QStringLiteral("fields"));
+        ci.DatasetPlugin(a.requiredString(QStringLiteral("pluginname")),
+                         a.optionalDict(QStringLiteral("fields")),
+                         a.optionalDict(QStringLiteral("datasetnames")));
     } else if (f == QLatin1String("CreateHistogram")) {
         Args a(st, {QStringLiteral("inexpr"), QStringLiteral("outbinsds"),
                     QStringLiteral("outvalsds"), QStringLiteral("binparams"),
@@ -1153,6 +1163,20 @@ QVariant ScriptRunner::run(const ScriptStatement& st) {
         if (st.function == QLatin1String("TagDatasets") && !tagsModelledDatasets(doc, st)) {
             d->preserve(st);
             return {};
+        }
+        // a plugin Feusz does not have (or no Python): keep the call
+        if (st.function == QLatin1String("DatasetPlugin")) {
+            QString plugin;
+            for (const ScriptArg& arg : st.args)
+                if (arg.keyword.isEmpty() || arg.keyword == QLatin1String("pluginname")) {
+                    plugin = arg.value.toString();
+                    break;
+                }
+            ExpressionEvaluator* evaluator = expressionEvaluator();
+            if (!evaluator || !evaluator->hasDatasetPlugin(plugin)) {
+                d->preserve(st);
+                return {};
+            }
         }
         const auto before = doc.datasets();
         QVariant result;

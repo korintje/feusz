@@ -209,6 +209,28 @@ nb::object datasetValues(nb::str pyname, nb::str pypart) {
     auto missing = [&]() -> nb::object {
         raiseValueError(QStringLiteral("Dataset '%1' does not have part '%2'").arg(name, part));
     };
+    if (const auto* d2 = dynamic_cast<const Dataset2D*>(ds.get()); d2 && part != QLatin1String("data")) {
+        // the coordinates of a 2D dataset (for plugins): a range as a
+        // [min, max] list, edges and centres as arrays, or None
+        const bool isX = part.startsWith(QLatin1Char('x'));
+        const Dataset2D::Axis& axis = isX ? d2->xAxis() : d2->yAxis();
+        if (part.mid(1) == QLatin1String("range")) {
+            if (!axis.range)
+                return nb::none();
+            nb::list l;
+            l.append(axis.range->first);
+            l.append(axis.range->second);
+            return std::move(l);
+        }
+        const std::optional<Column>& c = part.mid(1) == QLatin1String("edge")   ? axis.edge
+                                         : part.mid(1) == QLatin1String("cent") ? axis.cent
+                                                                                : std::nullopt;
+        if (!c)
+            return part.mid(1) == QLatin1String("edge") || part.mid(1) == QLatin1String("cent")
+                       ? nb::none()
+                       : missing();
+        return numpyArray(*c, {c->size()});
+    }
     if (part != QLatin1String("data")) {
         if (const auto* d1 = dynamic_cast<const Dataset1D*>(ds.get())) {
             const std::optional<Column>& c = part == QLatin1String("serr")   ? d1->serr()
@@ -244,9 +266,32 @@ nb::object datasetValues(nb::str pyname, nb::str pypart) {
     return missing();
 }
 
+// _feusz.datasets(): [(name, dimensions, datatype, Veusz class)] of the
+// document being evaluated
+nb::list datasetList() {
+    if (!g_evalDoc)
+        raiseValueError(QStringLiteral("no expression is being evaluated"));
+    nb::list out;
+    for (const auto& [name, entry] : g_evalDoc->datasets())
+        out.append(nb::make_tuple(toPyStr(name), entry.dataset->dimensions(),
+                                  toPyStr(entry.dataset->dataType()),
+                                  toPyStr(entry.dataset->veuszClass())));
+    return out;
+}
+
+// _feusz.resource(filename): the text of one of Feusz' Python files
+nb::str resourceText(nb::str filename) {
+    QFile f(QStringLiteral(":/feusz/python/") + toQString(filename));
+    if (!f.open(QIODevice::ReadOnly))
+        raiseValueError(QStringLiteral("no Feusz Python file '%1'").arg(toQString(filename)));
+    return toPyStr(QString::fromUtf8(f.readAll()));
+}
+
 NB_MODULE(_feusz, m) {
     m.def("call", &callCommand);
     m.def("dataset", &datasetValues);
+    m.def("datasets", &datasetList);
+    m.def("resource", &resourceText);
 }
 
 struct State {
@@ -336,6 +381,66 @@ nb::list customList(const Document& doc, Document::CustomKind kind) {
 }
 
 // Evaluates dataset expressions with the embedded Python.
+// (bytes, shape) from the driver as values and shape
+std::optional<Column> pluginArray(nb::handle h, std::vector<size_t>* shape = nullptr) {
+    if (h.is_none())
+        return std::nullopt;
+    const nb::tuple t = nb::borrow<nb::tuple>(h);
+    const nb::bytes b = nb::borrow<nb::bytes>(t[0]);
+    Column v(b.size() / sizeof(double));
+    if (!v.empty())
+        std::memcpy(v.data(), b.c_str(), v.size() * sizeof(double));
+    if (shape) {
+        shape->clear();
+        for (nb::handle d : nb::borrow<nb::list>(t[1]))
+            shape->push_back(nb::cast<size_t>(d));
+    }
+    return v;
+}
+
+// A plugin's output dataset from the driver's values (driver.py
+// _plugin_output)
+std::shared_ptr<const Dataset> pluginValues(const QString& kind, nb::handle h) {
+    if (kind == QLatin1String("text")) {
+        QStringList l;
+        for (nb::handle s : nb::borrow<nb::list>(h))
+            l << toQString(s);
+        return std::make_shared<DatasetText>(std::move(l));
+    }
+    if (kind == QLatin1String("date"))
+        return std::make_shared<DatasetDateTime>(pluginArray(h).value_or(Column{}));
+    if (kind == QLatin1String("nd")) {
+        std::vector<size_t> shape;
+        Column v = pluginArray(h, &shape).value_or(Column{});
+        return std::make_shared<DatasetND>(std::vector<qsizetype>(shape.begin(), shape.end()),
+                                           std::move(v));
+    }
+    const nb::tuple t = nb::borrow<nb::tuple>(h);
+    if (kind == QLatin1String("2d")) {
+        std::vector<size_t> shape;
+        const Column flat = pluginArray(t[0], &shape).value_or(Column{});
+        std::vector<Column> rows;
+        if (shape.size() == 2)
+            for (size_t i = 0; i < shape[0]; ++i)
+                rows.emplace_back(flat.begin() + qsizetype(i * shape[1]),
+                                  flat.begin() + qsizetype((i + 1) * shape[1]));
+        else if (!flat.empty())
+            throw Error(QStringLiteral("a 2D dataset needs 2D data"));
+        auto range = [](nb::handle r) -> std::optional<Dataset2D::Range> {
+            if (r.is_none())
+                return std::nullopt;
+            const nb::tuple p = nb::borrow<nb::tuple>(r);
+            return Dataset2D::Range{nb::cast<double>(p[0]), nb::cast<double>(p[1])};
+        };
+        return std::make_shared<Dataset2D>(std::move(rows), range(t[1]), range(t[2]),
+                                           pluginArray(t[3]), pluginArray(t[4]),
+                                           pluginArray(t[5]), pluginArray(t[6]));
+    }
+    // 1d: data, serr, perr, nerr as the plugin gave them
+    return Dataset1D::raw(pluginArray(t[0]).value_or(Column{}), pluginArray(t[1]),
+                          pluginArray(t[3]), pluginArray(t[2]));
+}
+
 class PythonEvaluator final : public ExpressionEvaluator {
 public:
     Result1D evaluate1D(const Document& doc, const QString& expr, const QString& part,
@@ -374,6 +479,69 @@ public:
         out.values.resize(b.size() / sizeof(double));
         if (!out.values.empty())
             std::memcpy(out.values.data(), b.c_str(), out.values.size() * sizeof(double));
+        return out;
+    }
+
+    bool hasDatasetPlugin(const QString& name) override {
+        QString error;
+        if (!initialize(&error))
+            return false;
+        nb::gil_scoped_acquire gil;
+        try {
+            return nb::cast<bool>(driverFunction("has_dataset_plugin")(toPyStr(name)));
+        } catch (const nb::python_error&) {
+            return false;
+        }
+    }
+
+    PluginResult datasetPlugin(const Document& doc, const QString& name,
+                               const QVariantMap& fields, bool compute,
+                               QStringList& log) override {
+        QString error;
+        if (!initialize(&error))
+            throw Error(QStringLiteral("Python is not available: %1").arg(error));
+        nb::gil_scoped_acquire gil;
+        const Document* previous = g_evalDoc;
+        g_evalDoc = &doc;
+        struct Restore {
+            const Document* d;
+            ~Restore() { g_evalDoc = d; }
+        } restore{previous};
+
+        nb::list names;
+        for (const auto& kv : doc.datasets())
+            names.append(toPyStr(kv.first));
+        nb::tuple r;
+        try {
+            r = nb::borrow<nb::tuple>(driverFunction("dataset_plugin")(
+                toPyStr(name), fromVariant(fields), compute, names,
+                customList(doc, Document::CustomKind::Import),
+                customList(doc, Document::CustomKind::Definition), doc.isTrusted()));
+        } catch (const nb::python_error& e) {
+            throw Error(QString::fromUtf8(e.what()));
+        }
+        for (nb::handle h : nb::borrow<nb::list>(r[0]))
+            if (!log.contains(toQString(h)))
+                log << toQString(h);
+        if (!r[3].is_none())
+            throw Error(toQString(r[3]));
+        PluginResult out;
+        out.fields = toVariant(r[1]).toMap();
+        for (nb::handle h : nb::borrow<nb::list>(r[2])) {
+            const nb::tuple o = nb::borrow<nb::tuple>(h);
+            PluginOutput po;
+            po.name = toQString(o[0]);
+            po.kind = toQString(o[1]);
+            if (!o[2].is_none()) {
+                try {
+                    po.values = pluginValues(po.kind, o[2]);
+                } catch (const Error& e) {
+                    log << QStringLiteral("Dataset '%1' from plugin '%2': %3")
+                               .arg(po.name, name, e.message());
+                }
+            }
+            out.outputs.push_back(std::move(po));
+        }
         return out;
     }
 

@@ -84,6 +84,12 @@ public:
                         const QString& prefix = {}, const QString& suffix = {},
                         bool invert = false, bool replaceblanks = false);
 
+    // DatasetPlugin(pluginname, fields, datasetnames={}): datasets made by
+    // a dataset plugin. `datasetnames` renames outputs (None: not made).
+    // Needs the embedded Python.
+    void DatasetPlugin(const QString& pluginname, const QVariantMap& fields,
+                       const QVariantMap& datasetnames = {});
+
     // SetData2DXYFunc(name, xstep, ystep, expr, linked=False): z = expr
     // of x and y, with (min, max, step) for x and y.
     void SetData2DXYFunc(const QString& name, const QVariant& xstep, const QVariant& ystep,
