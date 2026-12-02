@@ -250,7 +250,7 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
 
 bool MainWindow::saveFile(const QString& filename) {
     QSaveFile f(filename);
-    if (!f.open(QIODevice::WriteOnly) || f.write(documentSaveText(*m_doc).toUtf8()) < 0 ||
+    if (!f.open(QIODevice::WriteOnly) || f.write(documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8()) < 0 ||
         !f.commit()) {
         QMessageBox::warning(this, tr("Save document"),
                              tr("Could not save %1:\n%2").arg(filename, f.errorString()));
