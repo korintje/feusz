@@ -435,6 +435,38 @@ private slots:
         QVERIFY(bars[1]->fill->color != bars[0]->fill->color);
     }
 
+    // text labels: placed relative to the page, with a border around
+    // the text grown by the margin, and one label per position
+    void labels() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('label', name='l', autoadd=False)\nTo('l')\n"
+            "Set('label', 'Hello')\nSet('xPos', [0.25, 0.75])\nSet('yPos', [0.5])\n"
+            "Set('Border/hide', False)\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        std::vector<const TextItem*> texts;
+        std::vector<const PathItem*> borders;
+        for (const Item& item : page.list.items()) {
+            if (const auto* t = std::get_if<TextItem>(&item))
+                texts.push_back(t);
+            else if (const auto* p = std::get_if<PathItem>(&item); p && p->stroke)
+                borders.push_back(p);
+        }
+        // the shorter of xPos and yPos sets the number of labels
+        QCOMPARE(texts.size(), size_t(1));
+        QCOMPARE(texts[0]->text, QStringLiteral("Hello"));
+        QCOMPARE(borders.size(), size_t(1));
+        // left and bottom aligned at the position, moved in by the margin
+        const double cm = 720.0 / 25.4, margin = 4;
+        const QRectF box = borders[0]->path.boundingRect();
+        QVERIFY(std::abs(box.left() - 2.5 * cm) < 1e-9);
+        QVERIFY(std::abs(box.bottom() - 2.5 * cm) < 1e-9);
+        QVERIFY(texts[0]->origin.x() > 2.5 * cm + margin - 1e-9);
+    }
+
     // Veusz' line and polygon clipping (qtloops)
     void clipping() {
         const QRectF box(0, 0, 10, 10);
