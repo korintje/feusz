@@ -11,6 +11,9 @@
 #include "core/setting.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
+#ifdef FEUSZ_WITH_PYTHON
+#include "python/runtime.h"
+#endif
 
 #include <QDir>
 #include <QFile>
@@ -28,10 +31,22 @@ QString readText(const QString& path) {
 }
 
 // Examples that are Python programs rather than saved documents; they
-// need trusted Python execution, which is not implemented yet.
-const QStringList kNeedsPython = {QStringLiteral("contour"), QStringLiteral("mandelbrot"),
-                                   QStringLiteral("markerspolygon"), QStringLiteral("sin_byhand"),
-                                   QStringLiteral("stackedxy")};
+// are run with the embedded Python.
+const QStringList kPythonPrograms = {QStringLiteral("contour"), QStringLiteral("mandelbrot"),
+                                      QStringLiteral("markerspolygon"),
+                                      QStringLiteral("sin_byhand"), QStringLiteral("stackedxy")};
+
+#ifdef FEUSZ_WITH_PYTHON
+constexpr bool kHavePython = true;
+LoadResult load(Document& doc, const QString& path) {
+    return loadDocumentFile(doc, path, python::loadOptions());
+}
+#else
+constexpr bool kHavePython = false;
+LoadResult load(Document& doc, const QString& path) { return loadDocumentFile(doc, path); }
+#endif
+
+bool skipped(const QString& name) { return !kHavePython && kPythonPrograms.contains(name); }
 
 // Parse <name>.datasets.txt: dataset name -> (Veusz class, dump text).
 QHash<QString, QPair<QString, QString>> readDatasetDumps(const QString& path) {
@@ -74,14 +89,15 @@ private slots:
         QFETCH(QString, name);
         const QDir dir(QStringLiteral(FEUSZ_GOLDEN_DIR));
         Document doc;
-        const LoadResult r = loadDocumentFile(doc, dir.filePath(name + QStringLiteral(".vsz")));
+        const LoadResult r = load(doc, dir.filePath(name + QStringLiteral(".vsz")));
 
-        if (kNeedsPython.contains(name)) {
+        if (skipped(name)) {
             QVERIFY(!r.ok);
             QVERIFY(r.needsTrustedPython);
             return;
         }
-        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY2(r.ok, qPrintable(r.error + QLatin1Char('\n') + r.details));
+        QCOMPARE(r.needsTrustedPython, kPythonPrograms.contains(name));
 
         // 1. saving reproduces Veusz' getSaveText() exactly
         const QString expected = readText(dir.filePath(name + QStringLiteral(".save.txt")));
@@ -131,11 +147,11 @@ private slots:
     // modelled dataset must still be written exactly as Veusz writes it.
     void data() {
         QFETCH(QString, name);
-        if (kNeedsPython.contains(name))
+        if (skipped(name))
             QSKIP("needs Python");
         const QDir dir(QStringLiteral(FEUSZ_GOLDEN_DIR));
         Document doc;
-        const LoadResult r = loadDocumentFile(doc, dir.filePath(name + QStringLiteral(".vsz")));
+        const LoadResult r = load(doc, dir.filePath(name + QStringLiteral(".vsz")));
         QVERIFY2(r.ok, qPrintable(r.error));
         // every imported file is read (FDR_sample_data.csv is too large
         // to be kept in the repository)
@@ -163,14 +179,14 @@ private slots:
     // the same type and contents as in Veusz.
     void contents() {
         QFETCH(QString, name);
-        if (kNeedsPython.contains(name))
+        if (skipped(name))
             QSKIP("needs Python");
         const QDir dir(QStringLiteral(FEUSZ_GOLDEN_DIR));
         const QString path = dir.filePath(name + QStringLiteral(".datasets.txt"));
         if (!QFile::exists(path))
             QSKIP("dataset contents not recorded (too large)");
         Document doc;
-        const LoadResult r = loadDocumentFile(doc, dir.filePath(name + QStringLiteral(".vsz")));
+        const LoadResult r = load(doc, dir.filePath(name + QStringLiteral(".vsz")));
         QVERIFY2(r.ok, qPrintable(r.error));
         const auto veusz = readDatasetDumps(path);
         for (const auto& [dsname, entry] : doc.datasets()) {
@@ -186,11 +202,11 @@ private slots:
     // load -> save -> load -> save is stable, including preserved data
     void roundTrip() {
         QFETCH(QString, name);
-        if (kNeedsPython.contains(name))
+        if (skipped(name))
             QSKIP("needs Python");
         const QDir dir(QStringLiteral(FEUSZ_GOLDEN_DIR));
         Document a;
-        QVERIFY(loadDocumentFile(a, dir.filePath(name + QStringLiteral(".vsz"))).ok);
+        QVERIFY(load(a, dir.filePath(name + QStringLiteral(".vsz"))).ok);
         const QString saved = documentSaveText(a, dir.absolutePath());
         Document b;
         const LoadResult r = loadCommandScript(b, saved, dir.absolutePath());

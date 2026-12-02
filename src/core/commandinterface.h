@@ -40,6 +40,9 @@ public:
     void SetToReference(const QString& settingPath, const QString& reference);
     QVariant Get(const QString& path) const;
     void Remove(const QString& path);
+    // Action(action, widget='.'): run a widget action. Only the grid's
+    // zeroMargins is supported so far.
+    void Action(const QString& action, const QString& widget = QStringLiteral("."));
     void Rename(const QString& path, const QString& newName);
     // Move widget (MoveWidget in later Veusz versions); index -1 = append.
     void MoveWidget(const QString& path, const QString& newParent, int index = -1);
