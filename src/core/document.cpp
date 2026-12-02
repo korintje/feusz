@@ -179,6 +179,20 @@ void Document::setUndoLimit(int limit) {
     emit historyChanged();
 }
 
+void Document::setCompatLevel(int level) {
+    if (level < 0)
+        level = m_spec->maxCompatLevel();
+    if (level > m_spec->maxCompatLevel())
+        throw Error(QStringLiteral("Compatibility level %1 is not supported (maximum %2)")
+                        .arg(level)
+                        .arg(m_spec->maxCompatLevel()));
+    if (level == m_compatLevel)
+        return;
+    emit aboutToChange();
+    m_compatLevel = level;
+    markChanged();
+}
+
 void Document::setModified(bool modified) {
     // A changeset value no real state can have marks "always modified".
     m_savedChangeset = modified ? ~quint64(0) : m_changeset;

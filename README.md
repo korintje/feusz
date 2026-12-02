@@ -8,8 +8,9 @@ from scratch as a **C++20 / Qt 6** application with an **embedded Python**
 runtime.
 
 > **Status: early development.** The document model, the Veusz-compatible
-> command interface and a GUI shell exist; plot rendering, file loading and
-> Python integration are being built. Feusz is not usable for real work yet.
+> command interface, loading and saving of `.vsz`/`.fsz` documents and a GUI
+> shell exist; datasets, plot rendering and Python integration are being
+> built. Feusz is not usable for real work yet.
 
 ## Goals
 
@@ -44,6 +45,7 @@ ctest --test-dir build --output-on-failure
 | `spec/` | Veusz compatibility specification (generated, see below) |
 | `tools/spec_extract` | Extracts the spec from a Veusz source checkout |
 | `tests/` | Unit and GUI smoke tests |
+| `tests/data/golden` | Veusz example documents with Veusz' own save output and setting values |
 | `docs/plan` | Project plan |
 
 ### The compatibility spec
@@ -59,6 +61,10 @@ QT_QPA_PLATFORM=offscreen python tools/spec_extract/extract_veusz_spec.py \
 ```
 
 (Requires Python with PyQt6 and numpy; Veusz' C++ extensions need not be built.)
+
+`tools/spec_extract/make_golden.py` likewise loads every example bundled
+with Veusz in Veusz itself and records what it saves and the resolved value
+of every setting; `test_golden` checks that Feusz reproduces both exactly.
 
 ## License
 

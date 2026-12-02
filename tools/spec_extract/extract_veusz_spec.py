@@ -67,6 +67,9 @@ def jsonable(val):
             return {'float': 'nan'}
         if math.isinf(val):
             return {'float': 'inf' if val > 0 else '-inf'}
+        if val.is_integer():
+            # JSON readers turn 1.0 into the integer 1: keep the float type
+            return {'float': repr(val)}
         return val
     if isinstance(val, tuple):
         return {'tuple': [jsonable(v) for v in val]}
@@ -91,6 +94,7 @@ def setting_spec(s):
         'descr': s.descr,
         'formatting': bool(s.formatting),
         'hidden': bool(s.hidden),
+        'readonly': bool(getattr(s, 'readonly', False)),
     }
     ref = getattr(s, '_ref', None)
     if ref is not None:
@@ -102,6 +106,24 @@ def setting_spec(s):
             if attr == 'widgettypes':
                 v = sorted(v)
             out[attr] = jsonable(v)
+    if hasattr(s, 'relpath') and hasattr(s, 'translatefn'):
+        # SettingBackwardCompat: forwards to another setting
+        out['forward'] = s.relpath
+        if s.translatefn is not None:
+            table = []
+            for inp in (False, True):
+                try:
+                    table.append([inp, jsonable(s.translatefn(inp))])
+                except Exception:
+                    pass
+            out['translate'] = table
+        return out
+    if not s.isDefault():
+        # constructed with a value differing from its default (e.g. by
+        # a backward-compatibility setting forwarding its own default)
+        ref = getattr(s, '_ref', None)
+        out['initial'] = ({'ref': ref.value} if ref is not None
+                          else {'value': jsonable(s._val)})
     try:
         out['uitext'] = s.toUIText()
     except Exception:  # pragma: no cover - informative only
@@ -123,6 +145,35 @@ def settings_spec(group):
             out['items'].append({'kind': 'settings', **settings_spec(item)})
         else:
             out['items'].append({'kind': 'setting', **setting_spec(item)})
+    return out
+
+
+def compat_overrides(klass, level):
+    """Settings whose default changes at the given compatibility level.
+
+    Veusz calls Widget.addSettingsCompatLevel(settings, doc.compatlevel)
+    for every new widget and stylesheet entry; return {relpath: default}
+    for the settings that differ from level 0.
+    """
+    from veusz import setting
+    base = setting.Settings('temp')
+    klass.addSettings(base)
+    newer = setting.Settings('temp')
+    klass.addSettings(newer)
+    klass.addSettingsCompatLevel(newer, level)
+
+    out = {}
+
+    def walk(a, b, prefix):
+        for name in a.setnames:
+            sa, sb = a.setdict[name], b.setdict[name]
+            if getattr(sa, 'issettings', False):
+                walk(sa, sb, prefix + name + '/')
+            else:
+                ja, jb = jsonable(sa.default), jsonable(sb.default)
+                if ja != jb:
+                    out[prefix + name] = jb
+    walk(base, newer, '')
     return out
 
 
@@ -175,6 +226,9 @@ def main():
             'isplotter': bool(getattr(klass, 'isplotter', False)),
             'settings': settings_spec(w.settings),
         }
+        compat1 = compat_overrides(klass, 1)
+        if compat1:
+            widgets[typename]['compat_defaults'] = {'1': compat1}
 
     # default sub widgets: create each type in a real document tree
     autoadd = {}
@@ -205,6 +259,7 @@ def main():
         'default_subwidgets': autoadd,
         'root_settings': stylesheet,
         'commands': command_signatures(document.CommandInterface),
+        'max_compat_level': document.Document.maxcompatlevel,
     }
 
     os.makedirs(os.path.dirname(os.path.abspath(outfile)), exist_ok=True)

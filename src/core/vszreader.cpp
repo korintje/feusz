@@ -1,0 +1,800 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/vszreader.h"
+
+#include "core/commandinterface.h"
+#include "core/document.h"
+#include "core/error.h"
+#include "core/pyrepr.h"
+#include "core/widget.h"
+
+#include <QFile>
+
+#include <cmath>
+#include <limits>
+#include <optional>
+
+namespace feusz {
+
+namespace {
+
+// --------------------------------------------------------------------------
+// Tokeniser for the subset of Python used by command scripts.
+
+enum class Tok { Name, Number, String, Op, Newline, End };
+
+struct Token {
+    Tok kind;
+    QString text;      // name / operator / raw number text
+    QVariant value;    // decoded string or number
+    QString problem;   // a literal Feusz cannot represent (bytes, complex, ...)
+    int line = 0;
+    qsizetype start = 0; // offset in source
+    qsizetype end = 0;
+};
+
+bool isIdentStart(QChar c) { return c.isLetter() || c == QLatin1Char('_'); }
+bool isIdentChar(QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); }
+
+class Tokenizer {
+public:
+    explicit Tokenizer(const QString& text) : m_s(text) {}
+
+    std::vector<Token> run() {
+        std::vector<Token> out;
+        while (true) {
+            skipSpaceAndComments();
+            if (m_i >= m_s.size()) {
+                if (m_depth > 0)
+                    fail(QStringLiteral("Unclosed bracket at end of file"));
+                pushNewline(out);
+                out.push_back({Tok::End, {}, {}, {}, m_line, m_i, m_i});
+                return out;
+            }
+            const QChar c = m_s[m_i];
+            if (c == QLatin1Char('\n')) {
+                ++m_i;
+                ++m_line;
+                if (m_depth == 0)
+                    pushNewline(out);
+                continue;
+            }
+            if (c == QLatin1Char(';') && m_depth == 0) {
+                ++m_i;
+                pushNewline(out);
+                continue;
+            }
+            if (isStringStart())
+                out.push_back(readString());
+            else if (c.isDigit() || (c == QLatin1Char('.') && m_i + 1 < m_s.size() && m_s[m_i + 1].isDigit()))
+                out.push_back(readNumber());
+            else if (isIdentStart(c))
+                out.push_back(readName());
+            else
+                out.push_back(readOp());
+        }
+    }
+
+private:
+    void pushNewline(std::vector<Token>& out) {
+        if (!out.empty() && out.back().kind != Tok::Newline)
+            out.push_back({Tok::Newline, {}, {}, {}, m_line, m_i, m_i});
+    }
+
+    [[noreturn]] void fail(const QString& msg) const { throw ScriptSyntaxError(msg, m_line); }
+
+    void skipSpaceAndComments() {
+        while (m_i < m_s.size()) {
+            const QChar c = m_s[m_i];
+            if (c == QLatin1Char(' ') || c == QLatin1Char('\t') || c == QLatin1Char('\r') ||
+                c == QLatin1Char('\f')) {
+                ++m_i;
+            } else if (c == QLatin1Char('#')) {
+                while (m_i < m_s.size() && m_s[m_i] != QLatin1Char('\n'))
+                    ++m_i;
+            } else if (c == QLatin1Char('\\') && m_i + 1 < m_s.size() &&
+                       (m_s[m_i + 1] == QLatin1Char('\n') ||
+                        (m_s[m_i + 1] == QLatin1Char('\r') && m_i + 2 < m_s.size() &&
+                         m_s[m_i + 2] == QLatin1Char('\n')))) {
+                // explicit line continuation
+                m_i += m_s[m_i + 1] == QLatin1Char('\n') ? 2 : 3;
+                ++m_line;
+            } else if (c == QLatin1Char('\n') && m_depth > 0) {
+                ++m_i; // implicit continuation inside brackets
+                ++m_line;
+            } else {
+                return;
+            }
+        }
+    }
+
+    bool isStringStart() const {
+        qsizetype j = m_i;
+        int n = 0;
+        while (j < m_s.size() && n < 2 && QStringLiteral("rRuUbBfF").contains(m_s[j])) {
+            ++j;
+            ++n;
+        }
+        return j < m_s.size() && (m_s[j] == QLatin1Char('\'') || m_s[j] == QLatin1Char('"'));
+    }
+
+    Token readString() {
+        Token t{Tok::String, {}, {}, {}, m_line, m_i, 0};
+        bool raw = false;
+        while (m_s[m_i] != QLatin1Char('\'') && m_s[m_i] != QLatin1Char('"')) {
+            const QChar p = m_s[m_i].toLower();
+            if (p == QLatin1Char('r'))
+                raw = true;
+            else if (p == QLatin1Char('b'))
+                t.problem = QStringLiteral("bytes literals are not supported");
+            else if (p == QLatin1Char('f'))
+                t.problem = QStringLiteral("f-strings need Python execution");
+            ++m_i;
+        }
+        const QChar q = m_s[m_i];
+        const bool triple = m_i + 2 < m_s.size() && m_s[m_i + 1] == q && m_s[m_i + 2] == q;
+        m_i += triple ? 3 : 1;
+
+        QString out;
+        while (true) {
+            if (m_i >= m_s.size())
+                fail(QStringLiteral("Unterminated string"));
+            const QChar c = m_s[m_i];
+            if (c == q) {
+                if (!triple) {
+                    ++m_i;
+                    break;
+                }
+                if (m_i + 2 < m_s.size() && m_s[m_i + 1] == q && m_s[m_i + 2] == q) {
+                    m_i += 3;
+                    break;
+                }
+            }
+            if (c == QLatin1Char('\n')) {
+                if (!triple)
+                    fail(QStringLiteral("Unterminated string"));
+                ++m_line;
+            }
+            if (c == QLatin1Char('\\') && m_i + 1 < m_s.size()) {
+                if (raw) {
+                    // raw strings keep the backslash but it still escapes quotes
+                    out += c;
+                    out += m_s[m_i + 1];
+                    if (m_s[m_i + 1] == QLatin1Char('\n'))
+                        ++m_line;
+                    m_i += 2;
+                    continue;
+                }
+                ++m_i;
+                out += readEscape();
+                continue;
+            }
+            if (c != QLatin1Char('\r') || !triple) // normalise CRLF in triple strings
+                out += c;
+            ++m_i;
+        }
+        t.value = out;
+        t.end = m_i;
+        return t;
+    }
+
+    QString readEscape() {
+        const QChar e = m_s[m_i++];
+        switch (e.unicode()) {
+        case '\n':
+            ++m_line;
+            return {};
+        case '\r':
+            if (m_i < m_s.size() && m_s[m_i] == QLatin1Char('\n')) {
+                ++m_i;
+                ++m_line;
+            }
+            return {};
+        case '\\': return QStringLiteral("\\");
+        case '\'': return QStringLiteral("'");
+        case '"': return QStringLiteral("\"");
+        case 'a': return QStringLiteral("\a");
+        case 'b': return QStringLiteral("\b");
+        case 'f': return QStringLiteral("\f");
+        case 'n': return QStringLiteral("\n");
+        case 'r': return QStringLiteral("\r");
+        case 't': return QStringLiteral("\t");
+        case 'v': return QStringLiteral("\v");
+        case 'x': return hexEscape(2);
+        case 'u': return hexEscape(4);
+        case 'U': return hexEscape(8);
+        case 'N': fail(QStringLiteral("\\N{...} escapes are not supported"));
+        default:
+            break;
+        }
+        if (e >= QLatin1Char('0') && e <= QLatin1Char('7')) {
+            uint v = uint(e.unicode() - '0');
+            for (int k = 0; k < 2 && m_i < m_s.size() && m_s[m_i] >= QLatin1Char('0') &&
+                            m_s[m_i] <= QLatin1Char('7');
+                 ++k)
+                v = v * 8 + uint(m_s[m_i++].unicode() - '0');
+            return QString(QChar(char16_t(v)));
+        }
+        return QStringLiteral("\\") + e; // unknown escapes are kept
+    }
+
+    QString hexEscape(int digits) {
+        if (m_i + digits > m_s.size())
+            fail(QStringLiteral("Truncated escape in string"));
+        bool ok = false;
+        const uint cp = m_s.mid(m_i, digits).toUInt(&ok, 16);
+        if (!ok || cp > 0x10FFFF)
+            fail(QStringLiteral("Invalid escape in string"));
+        m_i += digits;
+        const char32_t c = cp;
+        return QString::fromUcs4(&c, 1);
+    }
+
+    Token readNumber() {
+        Token t{Tok::Number, {}, {}, {}, m_line, m_i, 0};
+        const qsizetype b = m_i;
+        auto digits = [&](auto pred) {
+            while (m_i < m_s.size() && (pred(m_s[m_i]) || m_s[m_i] == QLatin1Char('_')))
+                ++m_i;
+        };
+        auto dec = [](QChar c) { return c.isDigit(); };
+        if (m_s[m_i] == QLatin1Char('0') && m_i + 1 < m_s.size() &&
+            QStringLiteral("xXoObB").contains(m_s[m_i + 1])) {
+            const QChar base = m_s[m_i + 1].toLower();
+            m_i += 2;
+            digits([](QChar c) { return c.isLetterOrNumber(); });
+            QString txt = m_s.mid(b + 2, m_i - b - 2).remove(QLatin1Char('_'));
+            bool ok = false;
+            const int radix = base == QLatin1Char('x') ? 16 : base == QLatin1Char('o') ? 8 : 2;
+            t.value = txt.toLongLong(&ok, radix);
+            if (!ok)
+                fail(QStringLiteral("Invalid number literal"));
+        } else {
+            bool isFloat = false;
+            digits(dec);
+            if (m_i < m_s.size() && m_s[m_i] == QLatin1Char('.')) {
+                isFloat = true;
+                ++m_i;
+                digits(dec);
+            }
+            if (m_i < m_s.size() && (m_s[m_i] == QLatin1Char('e') || m_s[m_i] == QLatin1Char('E'))) {
+                isFloat = true;
+                ++m_i;
+                if (m_i < m_s.size() && (m_s[m_i] == QLatin1Char('+') || m_s[m_i] == QLatin1Char('-')))
+                    ++m_i;
+                digits(dec);
+            }
+            const QString txt = m_s.mid(b, m_i - b).remove(QLatin1Char('_'));
+            bool ok = false;
+            if (isFloat) {
+                t.value = txt.toDouble(&ok);
+            } else {
+                const qlonglong v = txt.toLongLong(&ok);
+                if (ok)
+                    t.value = v;
+                else
+                    t.problem = QStringLiteral("integer literal too large");
+                ok = true;
+            }
+            if (!ok)
+                fail(QStringLiteral("Invalid number literal '%1'").arg(txt));
+            if (m_i < m_s.size() && (m_s[m_i] == QLatin1Char('j') || m_s[m_i] == QLatin1Char('J'))) {
+                ++m_i;
+                t.problem = QStringLiteral("complex numbers are not supported");
+            }
+        }
+        if (m_i < m_s.size() && isIdentChar(m_s[m_i]))
+            fail(QStringLiteral("Invalid number literal"));
+        t.text = m_s.mid(b, m_i - b);
+        t.end = m_i;
+        return t;
+    }
+
+    Token readName() {
+        Token t{Tok::Name, {}, {}, {}, m_line, m_i, 0};
+        while (m_i < m_s.size() && isIdentChar(m_s[m_i]))
+            ++m_i;
+        t.text = m_s.mid(t.start, m_i - t.start);
+        t.end = m_i;
+        return t;
+    }
+
+    Token readOp() {
+        Token t{Tok::Op, {}, {}, {}, m_line, m_i, 0};
+        static const QStringList multi = {QStringLiteral("**="), QStringLiteral("//="),
+                                          QStringLiteral(">>="), QStringLiteral("<<="),
+                                          QStringLiteral("**"),  QStringLiteral("//"),
+                                          QStringLiteral("=="),  QStringLiteral("!="),
+                                          QStringLiteral("<="),  QStringLiteral(">="),
+                                          QStringLiteral("+="),  QStringLiteral("-="),
+                                          QStringLiteral("*="),  QStringLiteral("/="),
+                                          QStringLiteral("->"),  QStringLiteral(":=")};
+        for (const QString& op : multi) {
+            if (QStringView(m_s).mid(m_i).startsWith(op)) {
+                t.text = op;
+                m_i += op.size();
+                t.end = m_i;
+                return t;
+            }
+        }
+        const QChar c = m_s[m_i++];
+        if (c == QLatin1Char('(') || c == QLatin1Char('[') || c == QLatin1Char('{'))
+            ++m_depth;
+        else if (c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}')) {
+            if (--m_depth < 0)
+                fail(QStringLiteral("Unbalanced '%1'").arg(c));
+        }
+        t.text = c;
+        t.end = m_i;
+        return t;
+    }
+
+    const QString& m_s;
+    qsizetype m_i = 0;
+    int m_line = 1;
+    int m_depth = 0;
+};
+
+// --------------------------------------------------------------------------
+// Parser for literal calls.
+
+struct NotLiteral {
+    QString why;
+};
+
+class StatementParser {
+public:
+    StatementParser(const std::vector<Token>& toks, size_t begin, size_t end)
+        : m_t(toks), m_i(begin), m_end(end) {}
+
+    // Parse `name(args)`; throws NotLiteral for anything else.
+    void parseCall(ScriptStatement& st) {
+        const Token& name = next();
+        if (name.kind != Tok::Name)
+            throw NotLiteral{QStringLiteral("statement is not a command call")};
+        if (!isOp("("))
+            throw NotLiteral{QStringLiteral("'%1' is not called as a command").arg(name.text)};
+        ++m_i;
+        st.function = name.text;
+        bool seenKeyword = false;
+        while (!isOp(")")) {
+            ScriptArg a;
+            if (peek().kind == Tok::Name && m_i + 1 < m_end && m_t[m_i + 1].kind == Tok::Op &&
+                m_t[m_i + 1].text == QLatin1String("=")) {
+                a.keyword = next().text;
+                ++m_i;
+                seenKeyword = true;
+            } else if (seenKeyword) {
+                throw NotLiteral{QStringLiteral("positional argument after keyword argument")};
+            }
+            a.value = parseExpr();
+            st.args.push_back(std::move(a));
+            if (isOp(","))
+                ++m_i;
+            else if (!isOp(")"))
+                throw NotLiteral{QStringLiteral("unexpected '%1' in arguments").arg(peek().text)};
+        }
+        ++m_i; // ')'
+        if (m_i != m_end)
+            throw NotLiteral{QStringLiteral("unexpected '%1' after command").arg(peek().text)};
+    }
+
+private:
+    const Token& peek() const {
+        static const Token end{Tok::End, {}, {}, {}, 0, 0, 0};
+        return m_i < m_end ? m_t[m_i] : end;
+    }
+    const Token& next() {
+        const Token& t = peek();
+        if (m_i < m_end)
+            ++m_i;
+        return t;
+    }
+    bool isOp(const char* op) const {
+        return peek().kind == Tok::Op && peek().text == QLatin1String(op);
+    }
+
+    QVariant parseExpr() {
+        if (isOp("-") || isOp("+")) {
+            const bool neg = next().text == QLatin1String("-");
+            const QVariant v = parseExpr();
+            switch (v.metaType().id()) {
+            case QMetaType::LongLong:
+                return neg ? QVariant(-v.toLongLong()) : v;
+            case QMetaType::Double:
+                return neg ? QVariant(-v.toDouble()) : v;
+            case QMetaType::Bool: // Python: -True == -1
+                return QVariant(qlonglong(neg ? -int(v.toBool()) : int(v.toBool())));
+            default:
+                throw NotLiteral{QStringLiteral("unary minus applied to a non-number")};
+            }
+        }
+        QVariant v = parseAtom();
+        if (peek().kind == Tok::Op && !isOp(",") && !isOp(")") && !isOp("]") && !isOp("}") &&
+            !isOp(":"))
+            throw NotLiteral{QStringLiteral("expression with operator '%1'").arg(peek().text)};
+        if (peek().kind == Tok::Name || peek().kind == Tok::Number)
+            throw NotLiteral{QStringLiteral("unexpected '%1'").arg(peek().text)};
+        return v;
+    }
+
+    QVariant parseAtom() {
+        const Token& t = next();
+        switch (t.kind) {
+        case Tok::String: {
+            if (!t.problem.isEmpty())
+                throw NotLiteral{t.problem};
+            QString s = t.value.toString();
+            while (peek().kind == Tok::String) { // implicit concatenation
+                const Token& u = next();
+                if (!u.problem.isEmpty())
+                    throw NotLiteral{u.problem};
+                s += u.value.toString();
+            }
+            return s;
+        }
+        case Tok::Number:
+            if (!t.problem.isEmpty())
+                throw NotLiteral{t.problem};
+            return t.value;
+        case Tok::Name:
+            if (t.text == QLatin1String("True"))
+                return true;
+            if (t.text == QLatin1String("False"))
+                return false;
+            if (t.text == QLatin1String("None"))
+                return {};
+            // numpy constants available in the Veusz script namespace
+            if (t.text == QLatin1String("nan") || t.text == QLatin1String("NaN"))
+                return std::numeric_limits<double>::quiet_NaN();
+            if (t.text == QLatin1String("inf") || t.text == QLatin1String("Inf"))
+                return std::numeric_limits<double>::infinity();
+            throw NotLiteral{QStringLiteral("uses the name '%1'").arg(t.text)};
+        case Tok::Op:
+            if (t.text == QLatin1String("("))
+                return parseParen();
+            if (t.text == QLatin1String("["))
+                return parseSequence("]");
+            if (t.text == QLatin1String("{"))
+                return parseDict();
+            throw NotLiteral{QStringLiteral("unexpected '%1'").arg(t.text)};
+        default:
+            throw NotLiteral{QStringLiteral("incomplete expression")};
+        }
+    }
+
+    QVariant parseParen() {
+        if (isOp(")")) {
+            ++m_i;
+            return QVariant::fromValue(PyTuple{});
+        }
+        const QVariant first = parseExpr();
+        if (isOp(")")) {
+            ++m_i;
+            return first; // parenthesised expression
+        }
+        if (!isOp(","))
+            throw NotLiteral{QStringLiteral("unexpected '%1'").arg(peek().text)};
+        ++m_i;
+        QVariantList items{first};
+        const QVariant rest = parseSequence(")");
+        items += rest.toList();
+        return QVariant::fromValue(PyTuple{items});
+    }
+
+    QVariant parseSequence(const char* close) {
+        QVariantList items;
+        while (!isOp(close)) {
+            if (peek().kind == Tok::End)
+                throw NotLiteral{QStringLiteral("unterminated sequence")};
+            items << parseExpr();
+            if (isOp(","))
+                ++m_i;
+            else if (!isOp(close))
+                throw NotLiteral{QStringLiteral("unexpected '%1' in sequence").arg(peek().text)};
+        }
+        ++m_i;
+        return items;
+    }
+
+    QVariant parseDict() {
+        QVariantMap m;
+        while (!isOp("}")) {
+            const QVariant k = parseExpr();
+            if (k.metaType().id() != QMetaType::QString)
+                throw NotLiteral{QStringLiteral("dictionary keys must be strings")};
+            if (!isOp(":"))
+                throw NotLiteral{QStringLiteral("expected ':' in dictionary")};
+            ++m_i;
+            m.insert(k.toString(), parseExpr());
+            if (isOp(","))
+                ++m_i;
+            else if (!isOp("}"))
+                throw NotLiteral{QStringLiteral("unexpected '%1' in dictionary").arg(peek().text)};
+        }
+        ++m_i;
+        return m;
+    }
+
+    const std::vector<Token>& m_t;
+    size_t m_i;
+    size_t m_end;
+};
+
+// --------------------------------------------------------------------------
+// Command execution
+
+// Skip: document commands Feusz does not support yet, and Veusz'
+// unsafe commands, which are never run while loading.
+enum class CommandClass { Apply, Preserve, Ignore, Skip, Unknown };
+
+CommandClass classify(const QString& f) {
+    static const QStringList apply = {
+        QStringLiteral("SetCompatLevel"), QStringLiteral("Add"),    QStringLiteral("To"),
+        QStringLiteral("Set"),            QStringLiteral("SetToReference"),
+        QStringLiteral("Remove"),         QStringLiteral("Rename")};
+    // Data commands: not modelled yet, kept verbatim for saving.
+    static const QStringList preserve = {
+        QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
+        QStringLiteral("CreateHistogram"), QStringLiteral("DatasetPlugin"),
+        QStringLiteral("FilterDatasets"), QStringLiteral("TagDatasets")};
+    // Commands without effect on a loaded document.
+    static const QStringList ignore = {
+        QStringLiteral("AddImportPath"), QStringLiteral("SetVerbose"),
+        QStringLiteral("CurrentPath"),   QStringLiteral("Get"),
+        QStringLiteral("GetChildren"),   QStringLiteral("GetColormap"),
+        QStringLiteral("GetData"),       QStringLiteral("GetDataType"),
+        QStringLiteral("GetDatasets"),   QStringLiteral("List"),
+        QStringLiteral("NodeChildren"),  QStringLiteral("NodeType"),
+        QStringLiteral("ResolveReference"), QStringLiteral("SettingType"),
+        QStringLiteral("WidgetType"),    QStringLiteral("ReloadData")};
+    static const QStringList skip = {
+        QStringLiteral("Action"), QStringLiteral("CloneWidget"),
+        // Veusz CommandInterface.unsafe_commands
+        QStringLiteral("Export"), QStringLiteral("Print"), QStringLiteral("Save")};
+    if (apply.contains(f))
+        return CommandClass::Apply;
+    if (preserve.contains(f) || f.startsWith(QLatin1String("Import")) ||
+        f.startsWith(QLatin1String("SetData")))
+        return CommandClass::Preserve;
+    if (ignore.contains(f))
+        return CommandClass::Ignore;
+    if (skip.contains(f))
+        return CommandClass::Skip;
+    return CommandClass::Unknown;
+}
+
+// Bind call arguments to parameter names (positional, then keywords).
+class Args {
+public:
+    Args(const ScriptStatement& st, QStringList params) : m_st(st), m_params(std::move(params)) {
+        size_t pos = 0;
+        for (const ScriptArg& a : st.args) {
+            if (a.keyword.isEmpty()) {
+                if (pos >= size_t(m_params.size()))
+                    throw Error(QStringLiteral("%1() takes at most %2 arguments")
+                                    .arg(st.function)
+                                    .arg(m_params.size()));
+                m_values.insert(m_params[qsizetype(pos++)], a.value);
+            } else {
+                m_extra.append({a.keyword, a.value});
+            }
+        }
+        for (const auto& [k, v] : std::as_const(m_extra)) {
+            if (m_params.contains(k)) {
+                if (m_values.contains(k))
+                    throw Error(QStringLiteral("%1() got multiple values for '%2'").arg(st.function, k));
+                m_values.insert(k, v);
+            }
+        }
+    }
+
+    QVariant required(const QString& p) const {
+        if (!m_values.contains(p))
+            throw Error(QStringLiteral("%1() missing argument '%2'").arg(m_st.function, p));
+        return m_values.value(p);
+    }
+    QString requiredString(const QString& p) const {
+        const QVariant v = required(p);
+        if (v.metaType().id() != QMetaType::QString)
+            throw Error(QStringLiteral("%1(): '%2' must be a string").arg(m_st.function, p));
+        return v.toString();
+    }
+    // keyword arguments that are not named parameters
+    KwArgs extra() const {
+        KwArgs out;
+        for (const auto& kv : m_extra)
+            if (!m_params.contains(kv.first))
+                out.append(kv);
+        return out;
+    }
+    bool hasUnknownKeywords() const { return !extra().isEmpty(); }
+
+private:
+    const ScriptStatement& m_st;
+    QStringList m_params;
+    QHash<QString, QVariant> m_values;
+    KwArgs m_extra;
+};
+
+void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
+    const QString& f = st.function;
+    auto strict = [&](const Args& a) {
+        if (a.hasUnknownKeywords())
+            throw Error(QStringLiteral("%1() got an unexpected keyword argument '%2'")
+                            .arg(f, a.extra().front().first));
+    };
+    if (f == QLatin1String("SetCompatLevel")) {
+        Args a(st, {QStringLiteral("level")});
+        strict(a);
+        const QVariant v = a.required(QStringLiteral("level"));
+        if (v.metaType().id() != QMetaType::LongLong)
+            throw Error(QStringLiteral("SetCompatLevel() needs an integer"));
+        doc.setCompatLevel(int(v.toLongLong()));
+    } else if (f == QLatin1String("Add")) {
+        Args a(st, {QStringLiteral("widgettype")});
+        ci.Add(a.requiredString(QStringLiteral("widgettype")), a.extra());
+    } else if (f == QLatin1String("To")) {
+        Args a(st, {QStringLiteral("where")});
+        strict(a);
+        ci.To(a.requiredString(QStringLiteral("where")));
+    } else if (f == QLatin1String("Set")) {
+        Args a(st, {QStringLiteral("setting_path"), QStringLiteral("val")});
+        strict(a);
+        ci.Set(a.requiredString(QStringLiteral("setting_path")), a.required(QStringLiteral("val")));
+    } else if (f == QLatin1String("SetToReference")) {
+        Args a(st, {QStringLiteral("setting_path"), QStringLiteral("val")});
+        strict(a);
+        ci.SetToReference(a.requiredString(QStringLiteral("setting_path")),
+                          a.requiredString(QStringLiteral("val")));
+    } else if (f == QLatin1String("Remove")) {
+        Args a(st, {QStringLiteral("name")});
+        strict(a);
+        ci.Remove(a.requiredString(QStringLiteral("name")));
+    } else if (f == QLatin1String("Rename")) {
+        Args a(st, {QStringLiteral("widget"), QStringLiteral("newname")});
+        strict(a);
+        ci.Rename(a.requiredString(QStringLiteral("widget")),
+                  a.requiredString(QStringLiteral("newname")));
+    }
+}
+
+void clearDocument(Document& doc) {
+    while (!doc.root()->children().empty())
+        doc.applyOperation(std::make_unique<OperationWidgetDelete>(
+            doc.root()->children().back()->path()));
+    doc.setPreservedStatements({});
+}
+
+} // namespace
+
+std::vector<ScriptStatement> parseCommandScript(const QString& text) {
+    const std::vector<Token> toks = Tokenizer(text).run();
+    std::vector<ScriptStatement> out;
+    size_t i = 0;
+    while (i < toks.size() && toks[i].kind != Tok::End) {
+        size_t j = i;
+        while (toks[j].kind != Tok::Newline && toks[j].kind != Tok::End)
+            ++j;
+        if (j > i) {
+            ScriptStatement st;
+            st.line = toks[i].line;
+            st.source = text.mid(toks[i].start, toks[j - 1].end - toks[i].start);
+            // an indented statement belongs to a block (for/if/def...)
+            const qsizetype lineStart =
+                toks[i].start == 0 ? 0
+                                   : text.lastIndexOf(QLatin1Char('\n'), toks[i].start - 1) + 1;
+            const bool indented = toks[i].start > lineStart &&
+                                  text.mid(lineStart, toks[i].start - lineStart).trimmed().isEmpty();
+            try {
+                if (indented)
+                    throw NotLiteral{QStringLiteral("indented block")};
+                StatementParser(toks, i, j).parseCall(st);
+                st.isLiteralCall = true;
+            } catch (const NotLiteral& e) {
+                st.isLiteralCall = false;
+                st.function.clear();
+                st.args.clear();
+                st.problem = e.why;
+            }
+            out.push_back(std::move(st));
+        }
+        i = j + 1;
+    }
+    return out;
+}
+
+LoadResult loadCommandScript(Document& doc, const QString& text) {
+    LoadResult r;
+    std::vector<ScriptStatement> stmts;
+    try {
+        stmts = parseCommandScript(text);
+    } catch (const ScriptSyntaxError& e) {
+        r.error = QStringLiteral("Syntax error: %1").arg(e.message());
+        r.errorLine = e.line();
+        return r;
+    }
+
+    // Check the whole file before changing the document.
+    for (const ScriptStatement& st : stmts) {
+        const bool known = st.isLiteralCall && classify(st.function) != CommandClass::Unknown;
+        if (!known) {
+            r.needsTrustedPython = true;
+            r.errorLine = st.line;
+            r.error = st.isLiteralCall
+                          ? QStringLiteral("Line %1 calls '%2', which is not a document command; "
+                                           "this file is a Python program and needs trusted "
+                                           "Python execution (not available yet)")
+                                .arg(st.line)
+                                .arg(st.function)
+                          : QStringLiteral("Line %1 is not a plain document command (%2); this "
+                                           "file is a Python program and needs trusted Python "
+                                           "execution (not available yet)")
+                                .arg(st.line)
+                                .arg(st.problem);
+            return r;
+        }
+    }
+
+    clearDocument(doc);
+    doc.setCompatLevel(0);
+    CommandInterface ci(doc);
+    QStringList preserved;
+    QHash<QString, int> ignoredCounts;
+    try {
+        for (const ScriptStatement& st : stmts) {
+            r.errorLine = st.line;
+            switch (classify(st.function)) {
+            case CommandClass::Apply:
+                apply(doc, ci, st);
+                break;
+            case CommandClass::Preserve:
+                preserved << st.source;
+                break;
+            case CommandClass::Ignore:
+                break;
+            case CommandClass::Skip:
+            case CommandClass::Unknown:
+                ++ignoredCounts[st.function];
+                break;
+            }
+        }
+    } catch (const Error& e) {
+        r.error = QStringLiteral("Line %1: %2").arg(r.errorLine).arg(e.message());
+        try {
+            clearDocument(doc);
+        } catch (const Error&) {
+        }
+        doc.clearHistory();
+        doc.setModified(false);
+        return r;
+    }
+    r.errorLine = 0;
+
+    doc.setPreservedStatements(preserved);
+    r.preservedCount = int(preserved.size());
+    if (!preserved.isEmpty())
+        r.warnings << QStringLiteral("%1 data command(s) were kept but not applied: datasets "
+                                     "are not supported yet")
+                          .arg(preserved.size());
+    for (auto it = ignoredCounts.constBegin(); it != ignoredCounts.constEnd(); ++it)
+        r.warnings << QStringLiteral("Command '%1' was ignored (%2 time(s))")
+                          .arg(it.key())
+                          .arg(it.value());
+    doc.clearHistory();
+    doc.setModified(false);
+    r.ok = true;
+    return r;
+}
+
+LoadResult loadDocumentFile(Document& doc, const QString& filename) {
+    QFile f(filename);
+    if (!f.open(QIODevice::ReadOnly)) {
+        LoadResult r;
+        r.error = QStringLiteral("Cannot open '%1': %2").arg(filename, f.errorString());
+        return r;
+    }
+    // Python 3 source files are UTF-8 unless declared otherwise.
+    return loadCommandScript(doc, QString::fromUtf8(f.readAll()));
+}
+
+} // namespace feusz

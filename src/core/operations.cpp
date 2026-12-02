@@ -187,6 +187,18 @@ QString OperationSettingSet::description() const { return QStringLiteral("change
 
 QVariant OperationSettingSet::apply(Document& doc) {
     Setting* s = doc.resolveSetting(nullptr, m_path);
+    // Backward-compatibility settings forward values to their replacement
+    // (Veusz SettingBackwardCompat.set ignores references).
+    while (Setting* fwd = s->forwardTarget()) {
+        if (!m_new.value) {
+            m_path = s->path();
+            m_old = m_new;
+            m_ignored = true;
+            return {};
+        }
+        m_new.value = s->translateForward(*m_new.value);
+        s = fwd;
+    }
     m_path = s->path(); // normalise to absolute path
     m_old = s->state();
     if (m_new.value)
@@ -199,6 +211,8 @@ QVariant OperationSettingSet::apply(Document& doc) {
 }
 
 void OperationSettingSet::revert(Document& doc) {
+    if (m_ignored)
+        return;
     Setting* s = doc.resolveSetting(nullptr, m_path);
     s->restoreState(m_old);
 }

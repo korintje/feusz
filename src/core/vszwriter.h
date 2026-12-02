@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Writing documents as Veusz-compatible command scripts (.vsz / .fsz).
+//
+// The output is the same as Veusz' Document.saveToFile(): a header,
+// SetCompatLevel(), the data commands, then the widget tree as
+// Add/To/Set/SetToReference commands (Veusz Widget.getSaveText()).
+
+#include <QString>
+
+namespace feusz {
+
+class Document;
+class SettingsGroup;
+class Widget;
+
+// Veusz Settings.saveText(): commands restoring non-default settings of
+// `group`, with setting paths prefixed by `rootname`.
+QString settingsSaveText(const SettingsGroup& group, const QString& rootname = {},
+                         bool saveAll = false);
+
+// Veusz Widget.getSaveText(): settings of `widget` followed by its
+// children (Add ... autoadd=False, To(name), ..., To('..')).
+QString widgetSaveText(const Widget& widget, bool saveAll = false);
+
+// Complete document file text. `generator` names the writing program in
+// the header comment.
+QString documentSaveText(const Document& doc);
+
+} // namespace feusz
