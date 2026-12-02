@@ -16,6 +16,25 @@ SetDataText('z', [
     'quoted str',
     'abc',
 ])
+### contents
+=== x	Dataset
+ImportString('x(numeric),+-','''
+1.000000e+00 1.000000e-01
+2.000000e+00 2.000000e-01
+3.000000e+00 3.000000e-01
+''')
+=== y	Dataset
+ImportString('y(numeric),+,-','''
+2.000000e+00 2.000000e-01 -3.000000e-01
+3.000000e+00 1.000000e-01 -4.000000e-01
+4.000000e+00 1.000000e-01 -1.000000e-01
+''')
+=== z	DatasetText
+SetDataText('z', [
+    'hello',
+    'quoted str',
+    'abc',
+])
 === auto
 ImportString('', '1 2 3\n4 5 6\n7 8')
 ---
@@ -33,6 +52,24 @@ ImportString('col3(numeric)','''
 3.000000e+00
 6.000000e+00
 ''')
+### contents
+=== col1	Dataset
+ImportString('col1(numeric)','''
+1.000000e+00
+4.000000e+00
+7.000000e+00
+''')
+=== col2	Dataset
+ImportString('col2(numeric)','''
+2.000000e+00
+5.000000e+00
+8.000000e+00
+''')
+=== col3	Dataset
+ImportString('col3(numeric)','''
+3.000000e+00
+6.000000e+00
+''')
 === skip
 ImportString('a,,b', '1 2 3\n4 5 6')
 ---
@@ -40,6 +77,17 @@ ImportString('a(numeric)','''
 1.000000e+00
 4.000000e+00
 ''')
+ImportString('b(numeric)','''
+3.000000e+00
+6.000000e+00
+''')
+### contents
+=== a	Dataset
+ImportString('a(numeric)','''
+1.000000e+00
+4.000000e+00
+''')
+=== b	Dataset
 ImportString('b(numeric)','''
 3.000000e+00
 6.000000e+00
@@ -59,6 +107,22 @@ ImportString('a_3(numeric)','''
 3.000000e+00
 6.000000e+00
 ''')
+### contents
+=== a_1	Dataset
+ImportString('a_1(numeric)','''
+1.000000e+00
+4.000000e+00
+''')
+=== a_2	Dataset
+ImportString('a_2(numeric)','''
+2.000000e+00
+5.000000e+00
+''')
+=== a_3	Dataset
+ImportString('a_3(numeric)','''
+3.000000e+00
+6.000000e+00
+''')
 === backtick
 ImportString('`my data` b', '1 2\n3 4')
 ---
@@ -70,9 +134,30 @@ ImportString('`my data`(numeric)','''
 1.000000e+00
 3.000000e+00
 ''')
+### contents
+=== b	Dataset
+ImportString('b(numeric)','''
+2.000000e+00
+4.000000e+00
+''')
+=== my data	Dataset
+ImportString('`my data`(numeric)','''
+1.000000e+00
+3.000000e+00
+''')
 === bad
 ImportString('x', '1\nfoo\n3e400\n-inf\nnan\n1_000')
 ---
+ImportString('x(numeric)','''
+1.000000e+00
+nan
+inf
+-inf
+nan
+1.000000e+03
+''')
+### contents
+=== x	Dataset
 ImportString('x(numeric)','''
 1.000000e+00
 nan
@@ -91,9 +176,24 @@ ImportString('d(date)','''
 nan
 2003-01-02T00:00:00
 ''')
+### contents
+=== d	DatasetDateTime
+ImportString('d(date)','''
+2020-01-02T03:04:05.500000
+2009-01-01T00:00:00
+2009-01-01T12:30:00
+nan
+2003-01-02T00:00:00
+''')
 === guessdate
 ImportString('d', '2021-06-01 10:00:00\n2021-06-02 11:30:15.25')
 ---
+ImportString('d(date)','''
+2021-06-01T00:00:00
+2021-06-02T00:00:00
+''')
+### contents
+=== d	DatasetDateTime
 ImportString('d(date)','''
 2021-06-01T00:00:00
 2021-06-02T00:00:00
@@ -121,6 +221,33 @@ ImportString('y_2(numeric)','''
 ImportString('y_3(numeric)','''
 8.000000e+00
 ''')
+### contents
+=== x_1	Dataset
+ImportString('x_1(numeric)','''
+1.000000e+00
+3.000000e+00
+''')
+=== x_2	Dataset
+ImportString('x_2(numeric)','''
+5.000000e+00
+''')
+=== x_3	Dataset
+ImportString('x_3(numeric)','''
+7.000000e+00
+''')
+=== y_1	Dataset
+ImportString('y_1(numeric)','''
+2.000000e+00
+4.000000e+00
+''')
+=== y_2	Dataset
+ImportString('y_2(numeric)','''
+6.000000e+00
+''')
+=== y_3	Dataset
+ImportString('y_3(numeric)','''
+8.000000e+00
+''')
 === descr
 ImportString('x', '1\n2\ndescriptor a b\n3 4\n5 6')
 ---
@@ -136,6 +263,22 @@ ImportString('x(numeric)','''
 1.000000e+00
 2.000000e+00
 ''')
+### contents
+=== a	Dataset
+ImportString('a(numeric)','''
+3.000000e+00
+5.000000e+00
+''')
+=== b	Dataset
+ImportString('b(numeric)','''
+4.000000e+00
+6.000000e+00
+''')
+=== x	Dataset
+ImportString('x(numeric)','''
+1.000000e+00
+2.000000e+00
+''')
 === comments
 ImportString('x y', '# comment\n1 2 ; tail\n3 \\\n4\n! x\n')
 ---
@@ -147,9 +290,27 @@ ImportString('y(numeric)','''
 2.000000e+00
 4.000000e+00
 ''')
+### contents
+=== x	Dataset
+ImportString('x(numeric)','''
+1.000000e+00
+3.000000e+00
+''')
+=== y	Dataset
+ImportString('y(numeric)','''
+2.000000e+00
+4.000000e+00
+''')
 === textguess
 ImportString('t', 'abc\n1\n\'x y\'')
 ---
+SetDataText('t', [
+    'abc',
+    '1',
+    'x y',
+])
+### contents
+=== t	DatasetText
 SetDataText('t', [
     'abc',
     '1',
@@ -168,9 +329,28 @@ ImportString('s(numeric),+-','''
 2.500000e+00 2.000000e-01
 3.000000e+00 3.000000e-01
 ''')
+### contents
+=== n	Dataset
+ImportString('n(numeric),+,-','''
+1.000000e+00 3.000000e-01 -1.000000e-01
+2.000000e+00 4.000000e-01 -2.000000e-01
+''')
+=== s	Dataset
+ImportString('s(numeric),+-','''
+1.000000e+00 1.000000e-01
+2.500000e+00 2.000000e-01
+3.000000e+00 3.000000e-01
+''')
 === settext
 SetDataText('t', ['a', "it's", 'unié'])
 ---
+SetDataText('t', [
+    'a',
+    "it's",
+    'unié',
+])
+### contents
+=== t	DatasetText
 SetDataText('t', [
     'a',
     "it's",
@@ -183,6 +363,15 @@ SetDataRange('r1', 1, (4, 5), linked=True)
 ---
 SetDataRange('r', 5, (0, 1), symerr=(0.1, 0.2), linked=True)
 SetDataRange('r1', 1, (4, 5), linked=True)
+ImportString('r2(numeric)','''
+1.000000e+00
+1.500000e+00
+2.000000e+00
+''')
+### contents
+=== r	DatasetRange
+=== r1	DatasetRange
+=== r2	Dataset
 ImportString('r2(numeric)','''
 1.000000e+00
 1.500000e+00
@@ -202,9 +391,26 @@ ImportString('b(numeric)','''
 ''')
 TagDatasets('t0', ['a'])
 TagDatasets('t1', ['a', 'b'])
+### contents
+=== a	Dataset
+ImportString('a(numeric)','''
+1.000000e+00
+''')
+=== b	Dataset
+ImportString('b(numeric)','''
+2.000000e+00
+''')
 === small
 SetData('v', [1e-310, 123456789.0, -0.0, 1.5e300])
 ---
+ImportString('v(numeric)','''
+1.000000e-310
+1.234568e+08
+-0.000000e+00
+1.500000e+300
+''')
+### contents
+=== v	Dataset
 ImportString('v(numeric)','''
 1.000000e-310
 1.234568e+08
@@ -224,6 +430,15 @@ ImportString('y(numeric)','''
 5.000000e+00
 ''')
 TagDatasets('t', ['x'])
+### contents
+=== x	DatasetText
+SetDataText('x', [
+    'a',
+])
+=== y	Dataset
+ImportString('y(numeric)','''
+5.000000e+00
+''')
 === set2d
 SetData2D('a', [[1, 2, 3], [4, 5, 6]])
 SetData2D('b', [[1, 2], [3, 4]], xrange=(0, 1), yrange=[-1, 1.5])
@@ -248,6 +463,35 @@ yrange 5.000000e-01 2.500000e+00
 3.000000e+00 4.000000e+00
 1.000000e+00 2.000000e+00
 ''')
+ImportString2D('d', '''
+xrange 0.000000e+00 2.000000e+00
+yedge 0.000000e+00 2.500000e-01 1.000000e+00
+3.000000e+00 4.000000e+00
+1.000000e+00 2.000000e+00
+''')
+### contents
+=== a	Dataset2D
+ImportString2D('a', '''
+xrange 0.000000e+00 3.000000e+00
+yrange 0.000000e+00 2.000000e+00
+4.000000e+00 5.000000e+00 6.000000e+00
+1.000000e+00 2.000000e+00 3.000000e+00
+''')
+=== b	Dataset2D
+ImportString2D('b', '''
+xrange 0.000000e+00 1.000000e+00
+yrange -1.000000e+00 1.500000e+00
+3.000000e+00 4.000000e+00
+1.000000e+00 2.000000e+00
+''')
+=== c	Dataset2D
+ImportString2D('c', '''
+xedge 0.000000e+00 1.000000e+00 3.000000e+00
+yrange 5.000000e-01 2.500000e+00
+3.000000e+00 4.000000e+00
+1.000000e+00 2.000000e+00
+''')
+=== d	Dataset2D
 ImportString2D('d', '''
 xrange 0.000000e+00 2.000000e+00
 yedge 0.000000e+00 2.500000e-01 1.000000e+00
@@ -297,6 +541,49 @@ yrange 0.000000e+00 2.000000e+00
 3.000000e+00 2.000000e+00 1.000000e+00
 6.000000e+00 5.000000e+00 4.000000e+00
 ''')
+### contents
+=== m	Dataset2D
+ImportString2D('m', '''
+xrange 1.000000e+00 2.000000e+00
+yrange 3.000000e+00 4.000000e+00
+1.000000e+00 2.000000e+00 3.000000e+00
+4.000000e+00 5.000000e+00 6.000000e+00
+''')
+=== p	Dataset2D
+ImportString2D('p', '''
+xrange 0.000000e+00 2.000000e+00
+yrange 0.000000e+00 2.000000e+00
+1.000000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+''')
+=== q	Dataset2D
+ImportString2D('q', '''
+xrange 0.000000e+00 3.000000e+00
+yrange 0.000000e+00 1.000000e+00
+5.000000e+00 6.000000e+00 7.000000e+00
+''')
+=== r	Dataset2D
+ImportString2D('r', '''
+xedge 0.000000e+00 1.000000e+00 5.000000e+00
+yrange 5.000000e-01 2.500000e+00
+1.000000e+00 2.000000e+00
+3.000000e+00 4.000000e+00
+''')
+=== s	Dataset2D
+ImportString2D('s', '''
+xrange 0.000000e+00 3.000000e+00
+yrange 0.000000e+00 3.000000e+00
+6.000000e+00 3.000000e+00
+5.000000e+00 2.000000e+00
+4.000000e+00 1.000000e+00
+''')
+=== t	Dataset2D
+ImportString2D('t', '''
+xrange 0.000000e+00 3.000000e+00
+yrange 0.000000e+00 2.000000e+00
+3.000000e+00 2.000000e+00 1.000000e+00
+6.000000e+00 5.000000e+00 4.000000e+00
+''')
 === gridatedge
 ImportString2D('g', 'gridatedge\n1 2 4\n10 1 2 3\n20 4 5 6\n')
 ---
@@ -305,4 +592,569 @@ xcent 1.000000e+00 2.000000e+00 4.000000e+00
 yrange 5.000000e+00 2.500000e+01
 4.000000e+00 5.000000e+00 6.000000e+00
 1.000000e+00 2.000000e+00 3.000000e+00
+''')
+### contents
+=== g	Dataset2D
+ImportString2D('g', '''
+xcent 1.000000e+00 2.000000e+00 4.000000e+00
+yrange 5.000000e+00 2.500000e+01
+4.000000e+00 5.000000e+00 6.000000e+00
+1.000000e+00 2.000000e+00 3.000000e+00
+''')
+=== file_std
+ImportFile('d.dat', 'x y', linked=True, prefix='a', suffix='b')
+ImportFile('e.dat', '', ignoretext=True)
++++ d.dat
+1 2
+3 4
+
++++ e.dat
+title line
+1 2 3
+4 5 6
+
+---
+ImportFile('d.dat', 'x y', linked=True, prefix='a', suffix='b')
+SetDataText('col1', [
+    'title',
+    '1',
+    '4',
+])
+SetDataText('col2', [
+    'line',
+    '2',
+    '5',
+])
+ImportString('col3(numeric)','''
+3.000000e+00
+6.000000e+00
+''')
+### contents
+=== axb	Dataset
+ImportString('axb(numeric)','''
+1.000000e+00
+3.000000e+00
+''')
+=== ayb	Dataset
+ImportString('ayb(numeric)','''
+2.000000e+00
+4.000000e+00
+''')
+=== col1	DatasetText
+SetDataText('col1', [
+    'title',
+    '1',
+    '4',
+])
+=== col2	DatasetText
+SetDataText('col2', [
+    'line',
+    '2',
+    '5',
+])
+=== col3	Dataset
+ImportString('col3(numeric)','''
+3.000000e+00
+6.000000e+00
+''')
+=== csv_basic
+ImportFileCSV('a.csv', linked=True)
++++ a.csv
+"x","y","+-"
+1,0.1,0.03
+2,0.5,0.12
+3,,0.05
+
+---
+ImportFileCSV('a.csv', linked=True)
+### contents
+=== x	Dataset
+ImportString('x(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+=== y	Dataset
+ImportString('y(numeric),+-','''
+1.000000e-01 3.000000e-02
+5.000000e-01 1.200000e-01
+nan 5.000000e-02
+''')
+=== csv_types
+ImportFileCSV('a.csv')
++++ a.csv
+x,+,-,t(text),d(date)
+1,0.1,0.2,abc,2020-01-02
+2,0.3,-0.4,"q,uoted",2021-03-04T05:06:07
+
+---
+ImportString('d(date)','''
+2020-01-02T00:00:00
+2021-03-04T05:06:07
+''')
+SetDataText('t', [
+    'abc',
+    'q,uoted',
+])
+ImportString('x(numeric),+,-','''
+1.000000e+00 1.000000e-01 -2.000000e-01
+2.000000e+00 3.000000e-01 -4.000000e-01
+''')
+### contents
+=== d	DatasetDateTime
+ImportString('d(date)','''
+2020-01-02T00:00:00
+2021-03-04T05:06:07
+''')
+=== t	DatasetText
+SetDataText('t', [
+    'abc',
+    'q,uoted',
+])
+=== x	Dataset
+ImportString('x(numeric),+,-','''
+1.000000e+00 1.000000e-01 -2.000000e-01
+2.000000e+00 3.000000e-01 -4.000000e-01
+''')
+=== csv_multi
+ImportFileCSV('a.csv', linked=True)
++++ a.csv
+a
+1
+2
+b
+3
+4
+
+---
+ImportFileCSV('a.csv', linked=True)
+### contents
+=== a	Dataset
+ImportString('a(numeric)','''
+1.000000e+00
+2.000000e+00
+''')
+=== b	Dataset
+ImportString('b(numeric)','''
+3.000000e+00
+4.000000e+00
+''')
+=== csv_none
+ImportFileCSV('a.csv', headermode='none', dsprefix='p_', dssuffix='_s', linked=True)
++++ a.csv
+1,2
+3,4
+
+---
+ImportFileCSV('a.csv', headermode='none', linked=True, dsprefix='p_', dssuffix='_s')
+### contents
+=== p_col1_s	Dataset
+ImportString('p_col1_s(numeric)','''
+1.000000e+00
+3.000000e+00
+''')
+=== p_col2_s	Dataset
+ImportString('p_col2_s(numeric)','''
+2.000000e+00
+4.000000e+00
+''')
+=== csv_1st
+ImportFileCSV('a.csv', headermode='1st')
++++ a.csv
+h1,h2
+1,x
+2,3
+
+---
+ImportString('h1(numeric)','''
+1.000000e+00
+2.000000e+00
+''')
+SetDataText('h2', [
+    'x',
+    '3',
+])
+### contents
+=== h1	Dataset
+ImportString('h1(numeric)','''
+1.000000e+00
+2.000000e+00
+''')
+=== h2	DatasetText
+SetDataText('h2', [
+    'x',
+    '3',
+])
+=== csv_blanks
+ImportFileCSV('a.csv', blanksaredata=True, dsprefix='b')
+ImportFileCSV('a.csv', dsprefix='n')
++++ a.csv
+a,b,c
+1,,
+,2,
+3,4,5
+
+---
+ImportString('ba(numeric)','''
+1.000000e+00
+nan
+3.000000e+00
+''')
+ImportString('bb(numeric)','''
+nan
+2.000000e+00
+4.000000e+00
+''')
+ImportString('bc(numeric)','''
+nan
+nan
+5.000000e+00
+''')
+ImportString('na(numeric)','''
+1.000000e+00
+3.000000e+00
+''')
+ImportString('nb(numeric)','''
+2.000000e+00
+4.000000e+00
+''')
+ImportString('nc(numeric)','''
+5.000000e+00
+''')
+### contents
+=== ba	Dataset
+ImportString('ba(numeric)','''
+1.000000e+00
+nan
+3.000000e+00
+''')
+=== bb	Dataset
+ImportString('bb(numeric)','''
+nan
+2.000000e+00
+4.000000e+00
+''')
+=== bc	Dataset
+ImportString('bc(numeric)','''
+nan
+nan
+5.000000e+00
+''')
+=== na	Dataset
+ImportString('na(numeric)','''
+1.000000e+00
+3.000000e+00
+''')
+=== nb	Dataset
+ImportString('nb(numeric)','''
+2.000000e+00
+4.000000e+00
+''')
+=== nc	Dataset
+ImportString('nc(numeric)','''
+5.000000e+00
+''')
+=== csv_locale
+ImportFileCSV('a.csv', delimiter=';', numericlocale='de_DE', linked=True)
++++ a.csv
+x;y
+1,5;2,5
+3,25;1.000,5
+
+---
+ImportFileCSV('a.csv', delimiter=';', linked=True, numericlocale='de_DE')
+### contents
+=== x	Dataset
+ImportString('x(numeric)','''
+1.500000e+00
+3.250000e+00
+''')
+=== y	Dataset
+ImportString('y(numeric)','''
+2.500000e+00
+1.000500e+03
+''')
+=== csv_rows
+ImportFileCSV('a.csv', readrows=True)
+ImportFileCSV('b.csv', readrows=True, headermode='none')
++++ a.csv
+x,1,2,3
+y,4,5
+
++++ b.csv
+1,2
+3
+
+---
+ImportString('row1(numeric)','''
+1.000000e+00
+2.000000e+00
+''')
+ImportString('row2(numeric)','''
+3.000000e+00
+''')
+ImportString('x(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+ImportString('y(numeric)','''
+4.000000e+00
+5.000000e+00
+''')
+### contents
+=== row1	Dataset
+ImportString('row1(numeric)','''
+1.000000e+00
+2.000000e+00
+''')
+=== row2	Dataset
+ImportString('row2(numeric)','''
+3.000000e+00
+''')
+=== x	Dataset
+ImportString('x(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+=== y	Dataset
+ImportString('y(numeric)','''
+4.000000e+00
+5.000000e+00
+''')
+=== csv_ignore
+ImportFileCSV('a.csv', rowsignore=1, headerignore=1, linked=True)
++++ a.csv
+junk
+x
+units
+1
+2
+
+---
+ImportFileCSV('a.csv', headerignore=1, linked=True, rowsignore=1)
+### contents
+=== x	Dataset
+ImportString('x(numeric)','''
+1.000000e+00
+2.000000e+00
+''')
+=== csv_quotes
+ImportFileCSV('a.csv')
++++ a.csv
+name,v
+"he said ""hi""",1
+"multi
+line",2
+last,3
+---
+SetDataText('name', [
+    'he said "hi"',
+    'multi\nline',
+    'last',
+])
+ImportString('v(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+### contents
+=== name	DatasetText
+SetDataText('name', [
+    'he said "hi"',
+    'multi\nline',
+    'last',
+])
+=== v	Dataset
+ImportString('v(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+=== csv_dates
+ImportFileCSV('a.csv', dateformat='MM/DD/YYYY| |hh:mm', linked=True)
++++ a.csv
+when,v
+03/04/2020 10:11,1
+12/31/1999 23:59,2
+13/45/2000 00:00,3
+
+---
+ImportFileCSV('a.csv', dateformat='MM/DD/YYYY| |hh:mm', linked=True)
+### contents
+=== 13/45/2000 00:00	Dataset
+ImportString('`13/45/2000 00:00`(numeric)','''
+''')
+=== v	Dataset
+ImportString('v(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+=== when	DatasetDateTime
+ImportString('when(date)','''
+2020-03-04T10:11:00
+1999-12-31T23:59:00
+''')
+=== csv_errfirst
+ImportFileCSV('a.csv', dsprefix='p')
++++ a.csv
++-,x,+
+1,2,3
+
+---
+ImportString('ppcol1(numeric)','''
+1.000000e+00
+''')
+ImportString('px(numeric),+','''
+2.000000e+00 3.000000e+00
+''')
+### contents
+=== ppcol1	Dataset
+ImportString('ppcol1(numeric)','''
+1.000000e+00
+''')
+=== px	Dataset
+ImportString('px(numeric),+','''
+2.000000e+00 3.000000e+00
+''')
+=== csv_unknownblank
+ImportFileCSV('a.csv', blanksaredata=True)
++++ a.csv
+a,b
+,1
+,2
+5,3
+
+---
+ImportString('a(numeric)','''
+nan
+nan
+5.000000e+00
+''')
+ImportString('b(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+### contents
+=== a	Dataset
+ImportString('a(numeric)','''
+nan
+nan
+5.000000e+00
+''')
+=== b	Dataset
+ImportString('b(numeric)','''
+1.000000e+00
+2.000000e+00
+3.000000e+00
+''')
+=== csv_skipws
+ImportFileCSV('a.csv', skipwhitespace=True)
+ImportFileCSV('a.csv', dsprefix='k')
++++ a.csv
+a, b
+1, 2
+
+---
+ImportString('a(numeric)','''
+1.000000e+00
+''')
+ImportString('b(numeric)','''
+2.000000e+00
+''')
+ImportString('ka(numeric)','''
+1.000000e+00
+''')
+ImportString('kb(numeric)','''
+2.000000e+00
+''')
+### contents
+=== a	Dataset
+ImportString('a(numeric)','''
+1.000000e+00
+''')
+=== b	Dataset
+ImportString('b(numeric)','''
+2.000000e+00
+''')
+=== ka	Dataset
+ImportString('ka(numeric)','''
+1.000000e+00
+''')
+=== kb	Dataset
+ImportString('kb(numeric)','''
+2.000000e+00
+''')
+=== csv_renames
+ImportFileCSV('a.csv', renames={'old_x': 'z'}, linked=True, prefix='old')
++++ a.csv
+x,y
+1,2
+
+---
+ImportFileCSV('a.csv', linked=True, dsprefix='old_', renames={'old_x': 'z'})
+### contents
+=== old_y	Dataset
+ImportString('old_y(numeric)','''
+2.000000e+00
+''')
+=== z	Dataset
+ImportString('z(numeric)','''
+1.000000e+00
+''')
+=== csv_tab
+ImportFileCSV('a.tsv', delimiter='\t', textdelimiter="'", linked=True)
++++ a.tsv
+x	y
+1	'2'
+
+---
+ImportFileCSV('a.tsv', delimiter='\t', linked=True, textdelimiter="'")
+### contents
+=== x	Dataset
+ImportString('x(numeric)','''
+1.000000e+00
+''')
+=== y	Dataset
+ImportString('y(numeric)','''
+2.000000e+00
+''')
+=== csv_textinfloat
+ImportFileCSV('a.csv', dsprefix='m')
+ImportFileCSV('a.csv', headermode='1st', dsprefix='f')
++++ a.csv
+x
+1
+abc
+2
+
+---
+ImportString('fx(numeric)','''
+1.000000e+00
+nan
+2.000000e+00
+''')
+ImportString('mabc(numeric)','''
+2.000000e+00
+''')
+ImportString('mx(numeric)','''
+1.000000e+00
+''')
+### contents
+=== fx	Dataset
+ImportString('fx(numeric)','''
+1.000000e+00
+nan
+2.000000e+00
+''')
+=== mabc	Dataset
+ImportString('mabc(numeric)','''
+2.000000e+00
+''')
+=== mx	Dataset
+ImportString('mx(numeric)','''
+1.000000e+00
 ''')
