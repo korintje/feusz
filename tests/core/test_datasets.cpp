@@ -12,6 +12,7 @@
 #include "core/vszwriter.h"
 
 #include <QFile>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <cmath>
@@ -22,21 +23,64 @@ namespace {
 
 struct DataCase {
     QString name, commands, expected;
+    QVariantMap files; // name -> content
 };
 
+// See tools/spec_extract/make_data_cases.py for the format. Case headers
+// are "=== <name>"; dataset headers in the expected text have a tab.
 QList<DataCase> readCases() {
     QFile f(QStringLiteral(FEUSZ_DATA_CASES));
     if (!f.open(QIODevice::ReadOnly))
         return {};
     const QString text = QString::fromUtf8(f.readAll());
     QList<DataCase> cases;
-    const QStringList parts = text.split(QStringLiteral("=== "), Qt::SkipEmptyParts);
-    for (const QString& part : parts) {
-        const qsizetype nl = part.indexOf(QLatin1Char('\n'));
-        const qsizetype sep = part.indexOf(QStringLiteral("\n---\n"));
-        cases.append({part.left(nl), part.mid(nl + 1, sep - nl - 1), part.mid(sep + 5)});
+    enum { Commands, File, Expected } mode = Commands;
+    QStringList commands;
+    QString file, content;
+    auto endFile = [&] {
+        if (!file.isEmpty())
+            cases.last().files.insert(file, content.chopped(1)); // extra newline
+        file.clear();
+        content.clear();
+    };
+    for (const QString& line : text.split(QLatin1Char('\n'))) {
+        if (line.startsWith(QLatin1String("=== ")) && !line.contains(QLatin1Char('\t'))) {
+            cases.append({line.mid(4), {}, {}, {}});
+            commands.clear();
+            mode = Commands;
+        } else if (mode != Expected && line.startsWith(QLatin1String("+++ "))) {
+            if (mode == Commands)
+                cases.last().commands = commands.join(QLatin1Char('\n'));
+            endFile();
+            file = line.mid(4);
+            mode = File;
+        } else if (mode != Expected && line == QLatin1String("---")) {
+            if (mode == Commands)
+                cases.last().commands = commands.join(QLatin1Char('\n'));
+            endFile();
+            mode = Expected;
+        } else if (mode == Commands) {
+            commands << line;
+        } else if (mode == File) {
+            content += line + QLatin1Char('\n');
+        } else {
+            cases.last().expected += line + QLatin1Char('\n');
+        }
     }
+    if (!cases.isEmpty())
+        cases.last().expected.chop(1); // the file's final newline
     return cases;
+}
+
+// Saved data followed by the contents of every dataset, as recorded.
+QString dataAndContents(const Document& doc, const QString& dir) {
+    QString text = dataSaveText(doc, dir) + QStringLiteral("### contents\n");
+    for (const auto& [name, entry] : doc.datasets()) {
+        text += QStringLiteral("=== %1\t%2\n").arg(name, entry.dataset->veuszClass());
+        if (!dynamic_cast<const DatasetRange*>(entry.dataset.get()))
+            text += entry.dataset->saveText(name);
+    }
+    return text;
 }
 
 } // namespace
@@ -48,25 +92,36 @@ private slots:
     void dataCases_data() {
         QTest::addColumn<QString>("commands");
         QTest::addColumn<QString>("expected");
+        QTest::addColumn<QVariantMap>("files");
         const QList<DataCase> cases = readCases();
-        QVERIFY2(cases.size() >= 15, "data cases missing");
+        QVERIFY2(cases.size() >= 35, "data cases missing");
         for (const DataCase& c : cases)
-            QTest::newRow(c.name.toUtf8().constData()) << c.commands << c.expected;
+            QTest::newRow(c.name.toUtf8().constData()) << c.commands << c.expected << c.files;
     }
 
-    // The same commands produce the same saved data as in Veusz.
+    // The same commands produce the same saved data and the same
+    // datasets as in Veusz.
     void dataCases() {
         QFETCH(QString, commands);
         QFETCH(QString, expected);
+        QFETCH(QVariantMap, files);
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
+            QFile f(tmp.filePath(it.key()));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(it.value().toString().toUtf8());
+        }
         Document doc;
-        const LoadResult r = loadCommandScript(doc, commands);
+        const LoadResult r = loadCommandScript(doc, commands, tmp.path());
         QVERIFY2(r.ok, qPrintable(r.error));
-        QCOMPARE(dataSaveText(doc), expected);
+        QVERIFY2(r.warnings.isEmpty(), qPrintable(r.warnings.join(QLatin1Char('\n'))));
+        QCOMPARE(dataAndContents(doc, tmp.path()), expected);
 
         // and saving is stable
         Document again;
-        QVERIFY(loadCommandScript(again, dataSaveText(doc)).ok);
-        QCOMPARE(dataSaveText(again), expected);
+        QVERIFY(loadCommandScript(again, dataSaveText(doc, tmp.path()), tmp.path()).ok);
+        QCOMPARE(dataAndContents(again, tmp.path()), expected);
     }
 
     void importUndoRedo() {

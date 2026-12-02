@@ -537,6 +537,7 @@ CommandClass classify(const QString& f) {
         QStringLiteral("SetDataRange"),   QStringLiteral("ImportString"),
         QStringLiteral("SetData2D"),      QStringLiteral("ImportString2D"),
         QStringLiteral("TagDatasets"),    QStringLiteral("ImportFile"),
+        QStringLiteral("ImportFileCSV"),
         QStringLiteral("AddImportPath")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
@@ -614,6 +615,14 @@ public:
         if (v.metaType().id() != QMetaType::QString)
             throw Error(QStringLiteral("%1(): '%2' must be a string").arg(m_st.function, p));
         return v.toString();
+    }
+    int optionalInt(const QString& p, int def) const {
+        const QVariant v = m_values.value(p);
+        if (!v.isValid())
+            return def;
+        if (v.metaType().id() != QMetaType::LongLong && v.metaType().id() != QMetaType::Bool)
+            throw Error(QStringLiteral("%1(): '%2' must be an integer").arg(m_st.function, p));
+        return int(v.toLongLong());
     }
     QVariantMap optionalDict(const QString& p) const {
         const QVariant v = m_values.value(p);
@@ -757,6 +766,40 @@ void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
                       a.optionalBool(QStringLiteral("ignoretext"), false),
                       a.optionalString(QStringLiteral("encoding"), QStringLiteral("utf_8")),
                       a.optionalDict(QStringLiteral("renames")));
+    } else if (f == QLatin1String("ImportFileCSV")) {
+        Args a(st, {QStringLiteral("filename"), QStringLiteral("readrows"),
+                    QStringLiteral("delimiter"), QStringLiteral("skipwhitespace"),
+                    QStringLiteral("textdelimiter"), QStringLiteral("encoding"),
+                    QStringLiteral("headerignore"), QStringLiteral("rowsignore"),
+                    QStringLiteral("blanksaredata"), QStringLiteral("numericlocale"),
+                    QStringLiteral("dateformat"), QStringLiteral("headermode"),
+                    QStringLiteral("dsprefix"), QStringLiteral("dssuffix"),
+                    QStringLiteral("prefix"), QStringLiteral("renames"),
+                    QStringLiteral("linked")});
+        strict(a);
+        CommandInterface::CsvImport c;
+        CsvOptions& o = c.csv;
+        o.readRows = a.optionalBool(QStringLiteral("readrows"), false);
+        o.delimiter = a.optionalString(QStringLiteral("delimiter"), QStringLiteral(","));
+        o.skipWhitespace = a.optionalBool(QStringLiteral("skipwhitespace"), false);
+        o.textDelimiter = a.optionalString(QStringLiteral("textdelimiter"), QStringLiteral("\""));
+        c.encoding = a.optionalString(QStringLiteral("encoding"), QStringLiteral("utf_8"));
+        o.headerIgnore = a.optionalInt(QStringLiteral("headerignore"), 0);
+        o.rowsIgnore = a.optionalInt(QStringLiteral("rowsignore"), 0);
+        o.blanksAreData = a.optionalBool(QStringLiteral("blanksaredata"), false);
+        o.numericLocale = a.optionalString(QStringLiteral("numericlocale"), QStringLiteral("en_US"));
+        o.dateFormat =
+            a.optionalString(QStringLiteral("dateformat"), QStringLiteral("YYYY-MM-DD|T|hh:mm:ss"));
+        o.headerMode = a.optionalString(QStringLiteral("headermode"), QStringLiteral("multi"));
+        o.prefix = a.optionalString(QStringLiteral("dsprefix"));
+        o.suffix = a.optionalString(QStringLiteral("dssuffix"));
+        // backward compatibility: prefix adds an underscore
+        const QString prefix = a.optionalString(QStringLiteral("prefix"));
+        if (!prefix.isEmpty())
+            o.prefix = prefix + QLatin1Char('_');
+        c.renames = a.optionalDict(QStringLiteral("renames"));
+        c.linked = a.optionalBool(QStringLiteral("linked"), false);
+        ci.ImportFileCSV(a.requiredString(QStringLiteral("filename")), c);
     } else if (f == QLatin1String("AddImportPath")) {
         Args a(st, {QStringLiteral("directory")});
         strict(a);

@@ -355,6 +355,62 @@ QStringList CommandInterface::ImportFile(const QString& filename, const QString&
         .toStringList();
 }
 
+QStringList CommandInterface::ImportFileCSV(const QString& filename, const CsvImport& a) {
+    const QString realname = findFileOnImportPath(filename);
+    auto read = readCsv(readTextFile(realname, a.encoding), a.csv);
+
+    std::shared_ptr<const LinkedFile> link;
+    if (a.linked) {
+        // Veusz ImportParamsCSV
+        const QVariantMap defaults{
+            {QStringLiteral("readrows"), false},
+            {QStringLiteral("delimiter"), QStringLiteral(",")},
+            {QStringLiteral("skipwhitespace"), false},
+            {QStringLiteral("textdelimiter"), QStringLiteral("\"")},
+            {QStringLiteral("headerignore"), qlonglong(0)},
+            {QStringLiteral("rowsignore"), qlonglong(0)},
+            {QStringLiteral("blanksaredata"), false},
+            {QStringLiteral("numericlocale"), QStringLiteral("en_US")},
+            {QStringLiteral("dateformat"), QStringLiteral("YYYY-MM-DD|T|hh:mm:ss")},
+            {QStringLiteral("headermode"), QStringLiteral("multi")},
+            {QStringLiteral("filename"), QVariant()},
+            {QStringLiteral("linked"), false},
+            {QStringLiteral("encoding"), QStringLiteral("utf_8")},
+            {QStringLiteral("prefix"), QString()},
+            {QStringLiteral("suffix"), QString()},
+            {QStringLiteral("tags"), QVariant()},
+            {QStringLiteral("renames"), QVariant()}};
+        const CsvOptions& c = a.csv;
+        const QVariantMap params{
+            {QStringLiteral("readrows"), c.readRows},
+            {QStringLiteral("delimiter"), c.delimiter},
+            {QStringLiteral("skipwhitespace"), c.skipWhitespace},
+            {QStringLiteral("textdelimiter"), c.textDelimiter},
+            {QStringLiteral("headerignore"), qlonglong(c.headerIgnore)},
+            {QStringLiteral("rowsignore"), qlonglong(c.rowsIgnore)},
+            {QStringLiteral("blanksaredata"), c.blanksAreData},
+            {QStringLiteral("numericlocale"), c.numericLocale},
+            {QStringLiteral("dateformat"), c.dateFormat},
+            {QStringLiteral("headermode"), c.headerMode},
+            {QStringLiteral("filename"), realname},
+            {QStringLiteral("linked"), a.linked},
+            {QStringLiteral("encoding"), a.encoding},
+            {QStringLiteral("prefix"), c.prefix},
+            {QStringLiteral("suffix"), c.suffix},
+            {QStringLiteral("renames"), noneIfEmpty(a.renames)}};
+        link = std::make_shared<LinkedFile>(
+            QStringLiteral("ImportFileCSV"), QStringList{QStringLiteral("filename")}, defaults,
+            params,
+            QMap<QString, QString>{{QStringLiteral("prefix"), QStringLiteral("dsprefix")},
+                                   {QStringLiteral("suffix"), QStringLiteral("dssuffix")}});
+    }
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(
+            renamed(std::move(read), a.renames), QStringLiteral("import CSV data"), QStringList{},
+            std::move(link)))
+        .toStringList();
+}
+
 void CommandInterface::TagDatasets(const QString& tag, const QVariant& datasets) {
     QVariantList items;
     if (!pySequence(datasets, &items))
