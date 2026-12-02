@@ -19,13 +19,10 @@ ExpressionEvaluator* g_evaluator = nullptr;
 void setExpressionEvaluator(ExpressionEvaluator* evaluator) { g_evaluator = evaluator; }
 ExpressionEvaluator* expressionEvaluator() { return g_evaluator; }
 
-namespace {
-// Veusz utils.id_re
 bool isIdentifier(const QString& s) {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
     return re.match(s).hasMatch();
 }
-} // namespace
 
 std::optional<Column> evaluateExpression1D(const Document& doc, const QString& expr,
                                            QStringList& log) {
@@ -53,6 +50,34 @@ std::optional<Column> evaluateExpression1D(const Document& doc, const QString& e
     } catch (const Error& e) {
         log << QStringLiteral("Error evaluating '%1': '%2'").arg(expr, e.message());
         return std::nullopt;
+    }
+}
+
+std::shared_ptr<const Dataset1D> evaluateDataset1D(const Document& doc, const QString& expr,
+                                                   QStringList& log) {
+    if (expr.isEmpty())
+        return nullptr;
+    if (const auto d = doc.evaluated(expr)) {
+        if (auto d1 = std::dynamic_pointer_cast<const Dataset1D>(d))
+            return d1;
+        if (const auto* nd = dynamic_cast<const DatasetND*>(d.get()); nd && nd->shape().size() == 1)
+            return std::make_shared<Dataset1D>(nd->data());
+    }
+    if (isIdentifier(expr))
+        return nullptr;
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    if (!evaluator) {
+        log << QStringLiteral("Expression '%1' not evaluated: this build of Feusz has no Python")
+                   .arg(expr);
+        return nullptr;
+    }
+    try {
+        auto r = evaluator->evaluate1D(doc, expr, QStringLiteral("dataset"), {}, log);
+        return std::make_shared<Dataset1D>(std::move(r.values), std::move(r.serr),
+                                           std::move(r.nerr), std::move(r.perr));
+    } catch (const Error& e) {
+        log << QStringLiteral("Error evaluating '%1': '%2'").arg(expr, e.message());
+        return nullptr;
     }
 }
 

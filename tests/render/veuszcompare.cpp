@@ -309,7 +309,8 @@ bool matches(const Unit& f, const Unit& v, double tol) {
     if (f.kind == Unit::Stroke && std::abs(f.width - v.width) > 0.05)
         return false;
     if (f.kind == Unit::Text &&
-        (f.text != v.text || f.size != v.size || std::abs(f.angle - v.angle) > 0.5))
+        (f.text != v.text || f.size != v.size ||
+         std::abs(std::remainder(f.angle - v.angle, 360.0)) > 0.5))
         return false;
     for (size_t i = 0; i < f.points.size(); ++i)
         if (std::abs(f.points[i].x() - v.points[i].x()) > tol ||

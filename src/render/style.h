@@ -72,7 +72,10 @@ public:
     QColor textColor(const SettingsGroup& text) const;
 
     // Veusz Line.makeQPenWHide(): no stroke if hidden or transparent.
-    std::optional<Stroke> stroke(const SettingsGroup& line) const;
+    // With `ignoreHide`, Veusz Line.makeQPen() (the caller checks hide).
+    std::optional<Stroke> stroke(const SettingsGroup& line, bool ignoreHide = false) const;
+    // The decimal point of numbers (Veusz document locale)
+    QChar decimalPoint() const;
     // Veusz brushExtFillPath(): fills `path` with a BrushExtended group
     // (solid or hatched), optionally stroking its outline.
     void fillPath(DisplayList& out, const SettingsGroup& brush, const QPainterPath& path,

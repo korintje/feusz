@@ -34,11 +34,20 @@ public:
     }
 };
 
+// Veusz utils.id_re: a Python identifier (a name, not an expression)
+bool isIdentifier(const QString& s);
+
 // Veusz evalDatasetExpression(doc, expr).data for 1D numeric data: a
 // dataset name gives its values, an identifier that is not a dataset
 // gives nothing, anything else is evaluated. Problems go to `log`.
 std::optional<Column> evaluateExpression1D(const Document& doc, const QString& expr,
                                            QStringList& log);
+
+// Veusz evalDatasetExpression(doc, expr) for 1D numeric data, with the
+// error bars: a dataset name gives the dataset, an expression the values
+// of evaluating it (a tuple gives errors). nullptr if nothing.
+std::shared_ptr<const Dataset1D> evaluateDataset1D(const Document& doc, const QString& expr,
+                                                   QStringList& log);
 
 // Evaluates dataset expressions. Feusz' core has no Python: src/python
 // installs one with setExpressionEvaluator().
@@ -49,10 +58,14 @@ public:
     struct Result1D {
         Column values;
         bool scalar = false; // the expression gave a single number
+        // with part "dataset": the error bars of a tuple (data, serr) or
+        // (data, perr, nerr)
+        std::optional<Column> serr, nerr, perr;
     };
     // Veusz DatasetExpression._evaluatePart(): evaluate `expr` with the
     // names of datasets replaced by their part `part` (data, serr, nerr or
-    // perr; "x_serr" selects a part explicitly). `parametric` is
+    // perr; "x_serr" selects a part explicitly; "dataset" is Veusz
+    // evalDatasetExpression(), where a tuple gives errors). `parametric` is
     // (min, max, steps) for the variable t. Messages (e.g. definitions
     // that failed) are added to `log`. Throws feusz::Error.
     virtual Result1D evaluate1D(const Document& doc, const QString& expr, const QString& part,

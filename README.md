@@ -15,8 +15,9 @@ runtime.
 > and custom definitions, an embedded Python that runs documents written as
 > Python programs, and a GUI shell exist. Rendering has begun: pages
 > are drawn into display lists, shown in the GUI and exported to PDF,
-> SVG and bitmaps; so far only page and graph backgrounds and frames are
-> drawn (axes, plots and text are next).
+> SVG and bitmaps; so far pages, grids, graph frames, text and numeric
+> axes (ranges from xy data, ticks, labels, grid lines) are drawn, checked
+> against Veusz' own self-test output (plots are next).
 > Feusz is not usable for real work yet.
 
 ## Goals
