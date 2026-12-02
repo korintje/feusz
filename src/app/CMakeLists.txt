@@ -4,6 +4,7 @@ add_library(feusz_gui STATIC
     widgettreemodel.h widgettreemodel.cpp
     propertyeditor.h propertyeditor.cpp
     pageview.h pageview.cpp
+    databrowser.h databrowser.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
