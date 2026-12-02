@@ -68,6 +68,17 @@ public:
                            const QString& negerr = {}, const QString& poserr = {},
                            bool linked = false, const QVariant& parametric = {});
 
+    // SetData2DXYFunc(name, xstep, ystep, expr, linked=False): z = expr
+    // of x and y, with (min, max, step) for x and y.
+    void SetData2DXYFunc(const QString& name, const QVariant& xstep, const QVariant& ystep,
+                         const QString& expr, bool linked = false);
+    // SetData2DExpression(name, expr, linked=False): an expression of 2D
+    // datasets.
+    void SetData2DExpression(const QString& name, const QString& expr, bool linked = false);
+    // SetData2DExpressionXYZ(name, xexpr, yexpr, zexpr, linked=False)
+    void SetData2DExpressionXYZ(const QString& name, const QString& xexpr, const QString& yexpr,
+                                const QString& zexpr, bool linked = false);
+
     // AddCustom(ctype, name, val, mode='appendalways'): ctype is
     // "definition" (or "function", "constant"), "import", "color" or
     // "colormap"; mode is "appendalways", "append" or "replace".

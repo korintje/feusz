@@ -541,7 +541,8 @@ CommandClass classify(const QString& f) {
         QStringLiteral("ImportFileND"),   QStringLiteral("ImportStringND"),
         QStringLiteral("AddImportPath"),  QStringLiteral("Action"),
         QStringLiteral("AddCustom"),      QStringLiteral("RemoveCustom"),
-        QStringLiteral("SetDataExpression")};
+        QStringLiteral("SetDataExpression"), QStringLiteral("SetData2DXYFunc"),
+        QStringLiteral("SetData2DExpression"), QStringLiteral("SetData2DExpressionXYZ")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
@@ -743,6 +744,28 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
                              a.optionalString(QStringLiteral("poserr")),
                              a.optionalBool(QStringLiteral("linked"), false),
                              a.optional(QStringLiteral("parametric")));
+    } else if (f == QLatin1String("SetData2DXYFunc")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("xstep"), QStringLiteral("ystep"),
+                    QStringLiteral("expr"), QStringLiteral("linked")});
+        strict(a);
+        ci.SetData2DXYFunc(a.requiredString(QStringLiteral("name")), a.required(QStringLiteral("xstep")),
+                           a.required(QStringLiteral("ystep")), a.requiredString(QStringLiteral("expr")),
+                           a.optionalBool(QStringLiteral("linked"), false));
+    } else if (f == QLatin1String("SetData2DExpression")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("expr"), QStringLiteral("linked")});
+        strict(a);
+        ci.SetData2DExpression(a.requiredString(QStringLiteral("name")),
+                               a.requiredString(QStringLiteral("expr")),
+                               a.optionalBool(QStringLiteral("linked"), false));
+    } else if (f == QLatin1String("SetData2DExpressionXYZ")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("xexpr"), QStringLiteral("yexpr"),
+                    QStringLiteral("zexpr"), QStringLiteral("linked")});
+        strict(a);
+        ci.SetData2DExpressionXYZ(a.requiredString(QStringLiteral("name")),
+                                  a.requiredString(QStringLiteral("xexpr")),
+                                  a.requiredString(QStringLiteral("yexpr")),
+                                  a.requiredString(QStringLiteral("zexpr")),
+                                  a.optionalBool(QStringLiteral("linked"), false));
     } else if (f == QLatin1String("AddCustom")) {
         Args a(st, {QStringLiteral("ctype"), QStringLiteral("name"), QStringLiteral("val"),
                     QStringLiteral("mode")});

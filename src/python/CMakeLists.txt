@@ -8,6 +8,9 @@ add_library(feusz_python STATIC
 add_library(Feusz::python ALIAS feusz_python)
 target_link_libraries(feusz_python PUBLIC Feusz::core PRIVATE nanobind-static Python::Python)
 feusz_set_warnings(feusz_python)
+qt_add_resources(feusz_python "feusz_python_driver"
+    PREFIX "/feusz/python"
+    FILES driver.py)
 
 # Development builds find the standard library of the Python they were
 # built with; FEUSZ_PYTHONHOME overrides it at run time.
