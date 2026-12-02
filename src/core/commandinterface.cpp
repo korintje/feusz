@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/commandinterface.h"
 
+#include "core/expression.h"
+
+#include <algorithm>
+
 #include "core/document.h"
 #include "core/error.h"
 #include "core/linkedfile.h"
@@ -217,6 +221,119 @@ void CommandInterface::SetDataRange(const QString& name, int numsteps, const QVa
         ds = std::make_shared<Dataset1D>(range->data(), range->serr(), range->nerr(),
                                          range->perr());
     m_doc.applyOperation(OperationDatasetsSet::one(name, std::move(ds)));
+}
+
+void CommandInterface::SetDataExpression(const QString& name, const QString& val,
+                                         const QString& symerr, const QString& negerr,
+                                         const QString& poserr, bool linked,
+                                         const QVariant& parametric) {
+    if (parametric.isValid()) {
+        QVariantList p;
+        if (!pySequence(parametric, &p) || p.size() != 3)
+            throw Error(QStringLiteral("parametric must be (min, max, steps)"));
+    }
+    auto expr = std::make_shared<DatasetExpression>(
+        DatasetExpression::Parts{val, symerr, negerr, poserr}, parametric);
+    std::shared_ptr<const Dataset> ds = expr;
+    if (!linked) {
+        // Veusz OperationDatasetCreateExpression: a copy of the values
+        QStringList log;
+        const auto values = std::static_pointer_cast<const Dataset1D>(expr->compute(m_doc, log));
+        ds = std::make_shared<Dataset1D>(values->data(), values->serr(), values->nerr(),
+                                         values->perr());
+    }
+    m_doc.applyOperation(OperationDatasetsSet::one(name, std::move(ds)));
+}
+
+namespace {
+
+// Veusz Evaluate.validateProcessColormap()
+void checkColormap(const QVariant& v) {
+    QVariantList entries;
+    if (!pySequence(v, &entries))
+        throw Error(QStringLiteral("Invalid type for colormap"));
+    if (entries.size() < 2)
+        throw Error(QStringLiteral("Need at least two entries in colormap"));
+    for (const QVariant& e : entries) {
+        QVariantList vals;
+        if (!pySequence(e, &vals))
+            throw Error(QStringLiteral("Invalid type for colormap"));
+        for (const QVariant& x : vals) {
+            const int t = x.metaType().id();
+            if (t != QMetaType::LongLong && t != QMetaType::Double && t != QMetaType::Bool)
+                throw Error(QStringLiteral("Colormap entries should be numerical"));
+            const double d = x.toDouble();
+            if ((d < 0 || d > 255) && vals.size() != 4)
+                throw Error(QStringLiteral("Colormap entries should be between 0 and 255"));
+        }
+        const bool marker = vals.size() == 4 && vals[0].toDouble() == -1 &&
+                            vals[1].toDouble() == 0 && vals[2].toDouble() == 0 &&
+                            vals[3].toDouble() == 0;
+        if (!marker)
+            for (const QVariant& x : vals)
+                if (x.toDouble() < 0 || x.toDouble() > 255)
+                    throw Error(QStringLiteral("Colormap entries should be between 0 and 255"));
+        if (vals.size() != 3 && vals.size() != 4)
+            throw Error(QStringLiteral(
+                "Each colormap entry consists of R,G,B and optionally alpha values"));
+    }
+}
+
+} // namespace
+
+// Veusz CommandInterface.AddCustom()
+void CommandInterface::AddCustom(const QString& ctype, const QString& name, const QVariant& val,
+                                 const QString& mode) {
+    using Kind = Document::CustomKind;
+    Kind kind;
+    if (ctype == QLatin1String("definition") || ctype == QLatin1String("function") ||
+        ctype == QLatin1String("constant"))
+        kind = Kind::Definition;
+    else if (ctype == QLatin1String("import"))
+        kind = Kind::Import;
+    else if (ctype == QLatin1String("color"))
+        kind = Kind::Color;
+    else if (ctype == QLatin1String("colormap"))
+        kind = Kind::Colormap;
+    else
+        throw Error(QStringLiteral("Invalid type"));
+    if (kind == Kind::Colormap)
+        checkColormap(val);
+    else if (val.metaType().id() != QMetaType::QString)
+        throw Error(QStringLiteral("Value should be string"));
+    if (mode != QLatin1String("appendalways") && mode != QLatin1String("append") &&
+        mode != QLatin1String("replace"))
+        throw Error(QStringLiteral("Invalid mode"));
+
+    Document::CustomList list = m_doc.customs(kind);
+    std::pair<QString, QVariant> item{name.trimmed(), val};
+    auto it = std::find_if(list.begin(), list.end(),
+                           [&](const auto& p) { return p.first == name; });
+    if (mode == QLatin1String("appendalways") || it == list.end()) {
+        list.push_back(std::move(item));
+    } else if (mode == QLatin1String("append")) {
+        list.erase(it);
+        list.push_back(std::move(item));
+    } else {
+        *it = std::move(item);
+    }
+    m_doc.applyOperation(std::make_unique<OperationCustomsSet>(kind, std::move(list)));
+}
+
+// Veusz CommandInterface.RemoveCustom()
+void CommandInterface::RemoveCustom(const QString& name) {
+    using Kind = Document::CustomKind;
+    for (Kind kind : {Kind::Import, Kind::Definition, Kind::Color, Kind::Colormap}) {
+        Document::CustomList list = m_doc.customs(kind);
+        auto it = std::find_if(list.begin(), list.end(),
+                               [&](const auto& p) { return p.first == name; });
+        if (it != list.end()) {
+            list.erase(it);
+            m_doc.applyOperation(std::make_unique<OperationCustomsSet>(kind, std::move(list)));
+            return;
+        }
+    }
+    throw Error(QStringLiteral("Custom variable not defined"));
 }
 
 QStringList CommandInterface::ImportString(const QString& descriptor, const QString& dstring,

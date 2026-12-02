@@ -84,6 +84,17 @@ void OperationWidgetAdd::revert(Document& doc) {
 }
 
 // --------------------------------------------------------------------------
+// OperationCustomsSet
+
+QVariant OperationCustomsSet::apply(Document& doc) {
+    m_old = doc.customs(m_kind);
+    doc.replaceCustoms(m_kind, m_new);
+    return {};
+}
+
+void OperationCustomsSet::revert(Document& doc) { doc.replaceCustoms(m_kind, m_old); }
+
+// --------------------------------------------------------------------------
 // OperationWidgetDelete
 
 OperationWidgetDelete::OperationWidgetDelete(QString path) : m_path(std::move(path)) {}

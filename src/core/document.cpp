@@ -2,6 +2,7 @@
 #include "core/document.h"
 
 #include "core/error.h"
+#include "core/expression.h"
 
 namespace feusz {
 
@@ -206,6 +207,53 @@ void Document::replaceDatasetEntry(const QString& name, std::optional<DatasetEnt
         m_data[name] = std::move(*entry);
     else
         m_data.erase(name);
+    clearEvaluations();
+}
+
+std::shared_ptr<const Dataset> Document::evaluated(const QString& name) const {
+    std::shared_ptr<const Dataset> ds = dataset(name);
+    const auto* derived = dynamic_cast<const DerivedDataset*>(ds.get());
+    if (!derived)
+        return ds;
+    if (m_evalChangeset != m_changeset) {
+        m_evalChangeset = m_changeset;
+        clearEvaluations();
+    }
+    if (auto it = m_evaluations.find(name); it != m_evaluations.end()) {
+        if (it->second.values)
+            return it->second.values;
+        // a dataset that depends on itself (Veusz returns its values so
+        // far, which are empty)
+        if (!it->second.log.contains(QLatin1String("circular")))
+            it->second.log << QStringLiteral("circular");
+        return Dataset1D::raw({}, {}, {}, {});
+    }
+    m_evaluations[name] = {};
+    QStringList log;
+    std::shared_ptr<const Dataset> values = derived->compute(*this, log);
+    Evaluation& e = m_evaluations[name];
+    if (e.log.contains(QLatin1String("circular"))) {
+        log.prepend(QStringLiteral("Dataset '%1' depends on itself").arg(name));
+    }
+    e.values = values;
+    e.log = log;
+    return values;
+}
+
+QStringList Document::evaluationLog(const QString& name) const {
+    evaluated(name);
+    auto it = m_evaluations.find(name);
+    return it == m_evaluations.end() ? QStringList{} : it->second.log;
+}
+
+void Document::replaceCustoms(CustomKind kind, CustomList list) {
+    m_customs[int(kind)] = std::move(list);
+    clearEvaluations();
+}
+
+void Document::setTrusted(bool trusted) {
+    m_trusted = trusted;
+    clearEvaluations();
 }
 
 void Document::setCompatLevel(int level) {

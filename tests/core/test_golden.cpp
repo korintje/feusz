@@ -6,9 +6,11 @@
 #include "core/document.h"
 #include "core/dataset.h"
 #include "core/error.h"
+#include "core/expression.h"
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/setting.h"
+#include "core/simpleread.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #ifdef FEUSZ_WITH_PYTHON
@@ -18,6 +20,9 @@
 #include <QDir>
 #include <QFile>
 #include <QTest>
+
+#include <algorithm>
+#include <cmath>
 
 using namespace feusz;
 
@@ -63,9 +68,58 @@ QHash<QString, QPair<QString, QString>> readDatasetDumps(const QString& path) {
 
 // Feusz' equivalent of Veusz' saveDataDumpToText()
 QString dumpText(const Dataset& ds, const QString& name) {
-    if (dynamic_cast<const DatasetRange*>(&ds))
-        return {}; // Veusz writes ranges as SetDataRange() only
+    if (dynamic_cast<const DatasetRange*>(&ds) || dynamic_cast<const DerivedDataset*>(&ds))
+        return {}; // Veusz writes these as the command that makes them
     return ds.saveText(name);
+}
+
+// Parse <name>.evaluated.txt: dataset name -> (class, part -> values).
+struct Evaluated {
+    QString cls;
+    std::map<QString, Column> parts;
+};
+std::map<QString, Evaluated> readEvaluated(const QString& path) {
+    std::map<QString, Evaluated> out;
+    Evaluated* cur = nullptr;
+    for (const QString& line : readText(path).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        if (line.startsWith(QLatin1String("=== "))) {
+            const QStringList head = line.mid(4).split(QLatin1Char('\t'));
+            cur = &out[head.value(0)];
+            cur->cls = head.value(1);
+            continue;
+        }
+        QStringList words = line.split(QLatin1Char(' '));
+        const QString part = words.takeFirst();
+        Column vals;
+        for (const QString& w : words)
+            vals.push_back(pyFloatFromString(w).value_or(-12345.0));
+        if (cur)
+            cur->parts[part] = vals;
+    }
+    return out;
+}
+
+// Values computed in a different order (or with other SIMD code) may
+// differ in the last bits.
+bool closeEnough(const Column& a, const Column& b, QString* why) {
+    if (a.size() != b.size()) {
+        *why = QStringLiteral("%1 values instead of %2").arg(a.size()).arg(b.size());
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (std::isnan(a[i]) && std::isnan(b[i]))
+            continue;
+        if (a[i] == b[i])
+            continue;
+        const double scale = std::max({1.0, std::abs(a[i]), std::abs(b[i])});
+        if (!(std::abs(a[i] - b[i]) <= 1e-12 * scale)) {
+            *why = QStringLiteral("value %1 is %2 instead of %3")
+                       .arg(i)
+                       .arg(pyReprFloat(a[i]), pyReprFloat(b[i]));
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -74,6 +128,12 @@ class TestGolden : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase() {
+#ifdef FEUSZ_WITH_PYTHON
+        python::installExpressionEvaluator();
+#endif
+    }
+
     void examples_data() {
         QTest::addColumn<QString>("name");
         const QDir dir(QStringLiteral(FEUSZ_GOLDEN_DIR));
@@ -195,6 +255,53 @@ private slots:
             QCOMPARE(entry.dataset->veuszClass(), cls);
             QCOMPARE(dumpText(*entry.dataset, dsname), dump);
         }
+    }
+
+    void evaluated_data() { examples_data(); }
+
+    // Derived datasets (expressions, ranges, ...) have the values Veusz
+    // computed. Example documents are loaded as untrusted, so their
+    // expressions also pass the allow-list check.
+    void evaluated() {
+        QFETCH(QString, name);
+        const QDir dir(QStringLiteral(FEUSZ_GOLDEN_DIR));
+        const QString path = dir.filePath(name + QStringLiteral(".evaluated.txt"));
+        if (!QFile::exists(path))
+            QSKIP("no derived datasets");
+        if (!kHavePython)
+            QSKIP("needs Python");
+        Document doc;
+        const LoadResult r = load(doc, dir.filePath(name + QStringLiteral(".vsz")));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(doc.isTrusted(), kPythonPrograms.contains(name));
+        int compared = 0;
+        for (const auto& [dsname, want] : readEvaluated(path)) {
+            if (!doc.dataset(dsname))
+                continue; // a kind of dataset Feusz does not model yet
+            const auto ds = doc.evaluated(dsname);
+            QVERIFY2(doc.evaluationLog(dsname).isEmpty(),
+                     qPrintable(dsname + QStringLiteral(": ") +
+                                doc.evaluationLog(dsname).join(QLatin1Char('\n'))));
+            const auto* d1 = dynamic_cast<const Dataset1D*>(ds.get());
+            QVERIFY2(d1, qPrintable(dsname));
+            for (const auto& [part, values] : want.parts) {
+                const std::optional<Column> got = part == QLatin1String("data")
+                                                      ? std::optional<Column>(d1->data())
+                                                  : part == QLatin1String("serr") ? d1->serr()
+                                                  : part == QLatin1String("nerr") ? d1->nerr()
+                                                                                  : d1->perr();
+                QVERIFY2(got, qPrintable(dsname + QLatin1Char('/') + part));
+                QString why;
+                QVERIFY2(closeEnough(*got, values, &why),
+                         qPrintable(QStringLiteral("%1/%2: %3").arg(dsname, part, why)));
+            }
+            QCOMPARE(d1->serr().has_value(), want.parts.count(QStringLiteral("serr")) > 0);
+            QCOMPARE(d1->perr().has_value(), want.parts.count(QStringLiteral("perr")) > 0);
+            QCOMPARE(d1->nerr().has_value(), want.parts.count(QStringLiteral("nerr")) > 0);
+            ++compared;
+        }
+        if (compared == 0)
+            QSKIP("no derived dataset Feusz models yet");
     }
 
     void roundTrip_data() { examples_data(); }

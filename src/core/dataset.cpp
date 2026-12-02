@@ -51,6 +51,13 @@ Dataset1D::Dataset1D(Column data, std::optional<Column> serr, std::optional<Colu
     : Dataset1D(Raw{}, std::move(data), absColumn(std::move(serr), false),
                 absColumn(std::move(nerr), true), absColumn(std::move(perr), false)) {}
 
+std::shared_ptr<const Dataset1D> Dataset1D::raw(Column data, std::optional<Column> serr,
+                                                std::optional<Column> nerr,
+                                                std::optional<Column> perr) {
+    return std::shared_ptr<const Dataset1D>(
+        new Dataset1D(Raw{}, std::move(data), std::move(serr), std::move(nerr), std::move(perr)));
+}
+
 Dataset1D::Dataset1D(Raw, Column data, std::optional<Column> serr, std::optional<Column> nerr,
                      std::optional<Column> perr)
     : m_data(std::move(data)), m_serr(std::move(serr)), m_nerr(std::move(nerr)),

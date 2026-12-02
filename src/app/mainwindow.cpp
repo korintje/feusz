@@ -72,6 +72,9 @@ QString joinPath(const QString& parent, const QString& name) {
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+#ifdef FEUSZ_WITH_PYTHON
+    python::installExpressionEvaluator();
+#endif
     createActions();
     newDocument();
     resize(1200, 800);
