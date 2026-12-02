@@ -28,7 +28,7 @@ const SettingsGroup& group(const Widget& w, const QString& name) {
 std::vector<double> floatList(const SettingsGroup& s, const QString& name) {
     std::vector<double> out;
     if (const Setting* st = s.setting(name))
-        for (const QVariant& v : st->value().toList())
+        for (const QVariant& v : sequenceItems(st->value()))
             out.push_back(v.toDouble());
     return out;
 }

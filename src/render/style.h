@@ -49,6 +49,21 @@ private:
 std::vector<double> dashPattern(const QString& style);
 
 // What widgets need while drawing one page.
+// A Veusz BrushExtended: how an area is filled (solid or hatched), with
+// Veusz' defaults. Colours are names ("auto" is the widget's colour).
+struct BrushStyle {
+    QString style = QStringLiteral("solid");
+    QString color = QStringLiteral("foreground");
+    bool hide = false;
+    int transparency = 0;
+    double linewidth = 0.5; // pt
+    QString linestyle = QStringLiteral("solid");
+    double patternspacing = 5; // pt
+    QString backcolor = QStringLiteral("background");
+    int backtransparency = 0;
+    bool backhide = true;
+};
+
 class Context {
 public:
     Context(const Document& doc, QSizeF pageSize);
@@ -87,6 +102,13 @@ public:
     void fillPath(DisplayList& out, const SettingsGroup& brush, const QPainterPath& path,
                   const std::optional<Stroke>& outline = std::nullopt,
                   bool ignoreHide = false) const;
+    void fillPath(DisplayList& out, const BrushStyle& brush, const QPainterPath& path,
+                  const std::optional<Stroke>& outline = std::nullopt,
+                  bool ignoreHide = false) const;
+    // A BrushExtended settings group as a BrushStyle
+    BrushStyle brushStyle(const SettingsGroup& brush) const;
+    // A QPen as Veusz makes it: colour, width (pt) and Veusz line style
+    Stroke pen(const QColor& color, double width, const QString& style) const;
 
 private:
     const Document& m_doc;
@@ -101,6 +123,8 @@ private:
 QString settingString(const SettingsGroup& group, const QString& name, const QString& def = {});
 bool settingBool(const SettingsGroup& group, const QString& name, bool def = false);
 double settingNumber(const SettingsGroup& group, const QString& name, double def = 0);
+// The items of a list or tuple value (empty for anything else)
+QVariantList sequenceItems(const QVariant& v);
 // A Veusz FloatOrAuto setting: nullopt for "Auto"
 std::optional<double> floatOrAuto(const SettingsGroup& group, const QString& name);
 

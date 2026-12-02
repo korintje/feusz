@@ -2,6 +2,7 @@
 #include "render/renderer.h"
 
 #include "render/axis.h"
+#include "render/barplot.h"
 #include "render/functionplot.h"
 #include "render/plotters.h"
 #include "render/style.h"
@@ -84,7 +85,8 @@ public:
                 a->draw(m_out, parent, outer);
             return;
         }
-        if (type == QLatin1String("xy") || type == QLatin1String("function")) {
+        if (type == QLatin1String("xy") || type == QLatin1String("function") ||
+            type == QLatin1String("bar")) {
             drawPlotter(w, parent);
             return;
         }
@@ -116,7 +118,7 @@ private:
     static std::vector<double> scalings(const SettingsGroup& s, const QString& name, int n) {
         std::vector<double> out;
         if (const Setting* st = s.setting(name))
-            for (const QVariant& v : st->value().toList())
+            for (const QVariant& v : sequenceItems(st->value()))
                 if (int(out.size()) < n)
                     out.push_back(v.toDouble());
         while (int(out.size()) < n)
@@ -355,6 +357,8 @@ private:
                 else if (var)
                     known = functionRange(m_ctx.document(), plotter, *axisFor(*var),
                                           axisFor(*axis)->log(), it->second);
+            } else if (plotter.typeName() == QLatin1String("bar")) {
+                known = barRange(m_ctx.document(), plotter, dep, it->second);
             } else {
                 known = plotterRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(),
                                      it->second);
@@ -460,9 +464,14 @@ private:
         const auto it = m_autoIndex.find(&w);
         m_ctx.setAutoColor(it == m_autoIndex.end() ? QStringLiteral("foreground")
                                                    : m_ctx.colors().indexName(it->second + 1));
-        const QString why = w.typeName() == QLatin1String("function")
-                                ? drawFunction(m_ctx, m_out, w, *xa, *ya, posn)
-                                : drawXY(m_ctx, m_out, w, *xa, *ya, posn);
+        QString why;
+        if (w.typeName() == QLatin1String("function"))
+            why = drawFunction(m_ctx, m_out, w, *xa, *ya, posn);
+        else if (w.typeName() == QLatin1String("bar"))
+            why = drawBar(m_ctx, m_out, w, *xa, *ya, posn,
+                          it == m_autoIndex.end() ? -1 : it->second);
+        else
+            why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
         if (!why.isEmpty())
             m_skipped.insert(why);
@@ -475,11 +484,9 @@ private:
         for (const auto& c : graph.children()) {
             if (!isPlotter(*c))
                 continue;
-            int n = 1;
-            if (c->typeName() == QLatin1String("bar")) {
-                const Setting* l = c->settings().setting(QStringLiteral("lengths"));
-                n = l ? int(l->value().toList().size()) : 0;
-            }
+            const int n = c->typeName() == QLatin1String("bar")
+                              ? barAutoColors(m_ctx.document(), *c)
+                              : 1;
             if (n > 0 && !m_autoIndex.count(c.get()))
                 m_autoIndex[c.get()] = count;
             count += n;

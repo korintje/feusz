@@ -168,7 +168,7 @@ std::optional<PlotData> plotData(const Document& doc, const Setting* st, bool& u
         return std::nullopt;
     }
     Values out;
-    for (const QVariant& x : v.toList())
+    for (const QVariant& x : sequenceItems(v))
         out.data.push_back(x.toDouble());
     return out;
 }
@@ -179,7 +179,7 @@ bool settingEmptyImpl(const Setting* st) {
     if (!st)
         return true;
     const QVariant v = st->value();
-    return v.typeId() == QMetaType::QString ? v.toString().isEmpty() : v.toList().isEmpty();
+    return v.typeId() == QMetaType::QString ? v.toString().isEmpty() : sequenceItems(v).isEmpty();
 }
 
 // Veusz Dataset1D.updateRangeAuto()

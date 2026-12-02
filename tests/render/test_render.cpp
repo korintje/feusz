@@ -396,6 +396,45 @@ private slots:
 #endif
     }
 
+    // grouped bars: each position shares 90% of the space between
+    // positions among the datasets, each bar filling 75% of its share
+    void bars() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('colorTheme', 'default-latest')\n"
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "SetData('a', [1, 2, 3])\nSetData('b', [3, 2, 1])\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.5)\nSet('max', 3.5)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 4.0)\nTo('..')\n"
+            "Add('bar', name='bar1', autoadd=False)\nTo('bar1')\n"
+            "Set('lengths', ('a', 'b'))\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        std::vector<const PathItem*> bars;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && p->fill && p->stroke && p->path.toSubpathPolygons().size() == 3)
+                bars.push_back(p);
+        QCOMPARE(bars.size(), size_t(2)); // one path of 3 bars for each dataset
+        const double cm = 720.0 / 25.4, w = 10 * cm, h = 5 * cm;
+        // dataset a: from the left of its share of position 1 to the right
+        // of its share of position 3, up to 3 of 4
+        const QRectF a = bars[0]->path.boundingRect();
+        QVERIFY(std::abs(a.left() - w * (1.0 / 6 - 0.15 + 0.01875)) < 1e-9);
+        QVERIFY(std::abs(a.right() - w * (5.0 / 6 - 0.15 + 0.01875 + 0.1125)) < 1e-9);
+        QVERIFY(std::abs(a.top() - h / 4) < 1e-9);
+        QVERIFY(std::abs(a.bottom() - h) < 1e-9);
+        // automatic colours, one for each dataset
+        QCOMPARE(bars[0]->fill->color, QColor(QStringLiteral("#e41a1c")));
+        QVERIFY(bars[1]->fill->color != bars[0]->fill->color);
+    }
+
     // Veusz' line and polygon clipping (qtloops)
     void clipping() {
         const QRectF box(0, 0, 10, 10);
