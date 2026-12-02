@@ -12,6 +12,9 @@
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #include "core/widget.h"
+#ifdef FEUSZ_WITH_PYTHON
+#include "python/runtime.h"
+#endif
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -166,6 +169,14 @@ void MainWindow::createActions() {
     }
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
+#ifdef FEUSZ_WITH_PYTHON
+    help->addAction(tr("&Python Diagnostics"), this, [this] {
+        QMessageBox box(QMessageBox::Information, tr("Python Diagnostics"),
+                        tr("The Python used by Feusz:"), QMessageBox::Ok, this);
+        box.setDetailedText(python::diagnostics());
+        box.exec();
+    });
+#endif
     help->addAction(tr("&About Feusz"), this, &MainWindow::about);
 }
 
@@ -223,15 +234,36 @@ void MainWindow::openDialog() {
 
 bool MainWindow::openFile(const QString& filename, bool interactive) {
     auto doc = std::make_unique<Document>();
-    const LoadResult r = loadDocumentFile(*doc, filename);
+    LoadResult r = loadDocumentFile(*doc, filename);
+#ifdef FEUSZ_WITH_PYTHON
+    // A Python program can do anything the user can: run it only if the
+    // user trusts it (plan §6).
+    if (!r.ok && r.needsTrustedPython && interactive) {
+        const auto answer = QMessageBox::warning(
+            this, tr("Open document"),
+            tr("%1 is a Python program, not only a list of document commands.\n\n%2\n\n"
+               "Running it gives it the same access to your files and computer as any program "
+               "you start. Run it only if you trust where it came from.")
+                .arg(QFileInfo(filename).fileName(), r.error),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (answer != QMessageBox::Yes)
+            return false;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        r = loadDocumentFile(*doc, filename, python::loadOptions());
+        QApplication::restoreOverrideCursor();
+    }
+#endif
     if (!r.ok) {
         QString msg = tr("Could not open %1.\n\n%2").arg(QFileInfo(filename).fileName(), r.error);
         if (!interactive)
             return false;
+#ifndef FEUSZ_WITH_PYTHON
         if (r.needsTrustedPython)
-            msg += tr("\n\nRunning documents that contain Python code will be supported in a "
-                      "later version of Feusz.");
-        QMessageBox::warning(this, tr("Open document"), msg);
+            msg += tr("\n\nThis build of Feusz cannot run documents that contain Python code.");
+#endif
+        QMessageBox box(QMessageBox::Warning, tr("Open document"), msg, QMessageBox::Ok, this);
+        box.setDetailedText(r.details);
+        box.exec();
         return false;
     }
     setDocument(std::move(doc));

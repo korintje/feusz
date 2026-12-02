@@ -21,10 +21,13 @@
 #include <QVariant>
 
 #include <stdexcept>
+#include <functional>
+#include <memory>
 #include <vector>
 
 namespace feusz {
 
+class CommandInterface;
 class Document;
 
 // One positional or keyword argument of a parsed call.
@@ -66,6 +69,48 @@ struct LoadResult {
     bool needsTrustedPython = false; // the file is a real Python program
     QStringList warnings;     // e.g. commands preserved but not applied
     int preservedCount = 0;   // statements kept verbatim (data commands)
+    QString details;          // e.g. a Python traceback
+};
+
+// How documents that are Python programs are run (feusz::python
+// provides one); without it they are not loaded.
+struct LoadOptions {
+    std::function<LoadResult(Document& doc, const QString& text, const QString& filename,
+                             const QString& directory)>
+        runPython;
+};
+
+// Builds a document from command statements one at a time: the
+// statements of a command file, or the calls a trusted Python document
+// makes. Commands Feusz does not model yet are kept verbatim (see
+// LoadResult::preservedCount); unsafe commands (Export, ...) are skipped.
+class ScriptRunner {
+public:
+    // Empties `doc`. Files are looked up in `directory` first. With
+    // `python`, commands Feusz cannot carry out yet throw instead of being
+    // ignored.
+    ScriptRunner(Document& doc, const QString& directory, bool python = false);
+    ~ScriptRunner();
+    ScriptRunner(const ScriptRunner&) = delete;
+    ScriptRunner& operator=(const ScriptRunner&) = delete;
+
+    // Run a statement (function and arguments; `source` is kept for
+    // commands that are preserved). Returns what the command returns,
+    // e.g. the name of an added widget. Throws feusz::Error.
+    QVariant run(const ScriptStatement& statement);
+    // Store the kept statements, report warnings in `result`, clear the
+    // undo history and mark the document unmodified.
+    void finish(LoadResult& result);
+    // After a failure: leave the document empty.
+    void abort();
+
+    // Commands a Python document can call (Veusz' safe, import and
+    // unsafe commands).
+    static QStringList knownCommands();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> d;
 };
 
 // Replace the contents of `doc` with the commands of a script. On
@@ -74,7 +119,9 @@ struct LoadResult {
 // `directory` (the document's directory) first.
 LoadResult loadCommandScript(Document& doc, const QString& text, const QString& directory = {});
 
-// Read a file (UTF-8) and load it with loadCommandScript().
-LoadResult loadDocumentFile(Document& doc, const QString& filename);
+// Read a file (UTF-8) and load it with loadCommandScript(); a Python
+// program is run with `options.runPython`, if given.
+LoadResult loadDocumentFile(Document& doc, const QString& filename,
+                            const LoadOptions& options = {});
 
 } // namespace feusz

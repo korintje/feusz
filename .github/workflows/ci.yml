@@ -40,11 +40,23 @@ jobs:
           version: '6.*'   # newest Qt 6 release
           cache: true
 
+      # D17: the embedded Python is the latest stable release; documents
+      # that are Python programs need numpy (as in Veusz).
+      - name: Install Python
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Install numpy
+        run: python -m pip install numpy
+
       - name: Configure
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DFEUSZ_WARNINGS_AS_ERRORS=ON
+          -DPython_EXECUTABLE="${{ steps.python.outputs.python-path }}"
 
       - name: Build
         run: cmake --build build --config Release --parallel
