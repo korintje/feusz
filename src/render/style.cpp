@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/style.h"
 
+#include "render/text.h"
+
 #include "core/customs.h"
 #include "core/document.h"
 #include "core/setting.h"
@@ -208,7 +210,25 @@ double settingNumber(const SettingsGroup& group, const QString& name, double def
 }
 
 Context::Context(const Document& doc, QSizeF pageSize)
-    : m_doc(doc), m_page(pageSize), m_colors(doc) {}
+    : m_doc(doc), m_page(pageSize), m_colors(doc), m_metrics(&fontMetrics()) {}
+
+Font Context::font(const SettingsGroup& text) const {
+    Font f;
+    f.family = settingString(text, QStringLiteral("font"), f.family);
+    // Veusz makes a QFont with an integer point size
+    f.size = std::trunc(distance(text, QStringLiteral("size")));
+    if (f.size <= 0)
+        f.size = 1;
+    f.bold = settingBool(text, QStringLiteral("bold"));
+    f.italic = settingBool(text, QStringLiteral("italic"));
+    f.underline = settingBool(text, QStringLiteral("underline"));
+    f.style = settingString(text, QStringLiteral("style"));
+    return f;
+}
+
+QColor Context::textColor(const SettingsGroup& text) const {
+    return color(settingString(text, QStringLiteral("color"), QStringLiteral("foreground")));
+}
 
 double Context::distance(const QString& text, double fallback) const {
     return distanceToPt(text, maxdim()).value_or(fallback);

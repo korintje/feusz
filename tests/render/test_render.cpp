@@ -10,6 +10,7 @@
 #include "render/renderer.h"
 #include "render/style.h"
 #include "render/svgwriter.h"
+#include "render/text.h"
 
 #include <QDir>
 #include <QPainter>
@@ -22,6 +23,7 @@
 #endif
 
 #include <cmath>
+#include <numbers>
 
 using namespace feusz;
 using namespace feusz::render;
@@ -323,6 +325,100 @@ private slots:
         QVERIFY(lines.stroke && !lines.fill);
         QVERIFY(lines.path.elementCount() > 20);
         QVERIFY(std::holds_alternative<ClipEnd>(items[3]));
+    }
+
+    // Veusz' rich text, laid out with the self test's fixed metrics
+    // (height = size, advance = size/2 per character, ascent 0.1 size)
+    void richText() {
+        Document doc;
+        Context ctx(doc, QSizeF(100, 100));
+        ctx.setMetrics(selfTestMetrics());
+        Font font;
+        font.size = 10;
+        auto texts = [](const DisplayList& l) {
+            std::vector<TextItem> out;
+            for (const Item& i : l.items())
+                if (const auto* t = std::get_if<TextItem>(&i))
+                    out.push_back(*t);
+            return out;
+        };
+
+        // superscript: 0.6 of the size, raised by 0.4 of the line height
+        DisplayList list(QSizeF(100, 100));
+        TextRenderer(ctx, font, Qt::black, 0, 0, QStringLiteral("x^{2}_i\\alpha")).render(list);
+        auto t = texts(list);
+        QCOMPARE(t.size(), size_t(4));
+        QCOMPARE(t[0].text, QStringLiteral("x"));
+        // bottom-left alignment: the baseline is moved up by the ascent
+        QCOMPARE(t[0].origin, QPointF(0, 0));
+        QCOMPARE(t[1].text, QStringLiteral("2"));
+        QCOMPARE(t[1].size, 6.0);
+        QCOMPARE(t[1].origin, QPointF(5, -4));
+        QCOMPARE(t[2].text, QStringLiteral("i"));
+        QCOMPARE(t[2].origin, QPointF(5, 0.6)); // same x: a multiscript
+        QCOMPARE(t[3].text, QString(QChar(0x3b1)));
+        QCOMPARE(t[3].origin.x(), 8.0);
+
+        // alignment: right and centred vertically on a digit's height
+        TextRenderer right(ctx, font, Qt::black, 100, 50, QStringLiteral("ab"), 1, 0);
+        const auto b = right.bounds();
+        QCOMPARE(b[0], 90.0);
+        QCOMPARE(b[1], 45.0);
+        QCOMPARE(b[2], 100.0);
+        QCOMPARE(b[3], 55.0);
+        DisplayList l2(QSizeF(100, 100));
+        right.render(l2);
+        QCOMPARE(texts(l2)[0].origin, QPointF(90, 55));
+
+        // non-ASCII characters count as XML references in the self test
+        TextRenderer minus(ctx, font, Qt::black, 0, 0, QString(QChar(0x2212)) + QLatin1Char('1'));
+        QCOMPARE(minus.dimensions().width(), 8 * 5.0 + 1);
+
+        // lines, bold, fractions (a rule between the parts)
+        DisplayList l3(QSizeF(100, 100));
+        TextRenderer(ctx, font, Qt::black, 0, 0, QStringLiteral("\\bold{a}\\\\\\frac{1}{2}")).render(l3);
+        t = texts(l3);
+        QCOMPARE(t.size(), size_t(3));
+        QVERIFY(t[0].bold);
+        QCOMPARE(t[0].origin.y(), -10.0); // the first line is above
+        QCOMPARE(t[1].text, QStringLiteral("2")); // the denominator first
+        QCOMPARE(t[1].size, 5.0);
+        int strokes = 0;
+        for (const Item& i : l3.items())
+            strokes += std::holds_alternative<PathItem>(i);
+        QCOMPARE(strokes, 1);
+
+        // rotated text turns about its anchor
+        DisplayList l4(QSizeF(100, 100));
+        TextRenderer(ctx, font, Qt::black, 50, 50, QStringLiteral("ab"), 0, 0, 90).render(l4);
+        t = texts(l4);
+        QCOMPARE(t[0].angle, 90.0);
+        QCOMPARE(t[0].origin, QPointF(45, 45)); // reads downwards, centred
+
+        // colours and sizes
+        DisplayList l5(QSizeF(100, 100));
+        TextRenderer(ctx, font, Qt::black, 0, 0, QStringLiteral("\\color{red}{a}\\size{+2}{b}c")).render(l5);
+        t = texts(l5);
+        QCOMPARE(t[0].color, QColor(Qt::red));
+        QCOMPARE(t[1].size, 12.0);
+        QCOMPARE(t[2].origin.x(), 11.0);
+
+        QCOMPARE(latexEscape(QStringLiteral("a_b\\c{")), QStringLiteral("a\\_b{\\backslash}c\\{"));
+        DisplayList l6(QSizeF(100, 100));
+        TextRenderer(ctx, font, Qt::black, 0, 0, latexEscape(QStringLiteral("a_b\\c"))).render(l6);
+        QString all;
+        for (const TextItem& ti : texts(l6))
+            all += ti.text;
+        QCOMPARE(all, QStringLiteral("a_b\\c"));
+    }
+
+    void overlaps() {
+        OverlapTester tester;
+        tester.add(RotatedRect{0, 0, 10, 10, 0});
+        QVERIFY(tester.willOverlap(RotatedRect{8, 0, 10, 10, 0}));
+        QVERIFY(!tester.willOverlap(RotatedRect{11, 0, 10, 10, 0}));
+        // a diamond fits in the corner gap of a square
+        QVERIFY(!tester.willOverlap(RotatedRect{11, 11, 10, 10, std::numbers::pi / 4}));
     }
 
     // every bundled example renders without problems

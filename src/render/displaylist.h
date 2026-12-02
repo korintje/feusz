@@ -57,6 +57,7 @@ struct TextItem {
     bool bold = false;
     bool italic = false;
     bool underline = false;
+    QString style; // font style name, e.g. "Light" (empty: by weight/slant)
     QColor color = Qt::black;
     QPointF origin;
     double angle = 0.0;
