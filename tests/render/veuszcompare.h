@@ -24,6 +24,9 @@ struct Unit {
     int size = 0;     // text: rounded point size
     double angle = 0; // text, degrees
     std::vector<QPointF> points; // points
+    // lines: ends cut by the clip region, which may be anywhere on the
+    // line (clip regions are only known approximately)
+    bool openEnd[2] = {false, false};
     QString describe() const;
 };
 

@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "veuszcompare.h"
 
+#include "render/clip.h"
+
 #include <QHash>
 #include <QRegularExpression>
 #include <QTransform>
 #include <QXmlStreamReader>
 
+#include <optional>
+
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <numbers>
 
 namespace feusz::render::test {
@@ -40,9 +46,22 @@ std::vector<std::vector<QPointF>> subpaths(const QPainterPath& path) {
     return out;
 }
 
+// Straight lines are compared clipped to the box of the clip region they
+// are drawn in (hatching and grid lines run beyond it; only the visible
+// part matters). `clip` is in points.
 void addPathUnits(std::vector<Unit>& out, const QPainterPath& path, const QTransform& t,
-                  const QColor* fill, const QColor* stroke, double width) {
-    for (const auto& sub : subpaths(t.map(path))) {
+                  const QColor* fill, const QColor* stroke, double width,
+                  const std::optional<QRectF>& clip = std::nullopt) {
+    for (auto sub : subpaths(t.map(path))) {
+        bool open[2] = {false, false};
+        if (clip && sub.size() == 2 && !fill) {
+            const QRectF box = clip->adjusted(-0.05, -0.05, 0.05, 0.05);
+            const QPointF a = sub[0], b = sub[1];
+            if (!clipLine(box, sub[0], sub[1]))
+                continue;
+            open[0] = sub[0] != a;
+            open[1] = sub[1] != b;
+        }
         if (fill && fill->alpha() > 0) {
             Unit u;
             u.kind = Unit::Fill;
@@ -56,6 +75,8 @@ void addPathUnits(std::vector<Unit>& out, const QPainterPath& path, const QTrans
             u.color = *stroke;
             u.width = width;
             u.points = sub;
+            u.openEnd[0] = open[0];
+            u.openEnd[1] = open[1];
             out.push_back(std::move(u));
         }
     }
@@ -71,6 +92,7 @@ struct Style {
     bool hasStroke = false;
     double strokeWidth = 1; // px
     QTransform transform;
+    std::optional<QRectF> clip; // points
 };
 
 QColor parseColor(const QString& v, const QString& opacity) {
@@ -100,7 +122,8 @@ void applyStyle(Style& s, const QXmlStreamAttributes& a) {
     if (a.hasAttribute(QStringLiteral("stroke-width")))
         s.strokeWidth = a.value(QStringLiteral("stroke-width")).toDouble();
     if (a.hasAttribute(QStringLiteral("transform"))) {
-        static const QRegularExpression num(QStringLiteral(R"([-+0-9.eE]+)"));
+        static const QRegularExpression num(
+            QStringLiteral(R"([-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)"));
         const QString t = a.value(QStringLiteral("transform")).toString();
         std::vector<double> v;
         for (auto it = num.globalMatch(t); it.hasNext();)
@@ -164,7 +187,8 @@ QPainterPath parsePathData(const QString& d) {
 
 std::vector<Unit> veuszUnits(const QByteArray& svg, QString* error) {
     std::vector<Unit> out;
-    QHash<QString, QPainterPath> ids;
+    QHash<QString, QPainterPath> ids, clips;
+    QString clipId;
     std::vector<Style> stack{Style{}};
     int defsDepth = 0;
     QXmlStreamReader r(svg);
@@ -183,13 +207,23 @@ std::vector<Unit> veuszUnits(const QByteArray& svg, QString* error) {
         const QXmlStreamAttributes a = r.attributes();
         Style s = stack.back();
         applyStyle(s, a);
+        if (a.hasAttribute(QStringLiteral("clip-path"))) {
+            const QString ref = a.value(QStringLiteral("clip-path")).toString().mid(5).chopped(1);
+            const QRectF box = (s.transform * toPt).mapRect(clips.value(ref).boundingRect());
+            s.clip = s.clip ? s.clip->intersected(box) : box;
+        }
+        if (name == QLatin1String("clipPath"))
+            clipId = a.value(QStringLiteral("id")).toString();
         stack.push_back(s);
         if (name == QLatin1String("defs") || name == QLatin1String("clipPath")) {
             ++defsDepth;
             continue;
         }
-        if (defsDepth > 0)
+        if (defsDepth > 0) {
+            if (name == QLatin1String("path") && !clipId.isEmpty())
+                clips[clipId].addPath(parsePathData(a.value(QStringLiteral("d")).toString()));
             continue;
+        }
         const QTransform t = s.transform * toPt;
         const QColor* fill = s.hasFill ? &s.fill : nullptr;
         const QColor* stroke = s.hasStroke ? &s.stroke : nullptr;
@@ -198,32 +232,31 @@ std::vector<Unit> veuszUnits(const QByteArray& svg, QString* error) {
             const QPainterPath p = parsePathData(a.value(QStringLiteral("d")).toString());
             if (a.hasAttribute(QStringLiteral("id")))
                 ids.insert(a.value(QStringLiteral("id")).toString(), p);
-            addPathUnits(out, p, t, fill, stroke, width);
+            addPathUnits(out, p, t, fill, stroke, width, s.clip);
         } else if (name == QLatin1String("use")) {
             const QString ref = a.value(QStringLiteral("xlink:href")).toString().mid(1);
             const QPainterPath p = ids.value(ref).translated(
                 a.value(QStringLiteral("x")).toDouble(), a.value(QStringLiteral("y")).toDouble());
-            addPathUnits(out, p, t, fill, stroke, width);
+            addPathUnits(out, p, t, fill, stroke, width, s.clip);
         } else if (name == QLatin1String("polyline") || name == QLatin1String("polygon")) {
             static const QRegularExpression num(QStringLiteral(R"([-+0-9.eE]+)"));
             std::vector<double> v;
             for (auto it = num.globalMatchView(a.value(QStringLiteral("points"))); it.hasNext();)
                 v.push_back(it.next().captured().toDouble());
+            // (addPolygon keeps repeated points, which lineTo would drop)
+            QPolygonF poly;
+            for (size_t k = 0; k + 1 < v.size(); k += 2)
+                poly << QPointF(v[k], v[k + 1]);
             QPainterPath p;
-            for (size_t k = 0; k + 1 < v.size(); k += 2) {
-                if (k == 0)
-                    p.moveTo(v[0], v[1]);
-                else
-                    p.lineTo(v[k], v[k + 1]);
-            }
-            addPathUnits(out, p, t, fill, stroke, width);
+            p.addPolygon(poly);
+            addPathUnits(out, p, t, fill, stroke, width, s.clip);
         } else if (name == QLatin1String("ellipse")) {
             QPainterPath p;
             p.addEllipse(QPointF(a.value(QStringLiteral("cx")).toDouble(),
                                  a.value(QStringLiteral("cy")).toDouble()),
                          a.value(QStringLiteral("rx")).toDouble(),
                          a.value(QStringLiteral("ry")).toDouble());
-            addPathUnits(out, p, t, fill, stroke, width);
+            addPathUnits(out, p, t, fill, stroke, width, s.clip);
         } else if (name == QLatin1String("text")) {
             Unit u;
             u.kind = Unit::Text;
@@ -253,14 +286,93 @@ std::vector<Unit> veuszUnits(const QByteArray& svg, QString* error) {
 // --------------------------------------------------------------------------
 // Display lists
 
+// Veusz svg_export.fltStr() with the self-test precision (1 decimal):
+// truncates, not rounds
+double veuszFloat(double v) {
+    v = std::round(v * 1e3) / 1e3; // round(v, prec + 2)
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "% 20.10f", v);
+    buf[11] = 0; // [:10 + prec]
+    return std::atof(buf);
+}
+
+// A path as Veusz' SVG writer encodes it (svg_export.createPath():
+// steps relative to the previous point, each truncated), read back.
+// Truncation errors add up along paths of many shapes.
+QPainterPath veuszEncoded(const QPainterPath& path) {
+    constexpr double scale = 1 / kPxToPt;
+    QPainterPath out;
+    out.setFillRule(path.fillRule());
+    double ox = 0, oy = 0; // exact previous point (px)
+    QPointF cur;           // decoded previous point (px)
+    auto step = [&](double nx, double ny) {
+        return cur + QPointF(veuszFloat(nx - ox), veuszFloat(ny - oy));
+    };
+    for (int i = 0; i < path.elementCount(); ++i) {
+        const QPainterPath::Element e = path.elementAt(i);
+        const double nx = e.x * scale, ny = e.y * scale;
+        if (e.isMoveTo() || e.isLineTo()) {
+            const QPointF p = step(nx, ny);
+            if (e.isMoveTo())
+                out.moveTo(p / scale);
+            else
+                out.lineTo(p / scale);
+            cur = p;
+            ox = nx;
+            oy = ny;
+        } else if (e.isCurveTo()) {
+            const QPainterPath::Element e1 = path.elementAt(i + 1);
+            const QPainterPath::Element e2 = path.elementAt(i + 2);
+            const QPointF c1 = step(nx, ny);
+            const QPointF c2 = step(e1.x * scale, e1.y * scale);
+            const QPointF end = step(e2.x * scale, e2.y * scale);
+            out.cubicTo(c1 / scale, c2 / scale, end / scale);
+            cur = end;
+            ox = e2.x * scale;
+            oy = e2.y * scale;
+            i += 2;
+        }
+    }
+    return out;
+}
+
+// Fills, closed shapes and curves: Veusz draws these with drawPath(),
+// written relative; open lines (ticks, plot lines) go through
+// drawLines() and drawPolyline(), written absolute
+bool drawnAsPath(const PathItem& item) {
+    if (item.fill)
+        return true;
+    for (int i = 0; i < item.path.elementCount(); ++i)
+        if (item.path.elementAt(i).isCurveTo())
+            return true;
+    const auto subs = subpaths(item.path);
+    if (subs.empty())
+        return false;
+    for (const auto& s : subs)
+        if (s.size() < 3 ||
+            std::hypot(s.front().x() - s.back().x(), s.front().y() - s.back().y()) > 1e-6)
+            return false;
+    return true;
+}
+
 std::vector<Unit> listUnits(const DisplayList& list) {
     std::vector<Unit> out;
+    std::vector<std::optional<QRectF>> clips{std::nullopt};
     for (const Item& item : list.items()) {
-        if (const auto* p = std::get_if<PathItem>(&item)) {
+        if (const auto* c = std::get_if<ClipBegin>(&item)) {
+            const QRectF box = c->path.boundingRect();
+            clips.push_back(clips.back() ? clips.back()->intersected(box) : box);
+        } else if (std::holds_alternative<ClipEnd>(item)) {
+            if (clips.size() > 1)
+                clips.pop_back();
+        } else if (const auto* p = std::get_if<PathItem>(&item)) {
             const QColor fill = p->fill ? p->fill->color : QColor();
             const QColor stroke = p->stroke ? p->stroke->color : QColor();
-            addPathUnits(out, p->path, QTransform(), p->fill ? &fill : nullptr,
-                         p->stroke ? &stroke : nullptr, p->stroke ? p->stroke->width : 0);
+            const QPainterPath path =
+                drawnAsPath(*p) ? veuszEncoded(p->path) : p->path;
+            addPathUnits(out, path, QTransform(), p->fill ? &fill : nullptr,
+                         p->stroke ? &stroke : nullptr, p->stroke ? p->stroke->width : 0,
+                         clips.back());
         } else if (const auto* t = std::get_if<TextItem>(&item)) {
             Unit u;
             u.kind = Unit::Text;
@@ -301,6 +413,39 @@ bool sameColor(const QColor& a, const QColor& b) {
     return a.rgb() == b.rgb() && std::abs(a.alphaF() - b.alphaF()) < 0.01;
 }
 
+// distance of `p` from the infinite line through a and b
+double lineDistance(const QPointF& p, const QPointF& a, const QPointF& b) {
+    const QPointF d = b - a;
+    const double len = std::hypot(d.x(), d.y());
+    if (len < 1e-9)
+        return std::hypot(p.x() - a.x(), p.y() - a.y());
+    return std::abs(d.x() * (p.y() - a.y()) - d.y() * (p.x() - a.x())) / len;
+}
+
+// Lines cut by a clip region: on the same line, ends that were not cut
+// in the same place, and overlapping
+bool sameClippedLine(const Unit& f, const Unit& v, double tol) {
+    const auto& fp = f.points;
+    const auto& vp = v.points;
+    for (int i = 0; i < 2; ++i) {
+        if (lineDistance(fp[i], vp[0], vp[1]) > tol || lineDistance(vp[i], fp[0], fp[1]) > tol)
+            return false;
+        if (!f.openEnd[i] && !v.openEnd[i] &&
+            (std::abs(fp[i].x() - vp[i].x()) > tol || std::abs(fp[i].y() - vp[i].y()) > tol))
+            return false;
+    }
+    // same direction, and overlapping along the line
+    const QPointF d = fp[1] - fp[0];
+    const double len2 = QPointF::dotProduct(d, d);
+    if (len2 < 1e-12)
+        return true;
+    if (QPointF::dotProduct(d, vp[1] - vp[0]) < 0)
+        return false;
+    const double t0 = QPointF::dotProduct(vp[0] - fp[0], d) / len2;
+    const double t1 = QPointF::dotProduct(vp[1] - fp[0], d) / len2;
+    return std::max(t0, 0.0) < std::min(t1, 1.0);
+}
+
 bool matches(const Unit& f, const Unit& v, double tol) {
     if (f.kind != v.kind || f.points.size() != v.points.size())
         return false;
@@ -312,6 +457,8 @@ bool matches(const Unit& f, const Unit& v, double tol) {
         (f.text != v.text || f.size != v.size ||
          std::abs(std::remainder(f.angle - v.angle, 360.0)) > 0.5))
         return false;
+    if (f.points.size() == 2 && (f.openEnd[0] || f.openEnd[1] || v.openEnd[0] || v.openEnd[1]))
+        return sameClippedLine(f, v, tol);
     for (size_t i = 0; i < f.points.size(); ++i)
         if (std::abs(f.points[i].x() - v.points[i].x()) > tol ||
             std::abs(f.points[i].y() - v.points[i].y()) > tol)

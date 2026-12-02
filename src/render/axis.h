@@ -45,6 +45,11 @@ public:
     void updateLocation(const QRectF& bounds, std::optional<double> otherPosition = {});
     // Veusz _graphToPlotter(): a value to a page coordinate
     double toPlotter(double v) const;
+    // Veusz dataToPlotterCoords() (after updateLocation()): data values,
+    // multiplied by the axis' datascale, to page coordinates
+    std::vector<double> dataToPlotter(const std::vector<double>& values) const;
+    double parr1() const { return m_parr1; }
+    double parr2() const { return m_parr2; }
 
     void drawGrid(DisplayList& out, const QRectF& bounds, bool onTop);
     void draw(DisplayList& out, const QRectF& bounds, const std::optional<QRectF>& outer);

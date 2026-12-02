@@ -224,6 +224,15 @@ double Axis::toPlotter(double v) const {
     return m_parr1 + frac * (m_parr2 - m_parr1);
 }
 
+std::vector<double> Axis::dataToPlotter(const std::vector<double>& values) const {
+    const double scale = settingNumber(m_w.settings(), QStringLiteral("datascale"), 1);
+    std::vector<double> out;
+    out.reserve(values.size());
+    for (double v : values)
+        out.push_back(toPlotter(v * scale));
+    return out;
+}
+
 void Axis::lines(DisplayList& out, const std::vector<double>& a1, const std::vector<double>& b1,
                  const std::vector<double>& a2, const std::vector<double>& b2,
                  const Stroke& stroke) {
