@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/customs.h"
 #include "core/dataset.h"
 #include "core/operations.h"
 #include "core/spec.h"
@@ -92,6 +93,26 @@ public:
     // Use OperationDatasetsSet & co. so that changes are undoable.
     void replaceDatasetEntry(const QString& name, std::optional<DatasetEntry> entry);
 
+    // Values of a dataset: the dataset itself, or for a derived dataset
+    // (an expression, ...) its values, computed when first needed after a
+    // change. nullptr if there is no such dataset.
+    std::shared_ptr<const Dataset> evaluated(const QString& name) const;
+    // Problems found when computing evaluated(name).
+    QStringList evaluationLog(const QString& name) const;
+
+    // Custom definitions (Veusz Evaluate.def_imports, def_definitions,
+    // def_colors, def_colormaps), in order: (name, value).
+    using CustomKind = feusz::CustomKind;
+    using CustomList = feusz::CustomList;
+    const CustomList& customs(CustomKind kind) const { return m_customs[int(kind)]; }
+    // Low-level replacement used by OperationCustomsSet.
+    void replaceCustoms(CustomKind kind, CustomList list);
+
+    // Whether the user trusts the document: expressions of untrusted
+    // documents may only use an allow-list of names (plan §6).
+    bool isTrusted() const { return m_trusted; }
+    void setTrusted(bool trusted);
+
     // Statements of a loaded file that Feusz does not model yet (dataset
     // expressions, file imports, plugins, definitions), kept verbatim so
     // that saving does not lose them. Temporary until those are modelled.
@@ -126,6 +147,16 @@ private:
     int m_compatLevel = 0;
     QStringList m_preserved;
     std::map<QString, DatasetEntry> m_data;
+    CustomList m_customs[4];
+    bool m_trusted = false;
+    // values of derived datasets for m_evalChangeset
+    struct Evaluation {
+        std::shared_ptr<const Dataset> values; // nullptr while computing
+        QStringList log;
+    };
+    mutable std::map<QString, Evaluation> m_evaluations;
+    mutable quint64 m_evalChangeset = ~quint64(0);
+    void clearEvaluations() const { m_evaluations.clear(); }
     quint64 m_savedChangeset = 0;
 };
 

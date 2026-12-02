@@ -539,7 +539,9 @@ CommandClass classify(const QString& f) {
         QStringLiteral("TagDatasets"),    QStringLiteral("ImportFile"),
         QStringLiteral("ImportFileCSV"),  QStringLiteral("ImportFile2D"),
         QStringLiteral("ImportFileND"),   QStringLiteral("ImportStringND"),
-        QStringLiteral("AddImportPath"),  QStringLiteral("Action")};
+        QStringLiteral("AddImportPath"),  QStringLiteral("Action"),
+        QStringLiteral("AddCustom"),      QStringLiteral("RemoveCustom"),
+        QStringLiteral("SetDataExpression")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
@@ -729,6 +731,29 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
                         a.required(QStringLiteral("val")), a.optional(QStringLiteral("symerr")),
                         a.optional(QStringLiteral("negerr")), a.optional(QStringLiteral("poserr")),
                         a.optionalBool(QStringLiteral("linked"), false));
+    } else if (f == QLatin1String("SetDataExpression")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("val"), QStringLiteral("symerr"),
+                    QStringLiteral("negerr"), QStringLiteral("poserr"), QStringLiteral("linked"),
+                    QStringLiteral("parametric")});
+        strict(a);
+        ci.SetDataExpression(a.requiredString(QStringLiteral("name")),
+                             a.requiredString(QStringLiteral("val")),
+                             a.optionalString(QStringLiteral("symerr")),
+                             a.optionalString(QStringLiteral("negerr")),
+                             a.optionalString(QStringLiteral("poserr")),
+                             a.optionalBool(QStringLiteral("linked"), false),
+                             a.optional(QStringLiteral("parametric")));
+    } else if (f == QLatin1String("AddCustom")) {
+        Args a(st, {QStringLiteral("ctype"), QStringLiteral("name"), QStringLiteral("val"),
+                    QStringLiteral("mode")});
+        strict(a);
+        ci.AddCustom(a.requiredString(QStringLiteral("ctype")),
+                     a.requiredString(QStringLiteral("name")), a.required(QStringLiteral("val")),
+                     a.optionalString(QStringLiteral("mode"), QStringLiteral("appendalways")));
+    } else if (f == QLatin1String("RemoveCustom")) {
+        Args a(st, {QStringLiteral("name")});
+        strict(a);
+        ci.RemoveCustom(a.requiredString(QStringLiteral("name")));
     } else if (f == QLatin1String("ImportString")) {
         Args a(st, {QStringLiteral("descriptor"), QStringLiteral("dstring"),
                     QStringLiteral("useblocks")});
@@ -910,7 +935,7 @@ QVariant query(Document& doc, CommandInterface& ci, const ScriptStatement& st, b
     if (f == QLatin1String("GetData")) {
         Args a(st, {QStringLiteral("name")});
         const QString name = a.requiredString(QStringLiteral("name"));
-        const auto ds = doc.dataset(name);
+        const auto ds = doc.evaluated(name);
         if (!ds)
             throw Error(QStringLiteral("No dataset '%1'").arg(name));
         if (const auto* d1 = dynamic_cast<const Dataset1D*>(ds.get()))
@@ -966,6 +991,9 @@ void clearDocument(Document& doc) {
             doc.root()->children().back()->path()));
     while (!doc.datasets().empty())
         doc.replaceDatasetEntry(doc.datasets().begin()->first, std::nullopt);
+    for (auto kind : {Document::CustomKind::Import, Document::CustomKind::Definition,
+                      Document::CustomKind::Color, Document::CustomKind::Colormap})
+        doc.replaceCustoms(kind, {});
     doc.setPreservedStatements({});
 }
 
@@ -1034,6 +1062,7 @@ ScriptRunner::ScriptRunner(Document& doc, const QString& directory, bool python)
     : d(std::make_unique<Impl>(doc, python)) {
     clearDocument(doc);
     doc.setCompatLevel(0);
+    doc.setTrusted(false);
     if (!directory.isEmpty())
         d->ci.AddImportPath(directory);
 }

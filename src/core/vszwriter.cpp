@@ -128,6 +128,18 @@ QString dataSaveText(const Document& doc, const QString& saveDir) {
     for (const QString& stmt : doc.preservedStatements())
         if (isCustom(stmt))
             emitStatement(stmt);
+
+    // Veusz Evaluate.saveCustomDefinitions()
+    using Kind = Document::CustomKind;
+    const std::pair<Kind, const char*> kinds[] = {{Kind::Import, "import"},
+                                                  {Kind::Definition, "definition"},
+                                                  {Kind::Color, "color"},
+                                                  {Kind::Colormap, "colormap"}};
+    for (const auto& [kind, ctype] : kinds)
+        for (const auto& [name, value] : doc.customs(kind))
+            text += QStringLiteral("AddCustom(%1, %2, %3)\n")
+                        .arg(pyReprString(QString::fromLatin1(ctype)), pyReprString(name),
+                             pyRepr(value));
     return text;
 }
 

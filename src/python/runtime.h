@@ -17,6 +17,10 @@ namespace feusz::python {
 // reason in `error`, if Python cannot be started.
 bool initialize(QString* error = nullptr);
 
+// Use the embedded Python to evaluate dataset expressions (call once at
+// start-up; Python itself starts when an expression is first evaluated).
+void installExpressionEvaluator();
+
 // Version, location, module search path and numpy status, for the
 // diagnostics shown to users.
 QString diagnostics();

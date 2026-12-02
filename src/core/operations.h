@@ -6,6 +6,7 @@
 // Operations refer to widgets and settings by *path*, never by pointer,
 // so that they stay valid while other operations are undone and redone.
 
+#include "core/customs.h"
 #include "core/dataset.h"
 #include "core/setting.h"
 
@@ -162,6 +163,20 @@ private:
     QString m_tag;
     QStringList m_names;
     QStringList m_tagged; // datasets that did not have the tag
+};
+
+// Replace a list of custom definitions (Veusz OperationSetCustom).
+class OperationCustomsSet final : public Operation {
+public:
+    OperationCustomsSet(CustomKind kind, CustomList list)
+        : m_kind(kind), m_new(std::move(list)) {}
+    QString description() const override { return QStringLiteral("set a custom definition"); }
+    QVariant apply(Document& doc) override;
+    void revert(Document& doc) override;
+
+private:
+    CustomKind m_kind;
+    CustomList m_new, m_old;
 };
 
 // Several operations applied and undone as one (OperationMultiple).

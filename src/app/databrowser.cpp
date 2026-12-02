@@ -69,7 +69,7 @@ void DataBrowser::rebuild() {
         item->setText(Name, name);
         item->setText(Dims, ds.dimensions() < 0 ? tr("nD") : QString::number(ds.dimensions()));
         item->setText(Type, ds.dataType());
-        item->setText(Size, sizeText(ds));
+        item->setText(Size, sizeText(*m_doc->evaluated(name)));
         item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
         item->setSelected(selected.contains(name));
     }

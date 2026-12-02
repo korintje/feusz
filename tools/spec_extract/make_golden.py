@@ -18,6 +18,11 @@ this loads the document with Veusz itself and writes to <out-dir>:
                       "=== <name><TAB><class>" followed by Veusz'
                       saveDataDumpToText() (empty for derived datasets);
                       left out when larger than 300 KB
+  <name>.evaluated.txt the values of derived datasets (expressions,
+                      functions, ...), whose dump above is empty, as
+                      "=== <name><TAB><class>" followed by lines
+                      "<part> <repr(value)> ..." (1D: data, serr, perr,
+                      nerr; 2D: shape, xrange, yrange, data row by row)
 
 The data files the examples import are copied as well (up to 100 KB).
 
@@ -84,6 +89,39 @@ def datasets_text(doc):
         except Exception:  # datasets that cannot be evaluated
             buf = io.StringIO()
         out.append('=== %s\t%s\n%s' % (name, type(ds).__name__, buf.getvalue()))
+    return ''.join(out)
+
+
+def _floats(vals):
+    import numpy as N
+    return ' '.join(repr(float(v)) for v in N.ravel(vals))
+
+
+def evaluated_text(doc):
+    out = []
+    for name, ds in sorted(doc.data.items()):
+        buf = io.StringIO()
+        try:
+            ds.saveDataDumpToText(buf, name)
+        except Exception:
+            pass
+        if buf.getvalue():
+            continue  # not derived: in <name>.datasets.txt
+        lines = ['=== %s\t%s' % (name, type(ds).__name__)]
+        try:
+            if ds.dimensions == 1 and ds.datatype == 'numeric':
+                for part in ('data', 'serr', 'perr', 'nerr'):
+                    vals = getattr(ds, part)
+                    if vals is not None:
+                        lines.append(('%s %s' % (part, _floats(vals))).rstrip())
+            elif ds.dimensions == 2:
+                lines.append('shape %d %d' % ds.data.shape)
+                for part in ('xrange', 'yrange'):
+                    lines.append('%s %s' % (part, _floats(getattr(ds, part))))
+                lines.append('data %s' % _floats(ds.data))
+        except Exception as e:  # cannot be evaluated by Veusz either
+            lines.append('error %s' % type(e).__name__)
+        out.append('\n'.join(lines) + '\n')
     return ''.join(out)
 
 
@@ -159,6 +197,11 @@ def main():
             with open(os.path.join(outdir, name + '.datasets.txt'), 'w',
                       encoding='utf-8', newline='\n') as f:
                 f.write(dstext)
+        evaltext = evaluated_text(doc)
+        if evaltext and len(evaltext) <= 3 * MAX_DATA_FILE_SIZE:
+            with open(os.path.join(outdir, name + '.evaluated.txt'), 'w',
+                      encoding='utf-8', newline='\n') as f:
+                f.write(evaltext)
         values = []
         setting_values(doc.basewidget, values)
         with open(os.path.join(outdir, name + '.values.txt'), 'w',

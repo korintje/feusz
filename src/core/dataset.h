@@ -60,6 +60,12 @@ public:
     const std::optional<Column>& nerr() const { return m_nerr; }
     const std::optional<Column>& perr() const { return m_perr; }
 
+    // Columns stored as given, without making errors absolute (values of
+    // Veusz DatasetExpression). Throws feusz::Error if lengths differ.
+    static std::shared_ptr<const Dataset1D> raw(Column data, std::optional<Column> serr,
+                                                std::optional<Column> nerr,
+                                                std::optional<Column> perr);
+
 protected:
     struct Raw {};
     // columns are stored as given (DatasetRange)

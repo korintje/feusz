@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The embedded Python runtime: running documents that are Python
-// programs. (The Veusz examples that are programs are compared with
-// Veusz in test_golden.)
+// programs, and evaluating dataset expressions. (The Veusz examples are
+// compared with Veusz in test_golden.)
+#include "core/commandinterface.h"
 #include "core/dataset.h"
 #include "core/document.h"
+#include "core/error.h"
+#include "core/expression.h"
+#include "core/pyrepr.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #include "core/widget.h"
@@ -11,12 +15,38 @@
 
 #include <QTest>
 
+#include <cmath>
+
 using namespace feusz;
 
 namespace {
 
 LoadResult run(Document& doc, const QString& script) {
     return python::runCommandScript(doc, script, QStringLiteral("test.vsz"), QString());
+}
+
+// Values of a 1D dataset (data, or "serr" etc.)
+Column valuesOf(const Document& doc, const QString& name, const QString& part = QStringLiteral("data")) {
+    const auto* d = dynamic_cast<const Dataset1D*>(doc.evaluated(name).get());
+    if (!d)
+        return {-999};
+    if (part == QLatin1String("data"))
+        return d->data();
+    const std::optional<Column>& c = part == QLatin1String("serr")   ? d->serr()
+                                     : part == QLatin1String("nerr") ? d->nerr()
+                                                                      : d->perr();
+    return c ? *c : Column{-998};
+}
+
+// The problems found evaluating an expression in an untrusted document.
+QString untrustedError(const QString& expr) {
+    Document doc;
+    CommandInterface ci(doc);
+    ci.SetData(QStringLiteral("x"), QVariantList{1, 2});
+    ci.SetDataExpression(QStringLiteral("e"), expr, {}, {}, {}, true);
+    if (!valuesOf(doc, QStringLiteral("e")).empty())
+        return QStringLiteral("evaluated");
+    return doc.evaluationLog(QStringLiteral("e")).join(QLatin1Char('\n'));
 }
 
 } // namespace
@@ -28,6 +58,7 @@ private slots:
     void initTestCase() {
         QString error;
         QVERIFY2(python::initialize(&error), qPrintable(error));
+        python::installExpressionEvaluator();
         QVERIFY(python::diagnostics().contains(QLatin1String("numpy")));
     }
 
@@ -82,12 +113,12 @@ private slots:
         Document doc;
         const LoadResult r = run(doc, QStringLiteral(
             "for i in range(2):\n"
-            "    SetDataExpression('e%d' % i, 'x*%d' % i, linked=True)\n"));
+            "    FilterDatasets('x > %d' % i, ['x'], prefix='f%d' % i)\n"));
         QVERIFY2(r.ok, qPrintable(r.error));
         QCOMPARE(r.preservedCount, 2);
         QCOMPARE(doc.preservedStatements(),
-                 (QStringList{QStringLiteral("SetDataExpression('e0', 'x*0', linked=True)"),
-                              QStringLiteral("SetDataExpression('e1', 'x*1', linked=True)")}));
+                 (QStringList{QStringLiteral("FilterDatasets('x > 0', ['x'], prefix='f0')"),
+                              QStringLiteral("FilterDatasets('x > 1', ['x'], prefix='f1')")}));
     }
 
     // errors give the document's line, and leave the document empty
@@ -120,6 +151,136 @@ private slots:
         r = run(doc, QStringLiteral("Add('page'\n"));
         QVERIFY(!r.ok);
         QVERIFY2(r.error.contains(QLatin1String("SyntaxError")), qPrintable(r.error));
+    }
+
+    // Veusz DatasetExpression: parts, errors, parametric datasets
+    void expressions() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1, 2, 3}, QVariantList{0.5, 0.5, 0.5});
+        ci.SetDataExpression(QStringLiteral("a"), QStringLiteral("x*2"), QStringLiteral("x"),
+                             {}, {}, true);
+        QCOMPARE(valuesOf(doc, QStringLiteral("a")), (Column{2, 4, 6}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("a"), QStringLiteral("serr")), (Column{0.5, 0.5, 0.5}));
+        // explicit parts and `quoted` names
+        ci.SetDataExpression(QStringLiteral("b"), QStringLiteral("x_serr + `x`"), QStringLiteral("0.1"),
+                             {}, QStringLiteral("[1, 2]"), true);
+        QCOMPARE(valuesOf(doc, QStringLiteral("b")), (Column{1.5, 2.5, 3.5}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("b"), QStringLiteral("serr")), (Column{0.1, 0.1, 0.1}));
+        const Column perr = valuesOf(doc, QStringLiteral("b"), QStringLiteral("perr"));
+        QCOMPARE(perr.size(), size_t(3));
+        QCOMPARE(perr[1], 2.0);
+        QVERIFY(std::isnan(perr[2])); // too short: NaN, as in Veusz
+        // a single value is a one-point dataset
+        ci.SetDataExpression(QStringLiteral("c"), QStringLiteral("pi"), {}, {}, {}, true);
+        QCOMPARE(valuesOf(doc, QStringLiteral("c")), (Column{M_PI}));
+        // parametric: t from min to max
+        ci.SetDataExpression(QStringLiteral("p"), QStringLiteral("t**2"), {}, {}, {}, true,
+                             QVariant::fromValue(PyTuple{{0.0, 1.0, qlonglong(3)}}));
+        QCOMPARE(valuesOf(doc, QStringLiteral("p")), (Column{0, 0.25, 1}));
+        QCOMPARE(dataSaveText(doc).count(QLatin1String("SetDataExpression")), 4);
+        QVERIFY(dataSaveText(doc).contains(QLatin1String(
+            "SetDataExpression('b', 'x_serr + `x`', symerr='0.1', poserr='[1, 2]', linked=True)\n")));
+        QVERIFY(dataSaveText(doc).contains(
+            QLatin1String("SetDataExpression('p', 't**2', parametric=(0.0, 1.0, 3), linked=True)\n")));
+
+        // linked expressions follow their inputs, also through undo
+        ci.SetData(QStringLiteral("x"), QVariantList{10});
+        QCOMPARE(valuesOf(doc, QStringLiteral("a")), (Column{20}));
+        doc.undo();
+        QCOMPARE(valuesOf(doc, QStringLiteral("a")), (Column{2, 4, 6}));
+        // unlinked ones keep the values they had
+        ci.SetDataExpression(QStringLiteral("u"), QStringLiteral("a+1"));
+        ci.SetData(QStringLiteral("x"), QVariantList{10});
+        QCOMPARE(valuesOf(doc, QStringLiteral("u")), (Column{3, 5, 7}));
+        QCOMPARE(doc.dataset(QStringLiteral("u"))->veuszClass(), QStringLiteral("Dataset"));
+
+        // errors leave an empty dataset and a message
+        ci.SetDataExpression(QStringLiteral("bad"), QStringLiteral("nosuchname+1"), {}, {}, {}, true);
+        QVERIFY(valuesOf(doc, QStringLiteral("bad")).empty());
+        QVERIFY2(doc.evaluationLog(QStringLiteral("bad")).join(QLatin1Char(' ')).contains(
+                     QLatin1String("nosuchname")),
+                 qPrintable(doc.evaluationLog(QStringLiteral("bad")).join(QLatin1Char(' '))));
+        // datasets depending on themselves
+        ci.SetDataExpression(QStringLiteral("loop1"), QStringLiteral("loop2+1"), {}, {}, {}, true);
+        ci.SetDataExpression(QStringLiteral("loop2"), QStringLiteral("loop1+1"), {}, {}, {}, true);
+        QVERIFY(valuesOf(doc, QStringLiteral("loop1")).empty());
+    }
+
+    // AddCustom definitions are used by expressions, saved and undoable
+    void customs() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.AddCustom(QStringLiteral("constant"), QStringLiteral("k"), QStringLiteral("2"));
+        ci.AddCustom(QStringLiteral("function"), QStringLiteral("f(a, b)"), QStringLiteral("a*k+b"));
+        ci.AddCustom(QStringLiteral("import"), QStringLiteral("numpy.fft"), QStringLiteral("fft"));
+        ci.AddCustom(QStringLiteral("color"), QStringLiteral("mine"), QStringLiteral("#ff0000"));
+        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("f(1, 3) + real(fft([1, 1]))"),
+                             {}, {}, {}, true);
+        QCOMPARE(valuesOf(doc, QStringLiteral("e")), (Column{7, 5}));
+        QVERIFY(dataSaveText(doc).endsWith(QLatin1String(
+            "AddCustom('import', 'numpy.fft', 'fft')\n"
+            "AddCustom('definition', 'k', '2')\n"
+            "AddCustom('definition', 'f(a, b)', 'a*k+b')\n"
+            "AddCustom('color', 'mine', '#ff0000')\n")));
+
+        // modes: replace keeps the place, append moves to the end
+        ci.AddCustom(QStringLiteral("definition"), QStringLiteral("k"), QStringLiteral("3"),
+                     QStringLiteral("replace"));
+        QCOMPARE(doc.customs(CustomKind::Definition).front().second, QVariant(QStringLiteral("3")));
+        QCOMPARE(valuesOf(doc, QStringLiteral("e")), (Column{8, 6}));
+        ci.AddCustom(QStringLiteral("definition"), QStringLiteral("k"), QStringLiteral("4"),
+                     QStringLiteral("append"));
+        QCOMPARE(doc.customs(CustomKind::Definition).back().first, QStringLiteral("k"));
+        doc.undo();
+        doc.undo();
+        QCOMPARE(valuesOf(doc, QStringLiteral("e")), (Column{7, 5}));
+        ci.RemoveCustom(QStringLiteral("f(a, b)"));
+        QVERIFY(valuesOf(doc, QStringLiteral("e")).empty());
+        QVERIFY_THROWS_EXCEPTION(Error, ci.RemoveCustom(QStringLiteral("nothing")));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.AddCustom(QStringLiteral("colormap"),
+                                                     QStringLiteral("m"), QVariantList{}));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.AddCustom(QStringLiteral("bogus"),
+                                                     QStringLiteral("m"), QStringLiteral("1")));
+    }
+
+    // plan §6: expressions of untrusted documents only compute
+    void untrusted() {
+        QCOMPARE(untrustedError(QStringLiteral("sqrt(abs(x)) + sum(x)*pi")), QStringLiteral("evaluated"));
+        QCOMPARE(untrustedError(QStringLiteral("where(x > 1, x, nan)")), QStringLiteral("evaluated"));
+        for (const char* bad : {"__import__('os')", "x.tofile('f')", "(lambda: 1)()",
+                                "[i for i in x]", "load('f.npy')", "9**9**9", "1 << 10**9",
+                                "eval('1')", "open('f')", "f'{x}'", "vectorize(abs)(x)",
+                                "sum(*x)", "getattr(x, 'size')"}) {
+            const QString msg = untrustedError(QString::fromLatin1(bad));
+            QVERIFY2(msg.contains(QLatin1String("unsafe")), qPrintable(QString::fromLatin1(bad) + QStringLiteral(": ") + msg));
+        }
+        // definitions are checked too, and modules outside the allow-list
+        // are not imported
+        Document doc;
+        CommandInterface ci(doc);
+        ci.AddCustom(QStringLiteral("function"), QStringLiteral("g(x)"), QStringLiteral("x.sum()"));
+        ci.AddCustom(QStringLiteral("import"), QStringLiteral("os"), QStringLiteral("system"));
+        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("1"), {}, {}, {}, true);
+        const QString log = doc.evaluationLog(QStringLiteral("e")).join(QLatin1Char('\n'));
+        QVERIFY2(log.contains(QLatin1String("Unsafe definition 'g'")), qPrintable(log));
+        QVERIFY2(log.contains(QLatin1String("Did not import 'system' from module 'os'")), qPrintable(log));
+
+        // a trusted document may use all of Python, as in Veusz
+        doc.setTrusted(true);
+        ci.SetDataExpression(QStringLiteral("t"), QStringLiteral("g(array([1, 2]))"), {}, {}, {}, true);
+        QCOMPARE(valuesOf(doc, QStringLiteral("t")), (Column{3}));
+    }
+
+    // GetData in a Python program gives the values of expressions
+    void programExpressions() {
+        Document doc;
+        const LoadResult r = run(doc, QStringLiteral(
+            "SetData('x', [1, 2])\n"
+            "SetDataExpression('y', 'x.sum() + x', linked=True)\n"
+            "assert GetData('y')[0] == [4.0, 5.0], GetData('y')\n"));
+        QVERIFY2(r.ok, qPrintable(r.error + r.details));
+        QVERIFY(doc.isTrusted());
     }
 
     // Export, Print and Save are skipped, as in a plain command file
