@@ -23,6 +23,8 @@ this loads the document with Veusz itself and writes to <out-dir>:
                       "=== <name><TAB><class>" followed by lines
                       "<part> <repr(value)> ..." (1D: data, serr, perr,
                       nerr; 2D: shape, xrange, yrange, data row by row)
+  <name>.selftest     Veusz' self-test rendering of the first page
+                      (<veusz>/tests/comparison), up to 300 KB
 
 The data files the examples import are copied as well (up to 100 KB).
 
@@ -207,6 +209,13 @@ def main():
         with open(os.path.join(outdir, name + '.values.txt'), 'w',
                   encoding='utf-8', newline='\n') as f:
             f.write('\n'.join(values) + '\n')
+        # Veusz' own rendering of the first page with the fixed font
+        # metrics of its self test (tests/comparison), compared by
+        # tests/render/test_render.cpp
+        selftest = os.path.join(veuszdir, 'tests', 'comparison', name + '.vsz.selftest')
+        if (os.path.isfile(selftest) and
+                os.path.getsize(selftest) <= 3 * MAX_DATA_FILE_SIZE):
+            shutil.copyfile(selftest, os.path.join(outdir, name + '.selftest'))
         done.append(name)
 
     print('golden data for %d examples, skipped %d: %s' % (
