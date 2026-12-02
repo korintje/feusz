@@ -4,6 +4,7 @@
 #include "render/axis.h"
 #include "render/plotters.h"
 #include "render/style.h"
+#include "render/xyplot.h"
 
 #include "core/document.h"
 #include "core/setting.h"
@@ -79,6 +80,10 @@ public:
         if (isAxisWidget(w)) {
             if (Axis* a = drawableAxis(w))
                 a->draw(m_out, parent, outer);
+            return;
+        }
+        if (type == QLatin1String("xy")) {
+            drawPlotter(w, parent);
             return;
         }
         m_skipped.insert(type);
@@ -275,6 +280,53 @@ private:
         return a;
     }
 
+    // Veusz GenericPlotter.draw(): the plotter against its axes
+    void drawPlotter(const Widget& w, const Bounds& posn) {
+        if (settingBool(w.settings(), QStringLiteral("hide")))
+            return;
+        const QStringList names = plotterAxes(w);
+        const Widget* xw = names.size() == 2 ? lookupAxis(w, names[0]) : nullptr;
+        const Widget* yw = names.size() == 2 ? lookupAxis(w, names[1]) : nullptr;
+        if (!xw || !yw)
+            return;
+        Axis* xa = axisFor(*xw);
+        Axis* ya = axisFor(*yw);
+        // Veusz fetchAxes(): drawn only against an x and a y axis
+        if (!xa->horizontal() || ya->horizontal())
+            return;
+        if (!drawableAxis(*xw) || !drawableAxis(*yw)) {
+            m_skipped.insert(w.typeName() + QStringLiteral(" (on an axis not drawn)"));
+            return;
+        }
+        xa->computePlottedRange();
+        ya->computePlottedRange();
+        const auto it = m_autoIndex.find(&w);
+        m_ctx.setAutoColor(it == m_autoIndex.end() ? QStringLiteral("foreground")
+                                                   : m_ctx.colors().indexName(it->second + 1));
+        const QString why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
+        m_ctx.setAutoColor(QStringLiteral("foreground"));
+        if (!why.isEmpty())
+            m_skipped.insert(why);
+    }
+
+    // Veusz Graph.draw() setupAutoColor(): plotters take the automatic
+    // colours in order, starting again in each graph
+    void numberAutoColors(const Widget& graph) {
+        int count = 0;
+        for (const auto& c : graph.children()) {
+            if (!isPlotter(*c))
+                continue;
+            int n = 1;
+            if (c->typeName() == QLatin1String("bar")) {
+                const Setting* l = c->settings().setting(QStringLiteral("lengths"));
+                n = l ? int(l->value().toList().size()) : 0;
+            }
+            if (n > 0 && !m_autoIndex.count(c.get()))
+                m_autoIndex[c.get()] = count;
+            count += n;
+        }
+    }
+
     // Veusz Graph.draw(): margins, aspect ratio, background and border;
     // grid lines, children, axes
     void drawGraph(const Widget& graph, const Bounds& parent, const Bounds& outer) {
@@ -304,6 +356,7 @@ private:
         for (Axis* a : axes)
             a->drawGrid(m_out, b, false);
 
+        numberAutoColors(graph);
         std::set<const Axis*> drawn;
         const auto& children = graph.children();
         for (auto it = children.rbegin(); it != children.rend(); ++it) {
@@ -363,6 +416,7 @@ private:
     std::set<QString> m_skipped;
     std::map<const Widget*, std::unique_ptr<Axis>> m_axes;
     std::map<const Widget*, QString> m_unknownRange;
+    std::map<const Widget*, int> m_autoIndex;
 };
 
 } // namespace

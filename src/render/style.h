@@ -62,7 +62,13 @@ public:
     double distance(const QString& text, double fallback = 0) const;
     // The value of a distance setting of a group, in points.
     double distance(const SettingsGroup& group, const QString& name) const;
-    QColor color(const QString& name) const { return m_colors.get(name); }
+    // "auto" is the automatic colour of the widget being drawn
+    QColor color(const QString& name) const {
+        return m_colors.get(name.compare(QLatin1String("auto"), Qt::CaseInsensitive) == 0 ? m_auto
+                                                                                         : name);
+    }
+    // Veusz Widget.autoColor(): the colour "auto" stands for
+    void setAutoColor(const QString& name) { m_auto = name; }
 
     // Font metrics for laying out text (real fonts unless changed)
     const TextMetrics& metrics() const { return *m_metrics; }
@@ -79,13 +85,15 @@ public:
     // Veusz brushExtFillPath(): fills `path` with a BrushExtended group
     // (solid or hatched), optionally stroking its outline.
     void fillPath(DisplayList& out, const SettingsGroup& brush, const QPainterPath& path,
-                  const std::optional<Stroke>& outline = std::nullopt) const;
+                  const std::optional<Stroke>& outline = std::nullopt,
+                  bool ignoreHide = false) const;
 
 private:
     const Document& m_doc;
     QSizeF m_page;
     DocColors m_colors;
     const TextMetrics* m_metrics;
+    QString m_auto = QStringLiteral("foreground");
 };
 
 // A setting of a group, as a typed value (the defaults of Veusz apply if

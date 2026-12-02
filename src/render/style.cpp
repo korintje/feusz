@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/style.h"
 
+#include "render/clip.h"
+
 #include "render/text.h"
 
 #include "core/customs.h"
@@ -327,9 +329,11 @@ const QHash<QString, std::vector<std::array<double, 4>>>& hatchMap() {
 }
 
 // Veusz extbrushfilling._hatcher(): the hatch lines over the bounding box
-// of `path` (clipped to it by the caller)
+// of `path` (clipped to it by the caller), each clipped to the box grown
+// by the line width as Veusz plotLinesToPainter() does
 QPainterPath hatchLines(const QRectF& bb, double spacing,
-                        const std::vector<std::array<double, 4>>& sets) {
+                        const std::vector<std::array<double, 4>>& sets, double lineWidth) {
+    const QRectF box = bb.adjusted(-lineWidth, -lineWidth, lineWidth, lineWidth);
     QPainterPath lines;
     for (const auto& params : sets) {
         const double offsetx = params[0] * spacing, offsety = params[1] * spacing;
@@ -353,33 +357,12 @@ QPainterPath hatchLines(const QRectF& bb, double spacing,
         const double scale = std::max(bb.width(), bb.height()) * 4;
         for (int idx = -numsteps; idx < numsteps; ++idx) {
             const double x = idx * deltax + startx, y = idx * deltay + starty;
-            QLineF line(x - scale * linedx, y - scale * linedy, x + scale * linedx,
-                        y + scale * linedy);
-            // Veusz plotLinesToPainter() clips the lines to the box
-            const QRectF& box = bb;
-            // Liang-Barsky
-            double t0 = 0, t1 = 1;
-            const double dx = line.dx(), dy = line.dy();
-            const double p[4] = {-dx, dx, -dy, dy};
-            const double q[4] = {line.x1() - box.left(), box.right() - line.x1(),
-                                 line.y1() - box.top(), box.bottom() - line.y1()};
-            bool visible = true;
-            for (int k = 0; k < 4 && visible; ++k) {
-                if (p[k] == 0) {
-                    visible = q[k] >= 0;
-                } else {
-                    const double r = q[k] / p[k];
-                    if (p[k] < 0)
-                        t0 = std::max(t0, r);
-                    else
-                        t1 = std::min(t1, r);
-                    visible = t0 <= t1;
-                }
-            }
-            if (!visible)
+            QPointF p1(x - scale * linedx, y - scale * linedy);
+            QPointF p2(x + scale * linedx, y + scale * linedy);
+            if (!clipLine(box, p1, p2))
                 continue;
-            lines.moveTo(line.x1() + t0 * dx, line.y1() + t0 * dy);
-            lines.lineTo(line.x1() + t1 * dx, line.y1() + t1 * dy);
+            lines.moveTo(p1);
+            lines.lineTo(p2);
         }
     }
     return lines;
@@ -388,8 +371,8 @@ QPainterPath hatchLines(const QRectF& bb, double spacing,
 } // namespace
 
 void Context::fillPath(DisplayList& out, const SettingsGroup& brush, const QPainterPath& path,
-                       const std::optional<Stroke>& outline) const {
-    if (settingBool(brush, QStringLiteral("hide"))) {
+                       const std::optional<Stroke>& outline, bool ignoreHide) const {
+    if (!ignoreHide && settingBool(brush, QStringLiteral("hide"))) {
         if (outline)
             out.strokePath(path, *outline);
         return;
@@ -424,8 +407,13 @@ void Context::fillPath(DisplayList& out, const SettingsGroup& brush, const QPain
                                                 QStringLiteral("solid")));
     const double spacing = distance(brush, QStringLiteral("patternspacing"));
     if (spacing > 0) {
+        // Veusz takes the box from QPainter's clip region: the area the
+        // path covers, without parts of no area (rounded to device
+        // pixels too, which changes only lines outside the clip)
         out.beginClip(path);
-        out.strokePath(hatchLines(path.boundingRect(), spacing, hatches[style]), pen);
+        out.strokePath(hatchLines(path.simplified().boundingRect(), spacing, hatches[style],
+                                  pen.width),
+                       pen);
         out.endClip();
     }
     if (outline)
