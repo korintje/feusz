@@ -32,6 +32,10 @@ QStringList plotterAxes(const Widget& plotter);
 // (axis name, dependency name) pairs whose range the plotter affects
 std::vector<std::pair<QString, QString>> affectedAxes(const Widget& plotter);
 
+// (dependency name, axis name) pairs whose range the plotter needs to
+// know first (Veusz requiresAxisRange: functions need their variable's)
+std::vector<std::pair<QString, QString>> requiredAxes(const Widget& plotter);
+
 // Veusz getRange(): widens `range` with the plotter's data for `dep`.
 // Returns false if Feusz cannot compute it for this plotter type yet.
 bool plotterRange(const Document& doc, const Widget& plotter, const QString& dep, bool logAxis,

@@ -4,10 +4,10 @@
 namespace feusz::render {
 
 void DisplayList::add(Item item) {
-    if (std::holds_alternative<ClipBegin>(item))
-        ++m_openClips;
-    else if (std::holds_alternative<ClipEnd>(item))
-        --m_openClips;
+    if (const auto* c = std::get_if<ClipBegin>(&item))
+        m_clips.push_back(c->path);
+    else if (std::holds_alternative<ClipEnd>(item) && !m_clips.empty())
+        m_clips.pop_back();
     m_items.push_back(std::move(item));
 }
 
@@ -41,7 +41,7 @@ void DisplayList::drawImage(const QImage& image, const QRectF& target, bool smoo
 void DisplayList::beginClip(const QPainterPath& path) { add(ClipBegin{path}); }
 
 void DisplayList::endClip() {
-    if (m_openClips > 0)
+    if (!m_clips.empty())
         add(ClipEnd{});
 }
 

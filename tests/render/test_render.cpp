@@ -359,6 +359,43 @@ private slots:
         QCOMPARE(l.minorticks.size(), size_t(3 * 8)); // 2..9 in each decade
     }
 
+    // a function of x sets the range of the y axis from the plotted range
+    // of x (Veusz AxisDependHelper), then is drawn in 50 steps across it
+    void functions() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 2.0)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nTo('..')\n"
+            "Add('function', name='f', autoadd=False)\nTo('f')\n"
+            "Set('function', 'x**2')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+#ifdef FEUSZ_WITH_PYTHON
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const PathItem* curve = nullptr;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->path.elementCount() == 50)
+                curve = p;
+        QVERIFY(curve);
+        const double cm = 720.0 / 25.4;
+        // y from 0 at the bottom to 4 at the top
+        QCOMPARE(curve->path.elementAt(0).x, 0.0);
+        QCOMPARE(curve->path.elementAt(0).y, 5 * cm);
+        QCOMPARE(curve->path.elementAt(49).x, 10 * cm);
+        QVERIFY(std::abs(curve->path.elementAt(49).y) < 1e-9);
+#else
+        // (nor its range, so the y axis is not drawn either)
+        QVERIFY(page.skippedTypes.contains(QStringLiteral("function (on an axis not drawn)")));
+        QVERIFY(page.skippedTypes.contains(QStringLiteral("axis (range from function)")));
+#endif
+    }
+
     // Veusz' line and polygon clipping (qtloops)
     void clipping() {
         const QRectF box(0, 0, 10, 10);

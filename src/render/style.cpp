@@ -11,6 +11,7 @@
 #include "core/widget.h"
 
 #include <QLocale>
+#include <QRegion>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -205,6 +206,18 @@ bool settingBool(const SettingsGroup& group, const QString& name, bool def) {
     return s ? s->value().toBool() : def;
 }
 
+std::optional<double> floatOrAuto(const SettingsGroup& s, const QString& name) {
+    const Setting* st = s.setting(name);
+    if (!st)
+        return std::nullopt;
+    const QVariant v = st->value();
+    if (v.typeId() == QMetaType::QString)
+        return std::nullopt;
+    bool ok = false;
+    const double d = v.toDouble(&ok);
+    return ok ? std::optional<double>(d) : std::nullopt;
+}
+
 double settingNumber(const SettingsGroup& group, const QString& name, double def) {
     const Setting* s = group.findSetting(name);
     bool ok = false;
@@ -328,6 +341,35 @@ const QHash<QString, std::vector<std::array<double, 4>>>& hatchMap() {
     return map;
 }
 
+// The box Veusz' _hatcher() takes from QPainter::clipPath(): where the
+// painter also clips to the plot (`outer`), that is the bounding box of
+// the clip region (QPainter::clipRegion()), the device pixels whose
+// centres the path covers (Veusz' exports are drawn at 90 dpi). Slivers
+// thinner than a pixel do not count. Only where the hatch lines end
+// outside the path depends on it.
+QRectF clipRegionBounds(const QPainterPath& path, const QPainterPath* outer) {
+    constexpr double pxPerPt = 90.0 / 72.0;
+    const QTransform t = QTransform::fromScale(pxPerPt, pxPerPt);
+    if (!outer)
+        return path.boundingRect();
+    auto regionOf = [&](const QPainterPath& p) {
+        bool rect = p.elementCount() == 5;
+        for (int i = 1; rect && i < 5; ++i) {
+            const auto a = p.elementAt(i - 1), b = p.elementAt(i);
+            rect = b.isLineTo() && (a.x == b.x || a.y == b.y);
+        }
+        if (rect) {
+            // a rectangle: Qt rounds it to whole pixels
+            return QRegion(t.mapRect(p.boundingRect()).toRect());
+        }
+        return QRegion(p.toFillPolygon(t).toPolygon(), p.fillRule());
+    };
+    const QRect b = (regionOf(*outer) & regionOf(path)).boundingRect();
+    if (b.isEmpty())
+        return path.boundingRect();
+    return QRectF(b.x() / pxPerPt, b.y() / pxPerPt, b.width() / pxPerPt, b.height() / pxPerPt);
+}
+
 // Veusz extbrushfilling._hatcher(): the hatch lines over the bounding box
 // of `path` (clipped to it by the caller), each clipped to the box grown
 // by the line width as Veusz plotLinesToPainter() does
@@ -407,13 +449,10 @@ void Context::fillPath(DisplayList& out, const SettingsGroup& brush, const QPain
                                                 QStringLiteral("solid")));
     const double spacing = distance(brush, QStringLiteral("patternspacing"));
     if (spacing > 0) {
-        // Veusz takes the box from QPainter's clip region: the area the
-        // path covers, without parts of no area (rounded to device
-        // pixels too, which changes only lines outside the clip)
+        // (before this clip opens)
+        const QRectF bb = clipRegionBounds(path, out.currentClip());
         out.beginClip(path);
-        out.strokePath(hatchLines(path.simplified().boundingRect(), spacing, hatches[style],
-                                  pen.width),
-                       pen);
+        out.strokePath(hatchLines(bb, spacing, hatches[style], pen.width), pen);
         out.endClip();
     }
     if (outline)
