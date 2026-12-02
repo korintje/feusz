@@ -50,6 +50,24 @@ public:
     QStringList NodeChildren(const QString& path, const QString& types = QStringLiteral("all")) const;
     QStringList GetChildren(const QString& where = QStringLiteral(".")) const;
 
+    // ---- datasets
+    // SetData(name, val, symerr=None, negerr=None, poserr=None): values
+    // are sequences of numbers; None (invalid QVariant) omits a column.
+    void SetData(const QString& name, const QVariant& val, const QVariant& symerr = {},
+                 const QVariant& negerr = {}, const QVariant& poserr = {});
+    void SetDataText(const QString& name, const QVariant& val);
+    // SetDataRange(name, numsteps, val, symerr, negerr, poserr, linked)
+    // with (start, stop) ranges; linked keeps it as a range when saved.
+    void SetDataRange(const QString& name, int numsteps, const QVariant& val,
+                      const QVariant& symerr = {}, const QVariant& negerr = {},
+                      const QVariant& poserr = {}, bool linked = false);
+    // ImportString(descriptor, dstring, useblocks=False); returns the
+    // names of the datasets read.
+    QStringList ImportString(const QString& descriptor, const QString& dstring,
+                             bool useblocks = false);
+    void TagDatasets(const QString& tag, const QVariant& datasets);
+    QStringList GetDatasets() const;
+
 private:
     Document& m_doc;
     QString m_currentPath = QStringLiteral("/");

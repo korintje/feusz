@@ -9,6 +9,8 @@
 #include <QCoreApplication>
 #include <QDateTime>
 
+#include <map>
+
 namespace feusz {
 
 namespace {
@@ -82,16 +84,43 @@ QString documentSaveText(const Document& doc) {
     text += QStringLiteral("# Saved at %1\n\n")
                 .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
     text += QStringLiteral("SetCompatLevel(%1)\n").arg(doc.compatLevel());
+    text += dataSaveText(doc);
+    text += widgetSaveText(*doc.root());
+    return text;
+}
 
-    // Data commands are not modelled yet: they are kept verbatim from the
-    // loaded file, in their original order (Veusz writes data first).
-    for (const QString& stmt : doc.preservedStatements()) {
+QString dataSaveText(const Document& doc) {
+    // Veusz Document.saveToFile(): datasets sorted by name, dataset tags,
+    // then custom definitions.
+    QString text;
+    for (const auto& [name, entry] : doc.datasets())
+        text += entry.dataset->saveText(name);
+
+    // Statements Feusz does not model are kept verbatim in their
+    // original order; custom definitions go last as in Veusz.
+    auto isCustom = [](const QString& s) {
+        return s.startsWith(QLatin1String("AddCustom")) || s.startsWith(QLatin1String("RemoveCustom"));
+    };
+    auto emitStatement = [&text](const QString& stmt) {
         text += stmt;
         if (!stmt.endsWith(QLatin1Char('\n')))
             text += QLatin1Char('\n');
-    }
+    };
+    for (const QString& stmt : doc.preservedStatements())
+        if (!isCustom(stmt))
+            emitStatement(stmt);
 
-    text += widgetSaveText(*doc.root());
+    // Veusz saveDatasetTags()
+    std::map<QString, QVariantList> bytag;
+    for (const auto& [name, entry] : doc.datasets())
+        for (const QString& t : entry.tags)
+            bytag[t] << name;
+    for (const auto& [tag, names] : bytag)
+        text += QStringLiteral("TagDatasets(%1, %2)\n").arg(pyReprString(tag), pyRepr(names));
+
+    for (const QString& stmt : doc.preservedStatements())
+        if (isCustom(stmt))
+            emitStatement(stmt);
     return text;
 }
 
