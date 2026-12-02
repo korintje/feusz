@@ -9,9 +9,10 @@ runtime.
 
 > **Status: early development.** The document model, the Veusz-compatible
 > command interface, loading and saving of `.vsz`/`.fsz` documents, static
-> datasets (numbers with errors, text, dates, ranges, 2D grids) and a GUI shell exist;
-> expression and file-linked datasets, plot rendering and Python integration
-> are being built. Feusz is not usable for real work yet.
+> datasets (numbers with errors, text, dates, ranges, 2D and n-dimensional
+> data), data files linked from text, CSV, 2D and nD imports, and a GUI shell
+> exist; expression datasets, plot rendering and Python integration are being
+> built. Feusz is not usable for real work yet.
 
 ## Goals
 
