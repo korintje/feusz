@@ -27,11 +27,27 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
+    // Open a document file, replacing the current document. Returns
+    // false (after telling the user) if it could not be loaded.
+    bool openFile(const QString& filename, bool interactive = true);
+    // Write the document to `filename` (.vsz or .fsz). Returns success.
+    bool saveFile(const QString& filename);
+    QString fileName() const { return m_filename; }
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
 private:
     void setDocument(std::unique_ptr<Document> doc);
     void createDocks();
     void createActions();
     void newDocument();
+    void openDialog();
+    bool save();
+    bool saveAs();
+    // Ask to save unsaved changes; false if the user cancelled.
+    bool maybeSave();
+    void updateTitle();
     void insertWidget(const QString& type);
     void deleteSelected();
     void renameSelected();
@@ -53,6 +69,7 @@ private:
     PropertyEditor* m_formatting = nullptr;
     PageView* m_pageView = nullptr;
     QString m_selectedPath;
+    QString m_filename;
 
     QAction* m_undo = nullptr;
     QAction* m_redo = nullptr;

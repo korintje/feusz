@@ -7,6 +7,8 @@ add_library(feusz_core STATIC
     document.h document.cpp
     operations.h operations.cpp
     commandinterface.h commandinterface.cpp
+    vszreader.h vszreader.cpp
+    vszwriter.h vszwriter.cpp
 )
 add_library(Feusz::core ALIAS feusz_core)
 

@@ -6,6 +6,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
 
@@ -70,6 +71,40 @@ private slots:
             QTest::qWait(50);
             QVERIFY(w.grab().save(shot));
         }
+    }
+
+    void openSaveReopen() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* tree = w.findChild<QTreeView*>();
+
+        const QString example = QStringLiteral(FEUSZ_GOLDEN_DIR "/sin.vsz");
+        QVERIFY(w.openFile(example, /*interactive=*/false));
+        tree = w.findChild<QTreeView*>(); // views are rebuilt per document
+        const int rows = countRows(tree->model());
+        QVERIFY(rows > 5);
+        QVERIFY(w.windowTitle().startsWith(QLatin1String("sin.vsz")));
+        const QString shot = qEnvironmentVariable("FEUSZ_SMOKE_SCREENSHOT");
+        if (!shot.isEmpty()) {
+            QTest::qWait(50);
+            QVERIFY(w.grab().save(QString(shot).replace(QLatin1String(".png"),
+                                                       QLatin1String("-open.png"))));
+        }
+
+        const QString out = tmp.filePath(QStringLiteral("copy.fsz"));
+        QVERIFY(w.saveFile(out));
+        QCOMPARE(w.fileName(), out);
+
+        MainWindow w2;
+        QVERIFY(w2.openFile(out, false));
+        QCOMPARE(countRows(w2.findChild<QTreeView*>()->model()), rows);
+
+        // Python programs are refused rather than executed
+        QVERIFY(!w2.openFile(QStringLiteral(FEUSZ_GOLDEN_DIR "/mandelbrot.vsz"), false));
+        QCOMPARE(w2.fileName(), out); // the open document is kept
     }
 };
 

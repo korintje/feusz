@@ -46,6 +46,10 @@ QVariant jsonToVariant(const QJsonValue& v) {
                 return std::numeric_limits<double>::infinity();
             if (f == QLatin1String("-inf"))
                 return -std::numeric_limits<double>::infinity();
+            bool ok = false;
+            const double d = f.toDouble(&ok); // integral floats, e.g. "1.0"
+            if (ok)
+                return d;
         }
         QVariantMap m;
         for (auto it = o.begin(); it != o.end(); ++it)
@@ -58,9 +62,19 @@ QVariant jsonToVariant(const QJsonValue& v) {
             l.append(jsonToVariant(e));
         return l;
     }
-    // Qt 6 keeps integers distinct from doubles when parsing JSON,
-    // which preserves Python's int/float distinction for repr().
+    // JSON integers become qlonglong and other numbers double; integral
+    // floats are written as {"float": "1.0"} by the extractor, so
+    // Python's int/float distinction survives for repr().
     return v.toVariant();
+}
+
+DefaultSpec parseDefault(const QJsonValue& def) {
+    DefaultSpec d;
+    if (def.isObject() && def.toObject().contains(QStringLiteral("ref")))
+        d.ref = def.toObject().value(QStringLiteral("ref")).toString();
+    else
+        d.value = jsonToVariant(def);
+    return d;
 }
 
 SpecNode parseNode(const QJsonObject& o) {
@@ -84,11 +98,26 @@ SpecNode parseNode(const QJsonObject& o) {
     s.formatting = o.value(QStringLiteral("formatting")).toBool();
     s.hidden = o.value(QStringLiteral("hidden")).toBool();
 
-    const QJsonValue def = o.value(QStringLiteral("default"));
-    if (def.isObject() && def.toObject().contains(QStringLiteral("ref")))
-        s.defaultRef = def.toObject().value(QStringLiteral("ref")).toString();
-    else
-        s.defaultValue = jsonToVariant(def);
+    s.readonly = o.value(QStringLiteral("readonly")).toBool();
+    s.dimensions = o.value(QStringLiteral("dimensions")).toInt(0);
+    if (o.contains(QStringLiteral("initial"))) {
+        const DefaultSpec init = parseDefault(o.value(QStringLiteral("initial")));
+        if (!init.ref.isEmpty())
+            s.initialRef = init.ref;
+        else
+            s.initialValue = parseDefault(
+                o.value(QStringLiteral("initial")).toObject().value(QStringLiteral("value"))).value;
+    }
+
+    const DefaultSpec def = parseDefault(o.value(QStringLiteral("default")));
+    s.defaultValue = def.value;
+    s.defaultRef = def.ref;
+
+    s.forward = o.value(QStringLiteral("forward")).toString();
+    for (const QJsonValue& pair : o.value(QStringLiteral("translate")).toArray()) {
+        const QJsonArray a = pair.toArray();
+        s.translate.append({jsonToVariant(a.at(0)), jsonToVariant(a.at(1))});
+    }
 
     if (o.contains(QStringLiteral("vallist")))
         pySequence(jsonToVariant(o.value(QStringLiteral("vallist"))), &s.choices);
@@ -133,6 +162,13 @@ std::shared_ptr<const Spec> Spec::fromJson(const QByteArray& json) {
         for (const QJsonValue& p : w.value(QStringLiteral("allowedparents")).toArray())
             t.allowedParents.append(p.toString());
         t.settings = parseGroup(w.value(QStringLiteral("settings")).toObject());
+        const QJsonObject compat = w.value(QStringLiteral("compat_defaults")).toObject();
+        for (auto lv = compat.begin(); lv != compat.end(); ++lv) {
+            QHash<QString, DefaultSpec>& level = t.compatDefaults[lv.key().toInt()];
+            const QJsonObject entries = lv.value().toObject();
+            for (auto e = entries.begin(); e != entries.end(); ++e)
+                level.insert(e.key(), parseDefault(e.value()));
+        }
         const QJsonValue kids = subw.value(t.name);
         if (kids.isArray()) {
             for (const QJsonValue& k : kids.toArray()) {
@@ -145,6 +181,7 @@ std::shared_ptr<const Spec> Spec::fromJson(const QByteArray& json) {
         spec->m_widgets.insert(t.name, std::move(t));
     }
 
+    spec->m_maxCompatLevel = top.value(QStringLiteral("max_compat_level")).toInt(0);
     spec->m_rootSettings = parseGroup(top.value(QStringLiteral("root_settings")).toObject());
 
     const QJsonObject cmds = top.value(QStringLiteral("commands")).toObject();
@@ -183,6 +220,22 @@ QStringList Spec::widgetTypeNames() const {
     QStringList names = m_widgets.keys();
     std::sort(names.begin(), names.end());
     return names;
+}
+
+const DefaultSpec* WidgetTypeSpec::compatDefault(const QString& relpath, int level) const {
+    // the highest level <= `level` that overrides this setting wins
+    const DefaultSpec* found = nullptr;
+    int foundLevel = 0;
+    for (auto it = compatDefaults.constBegin(); it != compatDefaults.constEnd(); ++it) {
+        if (it.key() > level || it.key() <= foundLevel)
+            continue;
+        auto e = it.value().constFind(relpath);
+        if (e != it.value().constEnd()) {
+            found = &e.value();
+            foundLevel = it.key();
+        }
+    }
+    return found;
 }
 
 bool Spec::isAllowedParent(const QString& child, const QString& parent) const {

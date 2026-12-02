@@ -9,3 +9,7 @@ endfunction()
 feusz_add_test(test_pyrepr)
 feusz_add_test(test_spec)
 feusz_add_test(test_document)
+feusz_add_test(test_vszio)
+feusz_add_test(test_golden)
+target_compile_definitions(test_golden PRIVATE
+    FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")
