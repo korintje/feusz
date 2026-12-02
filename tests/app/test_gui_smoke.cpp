@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
+#include <QTreeWidget>
 
 using feusz::app::MainWindow;
 using feusz::app::PropertyEditor;
@@ -39,7 +40,7 @@ private slots:
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
 
-        auto* tree = w.findChild<QTreeView*>();
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
         QVERIFY(tree);
         // root + page1 + graph1 + x + y
         QCOMPARE(countRows(tree->model()), 5);
@@ -79,11 +80,11 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        auto* tree = w.findChild<QTreeView*>();
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
 
         const QString example = QStringLiteral(FEUSZ_GOLDEN_DIR "/sin.vsz");
         QVERIFY(w.openFile(example, /*interactive=*/false));
-        tree = w.findChild<QTreeView*>(); // views are rebuilt per document
+        tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree")); // views are rebuilt per document
         const int rows = countRows(tree->model());
         QVERIFY(rows > 5);
         QVERIFY(w.windowTitle().startsWith(QLatin1String("sin.vsz")));
@@ -100,7 +101,23 @@ private slots:
 
         MainWindow w2;
         QVERIFY(w2.openFile(out, false));
-        QCOMPARE(countRows(w2.findChild<QTreeView*>()->model()), rows);
+        QCOMPARE(countRows(w2.findChild<QTreeView*>(QStringLiteral("WidgetTree"))->model()), rows);
+
+        // the Data dock lists the datasets; deleting there is undoable
+        auto* data = w2.findChild<QTreeWidget*>(QStringLiteral("DatasetList"));
+        QVERIFY(data);
+        QCOMPARE(data->topLevelItemCount(), 2); // x, y
+        QCOMPARE(data->topLevelItem(0)->text(0), QStringLiteral("x"));
+        QCOMPARE(data->topLevelItem(0)->text(3), QStringLiteral("16"));
+        data->topLevelItem(1)->setSelected(true);
+        data->setFocus();
+        data->actions().constFirst()->trigger();
+        QCOMPARE(data->topLevelItemCount(), 1);
+        QVERIFY(w2.isWindowModified());
+        for (QAction* a : w2.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence(QKeySequence::Undo))
+                a->trigger();
+        QCOMPARE(data->topLevelItemCount(), 2);
 
         // Python programs are refused rather than executed
         QVERIFY(!w2.openFile(QStringLiteral(FEUSZ_GOLDEN_DIR "/mandelbrot.vsz"), false));

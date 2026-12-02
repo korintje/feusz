@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mainwindow.h"
 
+#include "databrowser.h"
 #include "pageview.h"
 #include "propertyeditor.h"
 #include "widgettreemodel.h"
@@ -78,6 +79,7 @@ MainWindow::~MainWindow() = default;
 void MainWindow::createDocks() {
     m_treeModel = new WidgetTreeModel(m_doc.get(), this);
     m_tree = new QTreeView;
+    m_tree->setObjectName(QStringLiteral("WidgetTree"));
     m_tree->setModel(m_treeModel);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -109,6 +111,13 @@ void MainWindow::createDocks() {
 
     for (PropertyEditor* e : {m_properties, m_formatting})
         connect(e, &PropertyEditor::errorMessage, this, &MainWindow::showError);
+
+    m_data = new DataBrowser(m_doc.get());
+    auto* dataDock = new QDockWidget(tr("Data"), this);
+    dataDock->setObjectName(QStringLiteral("DataDock"));
+    dataDock->setWidget(m_data);
+    addDockWidget(Qt::RightDockWidgetArea, dataDock);
+    connect(m_data, &DataBrowser::errorMessage, this, &MainWindow::showError);
 }
 
 void MainWindow::createActions() {
@@ -170,6 +179,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     m_tree = nullptr;
     m_treeModel = nullptr;
     m_properties = m_formatting = nullptr;
+    m_data = nullptr;
 
     m_ci.reset();
     m_doc = std::move(doc);
