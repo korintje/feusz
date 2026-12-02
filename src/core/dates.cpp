@@ -2,6 +2,7 @@
 #include "core/dates.h"
 
 #include <QDate>
+#include <QLocale>
 #include <QRegularExpression>
 
 #include <cmath>
@@ -117,6 +118,89 @@ std::int64_t roundHalfEven(double v) {
 }
 
 } // namespace
+
+std::optional<double> makeDate(int year, int month, int day, int hour, int minute, int second,
+                               int microsecond) {
+    const auto dt = DateTime::make(year, month, day, hour, minute, second, microsecond);
+    return dt ? std::optional<double>(dt->toVeusz()) : std::nullopt;
+}
+
+QRegularExpression dateFormatToRegex(const QString& format) {
+    struct Map {
+        const char* search;
+        QChar placeholder; // private use characters, as in Veusz
+        const char* regex;
+    };
+    static const Map maps[] = {
+        {"YYYY", QChar(0xe001), "(?P<YYYY>[0-9]{4})"},
+        {"YY", QChar(0xe002), "(?P<YY>[0-9]{2})"},
+        {"MM", QChar(0xe003), "(?P<MM>[0-9]{2})"},
+        {"M", QChar(0xe004), "(?P<MM>[0-9]{1,2})"},
+        {"DD", QChar(0xe005), "(?P<DD>[0-9]{2})"},
+        {"D", QChar(0xe006), "(?P<DD>[0-9]{1,2})"},
+        {"hh", QChar(0xe007), "(?P<hh>[0-9]{2})"},
+        {"h", QChar(0xe008), "(?P<hh>[0-9]{1,2})"},
+        {"mm", QChar(0xe009), "(?P<mm>[0-9]{2})"},
+        {"m", QChar(0xe00a), "(?P<mm>[0-9]{1,2})"},
+        {"ss", QChar(0xe00b), R"((?P<ss>[0-9]{2}(\.[0-9]*)?))"},
+        {"s", QChar(0xe00c), R"((?P<ss>[0-9]{1,2}(\.[0-9]*)?))"},
+    };
+    auto replaceFirst = [](QString& s, const QString& from, const QString& to) {
+        const qsizetype i = s.indexOf(from);
+        if (i >= 0)
+            s.replace(i, from.size(), to);
+    };
+    // Python re.escape() (3.7+)
+    static const QString special = QStringLiteral("()[]{}?*+-|^$\\.&~# \t\n\r\v\f");
+    QString out;
+    for (const QString& part : format.split(QLatin1Char('|'))) {
+        QString p;
+        for (QChar c : part) {
+            if (special.contains(c))
+                p += QLatin1Char('\\');
+            p += c;
+        }
+        for (const Map& m : maps)
+            replaceFirst(p, QLatin1String(m.search), QString(m.placeholder));
+        for (const Map& m : maps)
+            replaceFirst(p, QString(m.placeholder), QLatin1String(m.regex));
+        out += QStringLiteral("(?:%1)?").arg(p);
+    }
+    return QRegularExpression(QStringLiteral(R"(^\s*%1\s*$)").arg(out),
+                              QRegularExpression::UseUnicodePropertiesOption);
+}
+
+std::optional<double> dateFromFormatMatch(const QRegularExpressionMatch& m) {
+    if (!m.hasMatch())
+        return std::nullopt;
+    auto has = [&](const char* g) { return m.hasCaptured(QLatin1String(g)); };
+    auto num = [&](const char* g) { return m.captured(QLatin1String(g)).toInt(); };
+    if (!has("YYYY") && !has("YY") && !has("MM") && !has("DD") && !has("hh") && !has("mm") &&
+        !has("ss"))
+        return std::nullopt;
+    int year = 2009, month = 1, day = 1, hour = 0, minute = 0, sec = 0, usec = 0;
+    if (has("YYYY"))
+        year = num("YYYY");
+    if (has("YY")) {
+        const int y = num("YY");
+        year = y >= 70 ? 1900 + y : 2000 + y;
+    }
+    if (has("MM"))
+        month = num("MM");
+    if (has("DD"))
+        day = num("DD");
+    if (has("hh"))
+        hour = num("hh");
+    if (has("mm"))
+        minute = num("mm");
+    if (has("ss")) {
+        bool ok = false;
+        const double s = QLocale::c().toDouble(m.captured(QLatin1String("ss")), &ok);
+        sec = int(s);
+        usec = int(1e6 * (s - sec));
+    }
+    return makeDate(year, month, day, hour, minute, sec, usec);
+}
 
 bool isDateTime(const QString& text) {
     const QRegularExpressionMatch m = dateRe().match(text);
