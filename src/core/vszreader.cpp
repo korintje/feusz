@@ -542,12 +542,12 @@ CommandClass classify(const QString& f) {
         QStringLiteral("AddImportPath"),  QStringLiteral("Action"),
         QStringLiteral("AddCustom"),      QStringLiteral("RemoveCustom"),
         QStringLiteral("SetDataExpression"), QStringLiteral("SetData2DXYFunc"),
-        QStringLiteral("SetData2DExpression"), QStringLiteral("SetData2DExpressionXYZ")};
+        QStringLiteral("SetData2DExpression"), QStringLiteral("SetData2DExpressionXYZ"),
+        QStringLiteral("CreateHistogram"), QStringLiteral("FilterDatasets")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
-        QStringLiteral("CreateHistogram"), QStringLiteral("DatasetPlugin"),
-        QStringLiteral("FilterDatasets"), QStringLiteral("TagDatasets")};
+        QStringLiteral("DatasetPlugin"), QStringLiteral("TagDatasets")};
     // Commands without effect on a loaded document.
     static const QStringList ignore = {
         QStringLiteral("SetVerbose"),
@@ -744,6 +744,39 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
                              a.optionalString(QStringLiteral("poserr")),
                              a.optionalBool(QStringLiteral("linked"), false),
                              a.optional(QStringLiteral("parametric")));
+    } else if (f == QLatin1String("CreateHistogram")) {
+        Args a(st, {QStringLiteral("inexpr"), QStringLiteral("outbinsds"),
+                    QStringLiteral("outvalsds"), QStringLiteral("binparams"),
+                    QStringLiteral("binmanual"), QStringLiteral("method"),
+                    QStringLiteral("cumulative"), QStringLiteral("errors")});
+        strict(a);
+        ci.CreateHistogram(a.requiredString(QStringLiteral("inexpr")),
+                           a.requiredString(QStringLiteral("outbinsds")),
+                           a.requiredString(QStringLiteral("outvalsds")),
+                           a.optional(QStringLiteral("binparams")),
+                           a.optional(QStringLiteral("binmanual")),
+                           a.optionalString(QStringLiteral("method"), QStringLiteral("counts")),
+                           a.optionalString(QStringLiteral("cumulative"), QStringLiteral("none")),
+                           a.optionalBool(QStringLiteral("errors"), false));
+    } else if (f == QLatin1String("FilterDatasets")) {
+        Args a(st, {QStringLiteral("filterexpr"), QStringLiteral("dataset_list"),
+                    QStringLiteral("prefix"), QStringLiteral("suffix"), QStringLiteral("invert"),
+                    QStringLiteral("replaceblanks")});
+        strict(a);
+        QVariantList items;
+        QStringList names;
+        if (!pySequence(a.required(QStringLiteral("dataset_list")), &items))
+            throw Error(QStringLiteral("FilterDatasets(): 'dataset_list' must be a list"));
+        for (const QVariant& v : items) {
+            if (v.metaType().id() != QMetaType::QString)
+                throw Error(QStringLiteral("FilterDatasets(): dataset names must be strings"));
+            names << v.toString();
+        }
+        ci.FilterDatasets(a.requiredString(QStringLiteral("filterexpr")), names,
+                          a.optionalString(QStringLiteral("prefix")),
+                          a.optionalString(QStringLiteral("suffix")),
+                          a.optionalBool(QStringLiteral("invert"), false),
+                          a.optionalBool(QStringLiteral("replaceblanks"), false));
     } else if (f == QLatin1String("SetData2DXYFunc")) {
         Args a(st, {QStringLiteral("name"), QStringLiteral("xstep"), QStringLiteral("ystep"),
                     QStringLiteral("expr"), QStringLiteral("linked")});

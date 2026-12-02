@@ -19,6 +19,43 @@ ExpressionEvaluator* g_evaluator = nullptr;
 void setExpressionEvaluator(ExpressionEvaluator* evaluator) { g_evaluator = evaluator; }
 ExpressionEvaluator* expressionEvaluator() { return g_evaluator; }
 
+namespace {
+// Veusz utils.id_re
+bool isIdentifier(const QString& s) {
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+    return re.match(s).hasMatch();
+}
+} // namespace
+
+std::optional<Column> evaluateExpression1D(const Document& doc, const QString& expr,
+                                           QStringList& log) {
+    if (expr.isEmpty())
+        return std::nullopt;
+    if (const auto d = doc.evaluated(expr)) {
+        if (const auto* d1 = dynamic_cast<const Dataset1D*>(d.get()))
+            return d1->data();
+        // numeric in Veusz, displayed as dates
+        if (const auto* dt = dynamic_cast<const DatasetDateTime*>(d.get()))
+            return dt->data();
+        if (const auto* nd = dynamic_cast<const DatasetND*>(d.get()); nd && nd->shape().size() == 1)
+            return nd->data();
+    }
+    if (isIdentifier(expr))
+        return std::nullopt;
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    if (!evaluator) {
+        log << QStringLiteral("Expression '%1' not evaluated: this build of Feusz has no Python")
+                   .arg(expr);
+        return std::nullopt;
+    }
+    try {
+        return evaluator->evaluate1D(doc, expr, QStringLiteral("data"), {}, log).values;
+    } catch (const Error& e) {
+        log << QStringLiteral("Error evaluating '%1': '%2'").arg(expr, e.message());
+        return std::nullopt;
+    }
+}
+
 DatasetExpression::DatasetExpression(Parts parts, QVariant parametric)
     : m_parts(std::move(parts)), m_parametric(std::move(parametric)) {}
 
@@ -157,8 +194,7 @@ std::shared_ptr<const Dataset> Dataset2DExpression::compute(const Document& doc,
         }
     }
     // any other name is not a dataset (yet): nothing, without an error
-    static const QRegularExpression identifier(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
-    if (identifier.match(m_expr).hasMatch())
+    if (isIdentifier(m_expr))
         return emptyGrid();
     return Derived2D::compute(doc, log);
 }

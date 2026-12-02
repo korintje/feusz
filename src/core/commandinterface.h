@@ -68,6 +68,22 @@ public:
                            const QString& negerr = {}, const QString& poserr = {},
                            bool linked = false, const QVariant& parametric = {});
 
+    // CreateHistogram(inexpr, outbinsds, outvalsds, binparams=None,
+    // binmanual=None, method='counts', cumulative='none', errors=False):
+    // bin positions and values of a histogram of an expression. An empty
+    // output name makes no dataset.
+    void CreateHistogram(const QString& inexpr, const QString& outbinsds,
+                         const QString& outvalsds, const QVariant& binparams = {},
+                         const QVariant& binmanual = {},
+                         const QString& method = QStringLiteral("counts"),
+                         const QString& cumulative = QStringLiteral("none"), bool errors = false);
+    // FilterDatasets(filterexpr, dataset_list, prefix='', suffix='',
+    // invert=False, replaceblanks=False): the datasets filtered by an
+    // expression, named prefix + name + suffix.
+    void FilterDatasets(const QString& filterexpr, const QStringList& datasets,
+                        const QString& prefix = {}, const QString& suffix = {},
+                        bool invert = false, bool replaceblanks = false);
+
     // SetData2DXYFunc(name, xstep, ystep, expr, linked=False): z = expr
     // of x and y, with (min, max, step) for x and y.
     void SetData2DXYFunc(const QString& name, const QVariant& xstep, const QVariant& ystep,
