@@ -29,6 +29,13 @@ struct RenderResult {
     QStringList skippedTypes; // widget types not drawn yet, sorted
 };
 
-RenderResult renderPage(const Document& doc, const Widget& page);
+class TextMetrics;
+
+struct RenderOptions {
+    // font metrics for text layout; null for the real fonts
+    const TextMetrics* metrics = nullptr;
+};
+
+RenderResult renderPage(const Document& doc, const Widget& page, const RenderOptions& options = {});
 
 } // namespace feusz::render

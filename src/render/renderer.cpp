@@ -37,7 +37,11 @@ using Bounds = QRectF;
 
 class PageRenderer {
 public:
-    PageRenderer(const Document& doc, QSizeF size) : m_ctx(doc, size), m_out(size) {}
+    PageRenderer(const Document& doc, QSizeF size, const RenderOptions& options)
+        : m_ctx(doc, size), m_out(size) {
+        if (options.metrics)
+            m_ctx.setMetrics(*options.metrics);
+    }
 
     RenderResult finish() {
         while (m_out.openClips() > 0)
@@ -46,26 +50,138 @@ public:
     }
 
     // Veusz Widget.draw(): the widget, then its children in reverse order
-    // (the first child is drawn last, on top)
-    void draw(const Widget& w, const Bounds& parent) {
+    // (the first child is drawn last, on top). `outer` is the space axes
+    // may spread into.
+    void draw(const Widget& w, const Bounds& parent, const Bounds& outer) {
         if (settingBool(w.settings(), QStringLiteral("hide")))
             return;
         const QString type = w.typeName();
         Bounds bounds = parent;
-        if (type == QLatin1String("page"))
+        if (type == QLatin1String("page")) {
             bounds = drawPage(w);
-        else if (type == QLatin1String("graph"))
+            drawChildren(w, bounds, bounds);
+            return;
+        }
+        if (type == QLatin1String("grid")) {
+            drawGrid(w, parent);
+            return;
+        }
+        if (type == QLatin1String("graph"))
             bounds = drawGraph(w, parent);
         else
             m_skipped.insert(type);
-        drawChildren(w, bounds);
+        drawChildren(w, bounds, outer);
     }
 
 private:
-    void drawChildren(const Widget& w, const Bounds& bounds) {
+    static bool isAxis(const Widget& w) {
+        const QString t = w.typeName();
+        return t == QLatin1String("axis") || t == QLatin1String("axis-broken") ||
+               t == QLatin1String("axis-function");
+    }
+
+    void drawChildren(const Widget& w, const Bounds& bounds, const Bounds& outer) {
         const auto& children = w.children();
         for (auto it = children.rbegin(); it != children.rend(); ++it)
-            draw(**it, bounds);
+            draw(**it, bounds, outer);
+    }
+
+    // Veusz Widget.computeBounds(): the parent's bounds less the margins
+    Bounds withMargins(const SettingsGroup& s, const Bounds& parent) const {
+        return Bounds(QPointF(parent.left() + m_ctx.distance(s, QStringLiteral("leftMargin")),
+                              parent.top() + m_ctx.distance(s, QStringLiteral("topMargin"))),
+                      QPointF(parent.right() - m_ctx.distance(s, QStringLiteral("rightMargin")),
+                              parent.bottom() - m_ctx.distance(s, QStringLiteral("bottomMargin"))));
+    }
+
+    static std::vector<double> scalings(const SettingsGroup& s, const QString& name, int n) {
+        std::vector<double> out;
+        if (const Setting* st = s.setting(name))
+            for (const QVariant& v : st->value().toList())
+                if (int(out.size()) < n)
+                    out.push_back(v.toDouble());
+        while (int(out.size()) < n)
+            out.push_back(1.0);
+        return out;
+    }
+
+    // Veusz Grid.draw(): children other than axes in cells, row by row
+    void drawGrid(const Widget& grid, const Bounds& parent) {
+        const SettingsGroup& s = grid.settings();
+        const int columns = int(settingNumber(s, QStringLiteral("columns"), 2));
+        std::vector<const Widget*> children;
+        for (const auto& c : grid.children())
+            if (!isAxis(*c))
+                children.push_back(c.get());
+
+        // Veusz _gridengine with 1x1 blocks
+        std::vector<std::pair<int, int>> cells; // (column, row)
+        int col = 0, row = 0, ncols = 0;
+        for (size_t i = 0; i < children.size(); ++i) {
+            if (col + 1 > columns && columns >= 1) {
+                col = 0;
+                ++row;
+            }
+            cells.emplace_back(col, row);
+            ncols = std::max(ncols, col + 1);
+            ++col;
+        }
+        const int nrows = cells.empty() ? 0 : cells.back().second + 1;
+        if (ncols == 0 || nrows == 0)
+            return;
+
+        auto starts = [](const std::vector<double>& scale) {
+            double total = 0;
+            for (double v : scale)
+                total += v;
+            if (total == 0)
+                total = 1;
+            std::vector<double> out{0};
+            double last = 0;
+            for (double v : scale)
+                out.push_back(last += v / total);
+            return out;
+        };
+        const auto startcols = starts(scalings(s, QStringLiteral("scaleCols"), ncols));
+        const auto startrows = starts(scalings(s, QStringLiteral("scaleRows"), nrows));
+
+        const Bounds bounds = withMargins(s, parent);
+        for (size_t i = 0; i < children.size(); ++i) {
+            const auto [cx, cy] = cells[i];
+            double intmargin = m_ctx.distance(s, QStringLiteral("internalMargin"));
+            double dx = bounds.width(), dy = bounds.height();
+            const double marx = intmargin * std::max(0, ncols - 1);
+            const double mary = intmargin * std::max(0, nrows - 1);
+            if (dx > marx && dy > mary) {
+                dx -= marx;
+                dy -= mary;
+            } else {
+                intmargin = 0;
+            }
+            const double x0 = bounds.left() + dx * startcols[size_t(cx)] + intmargin * cx;
+            const double y0 = bounds.top() + dy * startrows[size_t(cy)] + intmargin * cy;
+            const double x1 = bounds.left() + dx * startcols[size_t(cx) + 1] + intmargin * cx;
+            const double y1 = bounds.top() + dy * startrows[size_t(cy) + 1] + intmargin * cy;
+            const Bounds cell(QPointF(x0, y0), QPointF(x1, y1));
+            double ox0 = x0, oy0 = y0, ox1 = x1, oy1 = y1;
+            if (cx > 0)
+                ox0 -= intmargin / 2;
+            if (cy > 0)
+                oy0 -= intmargin / 2;
+            if (cx < ncols - 1)
+                ox1 += intmargin / 2;
+            if (cy < nrows - 1)
+                oy1 += intmargin / 2;
+            if (cx == 0)
+                ox0 = parent.left();
+            if (cy == 0)
+                oy0 = parent.top();
+            if (cx == ncols - 1)
+                ox1 = parent.right();
+            if (cy == nrows - 1)
+                oy1 = parent.bottom();
+            draw(*children[i], cell, Bounds(QPointF(ox0, oy0), QPointF(ox1, oy1)));
+        }
     }
 
     // Veusz Page.draw()
@@ -83,11 +199,7 @@ private:
     // Veusz Graph.draw(): margins, aspect ratio, background and border
     Bounds drawGraph(const Widget& graph, const Bounds& parent) {
         const SettingsGroup& s = graph.settings();
-        Bounds b(QPointF(parent.left() + m_ctx.distance(s, QStringLiteral("leftMargin")),
-                         parent.top() + m_ctx.distance(s, QStringLiteral("topMargin"))),
-                 QPointF(parent.right() - m_ctx.distance(s, QStringLiteral("rightMargin")),
-                         parent.bottom() - m_ctx.distance(s, QStringLiteral("bottomMargin"))));
-        b = adjustForAspect(s, b);
+        const Bounds b = adjustForAspect(s, withMargins(s, parent));
         QPainterPath path;
         path.addRect(b);
         const SettingsGroup* bg = s.group(QStringLiteral("Background"));
@@ -125,9 +237,10 @@ private:
 
 } // namespace
 
-RenderResult renderPage(const Document& doc, const Widget& page) {
-    PageRenderer r(doc, pageSize(doc, page));
-    r.draw(page, QRectF(QPointF(0, 0), pageSize(doc, page)));
+RenderResult renderPage(const Document& doc, const Widget& page, const RenderOptions& options) {
+    PageRenderer r(doc, pageSize(doc, page), options);
+    const QRectF all(QPointF(0, 0), pageSize(doc, page));
+    r.draw(page, all, all);
     return r.finish();
 }
 

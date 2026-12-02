@@ -11,6 +11,7 @@
 #include "render/style.h"
 #include "render/svgwriter.h"
 #include "render/text.h"
+#include "veuszcompare.h"
 
 #include <QDir>
 #include <QPainter>
@@ -419,6 +420,59 @@ private slots:
         QVERIFY(!tester.willOverlap(RotatedRect{11, 0, 10, 10, 0}));
         // a diamond fits in the corner gap of a square
         QVERIFY(!tester.willOverlap(RotatedRect{11, 11, 10, 10, std::numbers::pi / 4}));
+    }
+
+    // plan §10.3: the first page of each bundled example, laid out with
+    // Veusz' self-test metrics, against Veusz' own self-test rendering.
+    // Everything Feusz draws must be found there; how much of Veusz'
+    // drawing Feusz covers is reported (FEUSZ_COMPARE_VERBOSE=1 for
+    // details).
+    void veuszComparison() {
+        const QDir golden(QStringLiteral(FEUSZ_GOLDEN_DIR));
+        const QStringList files =
+            golden.entryList({QStringLiteral("*.selftest")}, QDir::Files, QDir::Name);
+        QVERIFY(files.size() > 30);
+        const bool verbose = qEnvironmentVariableIsSet("FEUSZ_COMPARE_VERBOSE");
+        int feuszTotal = 0, veuszTotal = 0, matchedTotal = 0, compared = 0;
+        QStringList problems;
+        for (const QString& f : files) {
+            const QString name = f.chopped(QStringLiteral(".selftest").size());
+            Document doc;
+            if (!loadDocumentFile(doc, golden.filePath(name + QStringLiteral(".vsz"))).ok)
+                continue; // Python programs need the runtime
+            const auto ps = pages(doc);
+            if (ps.empty())
+                continue;
+            QFile file(golden.filePath(f));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QString error;
+            const auto veusz = test::veuszUnits(file.readAll(), &error);
+            QVERIFY2(error.isEmpty(), qPrintable(f + QStringLiteral(": ") + error));
+            RenderOptions options;
+            options.metrics = &selfTestMetrics();
+            const auto feusz = test::listUnits(renderPage(doc, *ps[0], options).list);
+            const test::Comparison c = test::compareUnits(feusz, veusz);
+            ++compared;
+            feuszTotal += c.feuszUnits;
+            veuszTotal += c.veuszUnits;
+            matchedTotal += c.matched;
+            if (!c.unmatched.isEmpty())
+                problems << name + QStringLiteral(": ") + c.unmatched.first();
+            if (verbose) {
+                qInfo("%s: %d/%d Veusz units drawn, %d Feusz units unmatched", qPrintable(name),
+                      c.matched, c.veuszUnits, int(c.unmatched.size()));
+                for (const QString& u : c.unmatched)
+                    qInfo("  unmatched %s", qPrintable(u));
+                for (const QString& m : c.missing)
+                    qInfo("  missing %s", qPrintable(m));
+            }
+        }
+        qInfo("Veusz comparison: %d documents, %d of %d Veusz units drawn (%.1f%%), %d Feusz "
+              "units unmatched",
+              compared, matchedTotal, veuszTotal, 100.0 * matchedTotal / std::max(1, veuszTotal),
+              feuszTotal - matchedTotal);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1Char('\n'))));
+        QVERIFY(compared > 30);
     }
 
     // every bundled example renders without problems
