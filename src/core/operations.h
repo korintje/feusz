@@ -6,6 +6,7 @@
 // Operations refer to widgets and settings by *path*, never by pointer,
 // so that they stay valid while other operations are undone and redone.
 
+#include "core/dataset.h"
 #include "core/setting.h"
 
 #include <QList>
@@ -13,7 +14,9 @@
 #include <QString>
 #include <QVariant>
 
+#include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace feusz {
@@ -119,6 +122,41 @@ private:
     SettingState m_new;
     SettingState m_old;
     bool m_ignored = false;
+};
+
+// Set, replace or delete datasets (Veusz OperationDatasetSet,
+// OperationDatasetDelete and the data import operations). A new dataset
+// starts without tags; nullptr deletes the dataset.
+class OperationDatasetsSet final : public Operation {
+public:
+    using Datasets = std::map<QString, std::shared_ptr<const Dataset>>;
+    explicit OperationDatasetsSet(Datasets datasets, QString descr = QStringLiteral("set dataset"));
+    static std::unique_ptr<OperationDatasetsSet> one(const QString& name,
+                                                     std::shared_ptr<const Dataset> ds);
+    static std::unique_ptr<OperationDatasetsSet> remove(const QString& name);
+
+    QString description() const override { return m_descr; }
+    QVariant apply(Document& doc) override; // returns the sorted names
+    void revert(Document& doc) override;
+
+private:
+    Datasets m_new;
+    QString m_descr;
+    std::map<QString, std::optional<DatasetEntry>> m_old;
+};
+
+// Add a tag to datasets (Veusz OperationDataTag).
+class OperationDataTag final : public Operation {
+public:
+    OperationDataTag(QString tag, QStringList names) : m_tag(std::move(tag)), m_names(std::move(names)) {}
+    QString description() const override { return QStringLiteral("add dataset tags"); }
+    QVariant apply(Document& doc) override;
+    void revert(Document& doc) override;
+
+private:
+    QString m_tag;
+    QStringList m_names;
+    QStringList m_tagged; // datasets that did not have the tag
 };
 
 // Several operations applied and undone as one (OperationMultiple).

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/dataset.h"
 #include "core/operations.h"
 #include "core/spec.h"
 #include "core/widget.h"
@@ -9,6 +10,8 @@
 #include <QString>
 
 #include <deque>
+#include <map>
+#include <optional>
 #include <memory>
 
 namespace feusz {
@@ -25,7 +28,7 @@ struct ResolvedNode {
     }
 };
 
-// A Feusz document: widget tree, stylesheet and undo history.
+// A Feusz document: widget tree, stylesheet, datasets and undo history.
 //
 // All modifications must go through applyOperation() so that they are
 // undoable and observers are notified. The document is not thread-safe;
@@ -82,9 +85,16 @@ public:
     // feusz::Error for unsupported levels. Not undoable.
     void setCompatLevel(int level);
 
+    // Datasets by name, sorted (Veusz Document.data).
+    const std::map<QString, DatasetEntry>& datasets() const { return m_data; }
+    std::shared_ptr<const Dataset> dataset(const QString& name) const;
+    // Low-level replacement used by operations: set or (nullopt) remove.
+    // Use OperationDatasetsSet & co. so that changes are undoable.
+    void replaceDatasetEntry(const QString& name, std::optional<DatasetEntry> entry);
+
     // Statements of a loaded file that Feusz does not model yet (dataset
-    // import and definitions), kept verbatim so that saving does not lose
-    // them. Temporary until the data model lands.
+    // expressions, file imports, plugins, definitions), kept verbatim so
+    // that saving does not lose them. Temporary until those are modelled.
     const QStringList& preservedStatements() const { return m_preserved; }
     void setPreservedStatements(QStringList statements) { m_preserved = std::move(statements); }
     void setModified(bool modified);
@@ -115,6 +125,7 @@ private:
     quint64 m_changeset = 0;
     int m_compatLevel = 0;
     QStringList m_preserved;
+    std::map<QString, DatasetEntry> m_data;
     quint64 m_savedChangeset = 0;
 };
 

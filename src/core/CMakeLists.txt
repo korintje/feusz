@@ -9,6 +9,9 @@ add_library(feusz_core STATIC
     commandinterface.h commandinterface.cpp
     vszreader.h vszreader.cpp
     vszwriter.h vszwriter.cpp
+    dataset.h dataset.cpp
+    dates.h dates.cpp
+    simpleread.h simpleread.cpp
 )
 add_library(Feusz::core ALIAS feusz_core)
 
