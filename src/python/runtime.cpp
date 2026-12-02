@@ -476,9 +476,19 @@ public:
         Result1D out;
         out.scalar = nb::cast<bool>(r[1]);
         const nb::bytes b = nb::borrow<nb::bytes>(r[2]);
-        out.values.resize(b.size() / sizeof(double));
-        if (!out.values.empty())
-            std::memcpy(out.values.data(), b.c_str(), out.values.size() * sizeof(double));
+        Column all(b.size() / sizeof(double));
+        if (!all.empty())
+            std::memcpy(all.data(), b.c_str(), all.size() * sizeof(double));
+        const size_t rows = std::max<size_t>(1, nb::cast<size_t>(r[4]));
+        const size_t n = all.size() / rows;
+        auto row = [&](size_t i) { return Column(all.begin() + i * n, all.begin() + (i + 1) * n); };
+        out.values = row(0);
+        if (rows == 2) {
+            out.serr = row(1);
+        } else if (rows == 3) {
+            out.perr = row(1);
+            out.nerr = row(2);
+        }
         return out;
     }
 

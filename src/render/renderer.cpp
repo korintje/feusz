@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/renderer.h"
 
+#include "render/axis.h"
+#include "render/plotters.h"
 #include "render/style.h"
 
 #include "core/document.h"
 #include "core/setting.h"
 #include "core/widget.h"
 
+#include <functional>
+#include <map>
+#include <memory>
 #include <set>
 
 namespace feusz::render {
@@ -58,6 +63,7 @@ public:
         const QString type = w.typeName();
         Bounds bounds = parent;
         if (type == QLatin1String("page")) {
+            findAxisRanges(w);
             bounds = drawPage(w);
             drawChildren(w, bounds, bounds);
             return;
@@ -66,10 +72,16 @@ public:
             drawGrid(w, parent);
             return;
         }
-        if (type == QLatin1String("graph"))
-            bounds = drawGraph(w, parent);
-        else
-            m_skipped.insert(type);
+        if (type == QLatin1String("graph")) {
+            drawGraph(w, parent, outer);
+            return;
+        }
+        if (isAxisWidget(w)) {
+            if (Axis* a = drawableAxis(w))
+                a->draw(m_out, parent, outer);
+            return;
+        }
+        m_skipped.insert(type);
         drawChildren(w, bounds, outer);
     }
 
@@ -196,10 +208,127 @@ private:
         return bounds;
     }
 
-    // Veusz Graph.draw(): margins, aspect ratio, background and border
-    Bounds drawGraph(const Widget& graph, const Bounds& parent) {
+    // Veusz AxisDependHelper (page.py): the automatic ranges of the axes
+    // from the data of the plotters using them. Axes whose range depends
+    // on a plotter Feusz cannot measure yet are not drawn.
+    void findAxisRanges(const Widget& page) {
+        struct Dep {
+            const Widget* plotter;
+            QString dep;
+        };
+        std::vector<std::pair<const Widget*, std::vector<Dep>>> deps;
+        std::function<void(const Widget&)> search = [&](const Widget& w) {
+            if (isPlotter(w)) {
+                for (const auto& [axname, dep] : affectedAxes(w)) {
+                    const Widget* axis = lookupAxis(w, axname);
+                    if (!axis)
+                        continue;
+                    Axis* a = axisFor(*axis);
+                    if (!a || !a->usesAutoRange())
+                        continue;
+                    auto it = std::find_if(deps.begin(), deps.end(),
+                                           [&](const auto& d) { return d.first == axis; });
+                    if (it == deps.end()) {
+                        deps.emplace_back(axis, std::vector<Dep>{});
+                        it = deps.end() - 1;
+                    }
+                    it->second.push_back(Dep{&w, dep});
+                }
+            } else if (isAxisWidget(w)) {
+                axisFor(w);
+            }
+            for (const auto& c : w.children())
+                search(*c);
+        };
+        search(page);
+        for (const auto& [axisWidget, list] : deps) {
+            Axis* a = axisFor(*axisWidget);
+            std::array<double, 2> range = kDefaultRange;
+            for (const Dep& d : list) {
+                if (settingBool(d.plotter->settings(), QStringLiteral("hide")))
+                    continue;
+                if (!plotterRange(m_ctx.document(), *d.plotter, d.dep, a->log(), range))
+                    m_unknownRange[axisWidget] = d.plotter->typeName();
+            }
+            if (range != kDefaultRange)
+                a->setAutoRange(range);
+        }
+    }
+
+    Axis* axisFor(const Widget& w) {
+        auto it = m_axes.find(&w);
+        if (it == m_axes.end())
+            it = m_axes.emplace(&w, std::make_unique<Axis>(m_ctx, w)).first;
+        return it->second.get();
+    }
+
+    // The axis, if Feusz can draw it (otherwise it is reported)
+    Axis* drawableAxis(const Widget& w) {
+        Axis* a = axisFor(w);
+        QString why = a->unsupported();
+        if (why.isEmpty() && m_unknownRange.count(&w))
+            why = QStringLiteral("axis (range from %1)").arg(m_unknownRange.at(&w));
+        if (!why.isEmpty()) {
+            m_skipped.insert(why);
+            return nullptr;
+        }
+        return a;
+    }
+
+    // Veusz Graph.draw(): margins, aspect ratio, background and border;
+    // grid lines, children, axes
+    void drawGraph(const Widget& graph, const Bounds& parent, const Bounds& outer) {
         const SettingsGroup& s = graph.settings();
         const Bounds b = adjustForAspect(s, withMargins(s, parent));
+        drawGraphFrame(s, b);
+
+        // the axes of the plotters, and the graph's own axes, by name
+        std::map<QString, const Widget*> axestodraw;
+        for (const auto& c : graph.children()) {
+            if (isPlotter(*c)) {
+                for (const QString& name : plotterAxes(*c))
+                    if (const Widget* a = lookupAxis(*c, name))
+                        axestodraw[name] = a;
+            } else if (isAxisWidget(*c)) {
+                axestodraw[c->name()] = c.get();
+            }
+        }
+        // in reverse order of name, as Veusz
+        // (all of them count for the auto mirror, even those not drawn)
+        std::vector<Axis*> axes, allAxes;
+        for (auto it = axestodraw.rbegin(); it != axestodraw.rend(); ++it) {
+            allAxes.push_back(axisFor(*it->second));
+            if (Axis* a = drawableAxis(*it->second))
+                axes.push_back(a);
+        }
+        for (Axis* a : axes)
+            a->drawGrid(m_out, b, false);
+
+        std::set<const Axis*> drawn;
+        const auto& children = graph.children();
+        for (auto it = children.rbegin(); it != children.rend(); ++it) {
+            const Widget& c = **it;
+            if (isAxisWidget(c)) {
+                if (Axis* a = drawableAxis(c)) {
+                    a->draw(m_out, b, outer);
+                    drawn.insert(a);
+                    a->drawAutoMirror(m_out, b, allAxes);
+                }
+            } else {
+                draw(c, b, outer);
+            }
+        }
+        for (Axis* a : axes)
+            a->drawGrid(m_out, b, true);
+        for (Axis* a : axes) {
+            if (!drawn.count(a)) {
+                a->draw(m_out, b, outer);
+                a->drawAutoMirror(m_out, b, allAxes);
+            }
+        }
+    }
+
+    void drawGraphFrame(const SettingsGroup& s, const Bounds& b) {
         QPainterPath path;
         path.addRect(b);
         const SettingsGroup* bg = s.group(QStringLiteral("Background"));
@@ -209,7 +338,6 @@ private:
             m_ctx.fillPath(m_out, *bg, path, outline);
         else if (outline)
             m_out.strokePath(path, *outline);
-        return b;
     }
 
     // Veusz Graph.adjustBoundsForAspect()
@@ -233,6 +361,8 @@ private:
     Context m_ctx;
     DisplayList m_out;
     std::set<QString> m_skipped;
+    std::map<const Widget*, std::unique_ptr<Axis>> m_axes;
+    std::map<const Widget*, QString> m_unknownRange;
 };
 
 } // namespace

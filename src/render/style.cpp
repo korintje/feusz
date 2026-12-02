@@ -8,6 +8,7 @@
 #include "core/setting.h"
 #include "core/widget.h"
 
+#include <QLocale>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -212,6 +213,15 @@ double settingNumber(const SettingsGroup& group, const QString& name, double def
 Context::Context(const Document& doc, QSizeF pageSize)
     : m_doc(doc), m_page(pageSize), m_colors(doc), m_metrics(&fontMetrics()) {}
 
+QChar Context::decimalPoint() const {
+    // Veusz uses the system locale unless the document asks for English
+    if (const Setting* s = m_doc.root()->settings().setting(QStringLiteral("englishlocale")))
+        if (s->value().toBool())
+            return QLatin1Char('.');
+    const QString dp = QLocale::system().decimalPoint();
+    return dp.size() == 1 ? dp.at(0) : QLatin1Char('.');
+}
+
 Font Context::font(const SettingsGroup& text) const {
     Font f;
     f.family = settingString(text, QStringLiteral("font"), f.family);
@@ -257,9 +267,9 @@ Stroke makeStroke(const QColor& color, double width, const QString& style) {
 
 } // namespace
 
-std::optional<Stroke> Context::stroke(const SettingsGroup& line) const {
+std::optional<Stroke> Context::stroke(const SettingsGroup& line, bool ignoreHide) const {
     const int transparency = int(settingNumber(line, QStringLiteral("transparency")));
-    if (settingBool(line, QStringLiteral("hide")) || transparency >= 100)
+    if ((!ignoreHide && settingBool(line, QStringLiteral("hide"))) || transparency >= 100)
         return std::nullopt;
     QColor c = color(settingString(line, QStringLiteral("color"), QStringLiteral("foreground")));
     if (transparency > 0)

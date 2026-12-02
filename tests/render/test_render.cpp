@@ -4,6 +4,8 @@
 #include "core/document.h"
 #include "core/operations.h"
 #include "core/vszreader.h"
+#include "render/axisticks.h"
+#include "render/numberformat.h"
 #include "render/displaylist.h"
 #include "render/export.h"
 #include "render/painter.h"
@@ -12,6 +14,10 @@
 #include "render/svgwriter.h"
 #include "render/text.h"
 #include "veuszcompare.h"
+
+#ifdef FEUSZ_WITH_PYTHON
+#include "python/runtime.h"
+#endif
 
 #include <QDir>
 #include <QPainter>
@@ -56,6 +62,14 @@ double meanDiff(const QImage& a, const QImage& b) {
     return sum / (4.0 * x.width() * x.height());
 }
 
+LoadResult loadExample(Document& doc, const QString& path) {
+#ifdef FEUSZ_WITH_PYTHON
+    return loadDocumentFile(doc, path, python::loadOptions());
+#else
+    return loadDocumentFile(doc, path);
+#endif
+}
+
 DisplayList sampleList(bool withClip = true) {
     DisplayList list(QSizeF(200, 100));
     QPainterPath page;
@@ -96,6 +110,12 @@ class TestRender : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase() {
+#ifdef FEUSZ_WITH_PYTHON
+        python::installExpressionEvaluator();
+#endif
+    }
+
     void distances() {
         const double maxdim = 500;
         QCOMPARE(distanceToPt(QStringLiteral("1cm"), maxdim).value(), 720.0 / 25.4);
@@ -283,9 +303,9 @@ private slots:
         const double cm = 720.0 / 25.4;
         QCOMPARE(pageSize(doc, *ps[0]), QSizeF(10 * cm, 5 * cm));
         const RenderResult page = renderPage(doc, *ps[0]);
-        QCOMPARE(page.skippedTypes, QStringList{QStringLiteral("axis")});
+        QCOMPARE(page.skippedTypes, QStringList{});
         const auto& items = page.list.items();
-        QCOMPARE(items.size(), size_t(2));
+        QVERIFY(items.size() > 2); // then the axis
         const auto& bg = std::get<PathItem>(items[0]);
         QCOMPARE(bg.fill->color, QColor(QStringLiteral("#377eb8")));
         QCOMPARE(bg.path.boundingRect(), QRectF(0, 0, 10 * cm, 5 * cm));
@@ -306,6 +326,53 @@ private slots:
         const RenderResult sq = renderPage(doc, *pages(doc)[0]);
         const auto& f2 = std::get<PathItem>(sq.list.items().back());
         QCOMPARE(f2.path.boundingRect(), QRectF(2.5 * cm, 0, 5 * cm, 5 * cm));
+    }
+
+    // Veusz AxisTicks
+    void axisTicks() {
+        AxisTicks t;
+        t.minval = 0;
+        t.maxval = 1;
+        t.compute();
+        QCOMPARE(t.tickvals.size(), size_t(6)); // 0, 0.2, ... 1
+        QCOMPARE(t.tickvals[1], 0.2);
+        QCOMPARE(t.minorticks.size(), size_t(21)); // every 0.05
+
+        // extended to the next tick
+        AxisTicks e;
+        e.minval = 0.03;
+        e.maxval = 0.97;
+        e.extendmin = e.extendmax = true;
+        e.compute();
+        QCOMPARE(e.minval, 0.0);
+        QCOMPARE(e.maxval, 1.0);
+
+        AxisTicks l;
+        l.minval = 1;
+        l.maxval = 1000;
+        l.logaxis = true;
+        l.compute();
+        QCOMPARE(l.tickvals.size(), size_t(4));
+        QVERIFY(qFuzzyCompare(l.tickvals[3], 1000.0));
+        QCOMPARE(l.minorticks.size(), size_t(3 * 8)); // 2..9 in each decade
+    }
+
+    // Veusz formatNumber()
+    void numberFormat() {
+        const QString minus = QString(QChar(0x2212));
+        QCOMPARE(formatNumber(0.5, QStringLiteral("%Vg")), QStringLiteral("0.5"));
+        QCOMPARE(formatNumber(-2, QStringLiteral("%Vg")), minus + QStringLiteral("2"));
+        QCOMPARE(formatNumber(1e5, QStringLiteral("%Vg")), QStringLiteral("10^{5}"));
+        QCOMPARE(formatNumber(1e-3, QStringLiteral("%Vg")), QStringLiteral("10^{") + minus + QStringLiteral("3}"));
+        QCOMPARE(formatNumber(25000, QStringLiteral("%Vg")),
+                 QStringLiteral("2.5") + QChar(0x00d7) + QStringLiteral("10^{4}"));
+        QCOMPARE(formatNumber(1500, QStringLiteral("%Ve")),
+                 QStringLiteral("1.5") + QChar(0x00d7) + QStringLiteral("10^{3}"));
+        QCOMPARE(formatNumber(1500, QStringLiteral("%VE")), QStringLiteral("1.5k"));
+        QCOMPARE(formatNumber(3.14159, QStringLiteral("%.2f m")), QStringLiteral("3.14 m"));
+        QCOMPARE(formatNumber(0.5, QStringLiteral("%g"), QLatin1Char(',')), QStringLiteral("0,5"));
+        QCOMPARE(formatNumber(7.9, QStringLiteral("%d%%")), QStringLiteral("7%"));
+        QCOMPARE(formatNumber(1, QStringLiteral("%x")), QStringLiteral("FormatError"));
     }
 
     void hatching() {
@@ -438,7 +505,7 @@ private slots:
         for (const QString& f : files) {
             const QString name = f.chopped(QStringLiteral(".selftest").size());
             Document doc;
-            if (!loadDocumentFile(doc, golden.filePath(name + QStringLiteral(".vsz"))).ok)
+            if (!loadExample(doc, golden.filePath(name + QStringLiteral(".vsz"))).ok)
                 continue; // Python programs need the runtime
             const auto ps = pages(doc);
             if (ps.empty())

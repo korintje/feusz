@@ -334,22 +334,56 @@ def _evaluate(ctx, names, trusted, expr, part, parametric=None):
             env['t'] = N.array([p[0]])
     return eval(code, env)
 
+def _numeric_rows(vals):
+    """Veusz _returnNumericDataset() for 1D: the rows (data), (data,
+    serr) or (data, perr, nerr) of an evaluated value."""
+    import numpy as N
+    try:
+        arr = N.array(vals, dtype=N.float64)
+    except (ValueError, TypeError):
+        vals = list(vals)
+        vals[0] = N.array(vals[0])
+        minlen = len(vals[0])
+        if len(vals) in (2, 3):
+            for i in range(1, len(vals)):
+                if N.isscalar(vals[i]):
+                    vals[i] = N.zeros(minlen) + vals[i]
+                else:
+                    vals[i] = N.array(vals[i])
+                    if vals[i].ndim != 1:
+                        raise RuntimeError('Could not convert to array')
+                minlen = min(minlen, len(vals[i]))
+            for i in range(len(vals)):
+                vals[i] = vals[i][:minlen]
+        arr = N.array(vals, dtype=N.float64)
+    if arr.ndim == 0:
+        return arr.reshape(1, 1)
+    if arr.ndim == 1:
+        return arr.reshape(1, -1)
+    if arr.ndim == 2 and arr.shape[0] in (2, 3):
+        return arr
+    raise RuntimeError('Expression has wrong dimensions')
+
 def evaluate1d(expr, part, names, imports, definitions, trusted, parametric):
-    """Veusz DatasetExpression._evaluatePart(). Returns (log, scalar,
-    values as float64 bytes, error or None)."""
+    """Veusz DatasetExpression._evaluatePart(), or with part "dataset"
+    Veusz evalDatasetExpression() (a tuple gives error bars). Returns
+    (log, scalar, values as float64 bytes, error or None, rows)."""
     import numpy as N
     ctx, log = _context(bool(trusted), tuple(map(tuple, imports)),
                         tuple(map(tuple, definitions)))
     log = list(log)
     try:
+        if part == 'dataset':
+            out = _numeric_rows(_evaluate(ctx, names, trusted, expr, 'data', None))
+            return (log, False, N.ascontiguousarray(out).tobytes(), None, out.shape[0])
         out = N.array(_evaluate(ctx, names, trusted, expr, part, parametric), N.float64)
         if out.ndim > 1:
             raise RuntimeError('Number of dimensions is not 1')
-        return (log, out.ndim == 0, N.ascontiguousarray(out.ravel()).tobytes(), None)
+        return (log, out.ndim == 0, N.ascontiguousarray(out.ravel()).tobytes(), None, 1)
     except UnsafeExpression as e:
-        return (log, False, b'', 'unsafe expression: %s' % e)
+        return (log, False, b'', 'unsafe expression: %s' % e, 1)
     except Exception as e:
-        return (log, False, b'', str(e))
+        return (log, False, b'', str(e), 1)
 
 def _get_spacing(data):
     """Veusz getSpacing(): (min, max, step, number of steps) of values on a

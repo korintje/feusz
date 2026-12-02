@@ -6,6 +6,10 @@ add_library(feusz_render STATIC
     svgwriter.h svgwriter.cpp
     style.h style.cpp
     text.h text.cpp textsymbols.inc
+    axisticks.h axisticks.cpp
+    numberformat.h numberformat.cpp
+    axis.h axis.cpp
+    plotters.h plotters.cpp
     renderer.h renderer.cpp
     export.h export.cpp
 )
