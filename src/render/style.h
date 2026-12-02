@@ -20,6 +20,9 @@ class SettingsGroup;
 
 namespace feusz::render {
 
+struct Font;
+class TextMetrics;
+
 // Veusz setting.Distance.convertDistance() in points: "1cm", "2pt",
 // "3mm", "1in", "1inch", "1\"", fractions of `maxdim` ("0.1", "10%",
 // "1/10"); a plain number above 1 is points. Displacements may be
@@ -61,6 +64,13 @@ public:
     double distance(const SettingsGroup& group, const QString& name) const;
     QColor color(const QString& name) const { return m_colors.get(name); }
 
+    // Font metrics for laying out text (real fonts unless changed)
+    const TextMetrics& metrics() const { return *m_metrics; }
+    void setMetrics(const TextMetrics& m) { m_metrics = &m; }
+    // Veusz Text.makeQFont(): the font of a Text settings group
+    Font font(const SettingsGroup& text) const;
+    QColor textColor(const SettingsGroup& text) const;
+
     // Veusz Line.makeQPenWHide(): no stroke if hidden or transparent.
     std::optional<Stroke> stroke(const SettingsGroup& line) const;
     // Veusz brushExtFillPath(): fills `path` with a BrushExtended group
@@ -72,6 +82,7 @@ private:
     const Document& m_doc;
     QSizeF m_page;
     DocColors m_colors;
+    const TextMetrics* m_metrics;
 };
 
 // A setting of a group, as a typed value (the defaults of Veusz apply if

@@ -5,6 +5,7 @@ add_library(feusz_render STATIC
     painter.h painter.cpp
     svgwriter.h svgwriter.cpp
     style.h style.cpp
+    text.h text.cpp textsymbols.inc
     renderer.h renderer.cpp
     export.h export.cpp
 )

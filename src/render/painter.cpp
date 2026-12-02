@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/painter.h"
 
+#include "render/text.h"
+
 #include <QPaintDevice>
 #include <QPainter>
 
@@ -32,17 +34,12 @@ QPen toQPen(const Stroke& s) {
 
 namespace {
 
-QFont toQFont(const TextItem& t, const QPaintDevice* device) {
-    QFont font(t.family);
+QFont itemFont(const TextItem& t, const QPaintDevice* device) {
     // QPainter turns point sizes into pixels with the device's resolution
     // before applying the transform, whose user units are already points
     const int dpi = device ? device->logicalDpiY() : 72;
-    font.setPointSizeF(t.size * 72.0 / (dpi > 0 ? dpi : 72));
-    font.setBold(t.bold);
-    font.setItalic(t.italic);
-    font.setUnderline(t.underline);
-    font.setKerning(true);
-    return font;
+    Font f{t.family, t.size * 72.0 / (dpi > 0 ? dpi : 72), t.bold, t.italic, t.underline, t.style};
+    return toQFont(f);
 }
 
 struct Replayer {
@@ -57,7 +54,7 @@ struct Replayer {
         p.save();
         p.translate(item.origin);
         p.rotate(item.angle);
-        p.setFont(toQFont(item, p.device()));
+        p.setFont(itemFont(item, p.device()));
         p.setPen(item.color);
         p.drawText(QPointF(0, 0), item.text);
         p.restore();
