@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace feusz {
@@ -125,6 +126,41 @@ public:
 
 private:
     Column m_data;
+};
+
+// A 2D grid of numbers (Veusz Dataset2D). Row 0 has the lowest y. Each
+// axis has either a (min, max) range, cell edges (n+1 values) or cell
+// centres (n values); evenly spaced edges and centres are turned into
+// ranges, as Veusz does.
+class Dataset2D final : public Dataset {
+public:
+    using Range = std::pair<double, double>;
+    struct Axis {
+        std::optional<Range> range;
+        std::optional<Column> edge, cent;
+    };
+
+    // Throws feusz::Error if the rows differ in length. Lengths and order
+    // of edges and centres are checked by the callers (as in Veusz).
+    Dataset2D(std::vector<Column> rows, std::optional<Range> xrange, std::optional<Range> yrange,
+              std::optional<Column> xedge, std::optional<Column> yedge,
+              std::optional<Column> xcent, std::optional<Column> ycent);
+
+    QString veuszClass() const override { return QStringLiteral("Dataset2D"); }
+    int dimensions() const override { return 2; }
+    QString dataType() const override { return QStringLiteral("numeric"); }
+    qsizetype size() const override { return rowCount() * columnCount(); }
+    QString saveText(const QString& name) const override;
+
+    qsizetype rowCount() const { return qsizetype(m_rows.size()); }
+    qsizetype columnCount() const { return m_rows.empty() ? 0 : qsizetype(m_rows[0].size()); }
+    const std::vector<Column>& rows() const { return m_rows; }
+    const Axis& xAxis() const { return m_x; }
+    const Axis& yAxis() const { return m_y; }
+
+private:
+    std::vector<Column> m_rows;
+    Axis m_x, m_y;
 };
 
 // A dataset in a document with its tags (sorted, unique).

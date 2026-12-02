@@ -207,6 +207,85 @@ QStringList CommandInterface::ImportString(const QString& descriptor, const QStr
     return names.toStringList();
 }
 
+namespace {
+
+std::optional<Dataset2D::Range> toRange(const QVariant& v, const char* what) {
+    const std::optional<Column> c = toColumn(v, what);
+    if (!c)
+        return std::nullopt;
+    if (c->size() != 2)
+        throw Error(QStringLiteral("%1 must be a (min, max) pair").arg(QLatin1String(what)));
+    return Dataset2D::Range((*c)[0], (*c)[1]);
+}
+
+QStringList toNames(const QVariant& v) {
+    if (v.metaType().id() == QMetaType::QString)
+        return {v.toString()};
+    QVariantList items;
+    if (!pySequence(v, &items))
+        throw Error(QStringLiteral("dataset names must be a string or a list of strings"));
+    QStringList names;
+    for (const QVariant& i : items) {
+        if (i.metaType().id() != QMetaType::QString)
+            throw Error(QStringLiteral("dataset names must be a string or a list of strings"));
+        names << i.toString();
+    }
+    return names;
+}
+
+} // namespace
+
+void CommandInterface::SetData2D(const QString& name, const QVariant& data, const QVariant& xrange,
+                                 const QVariant& yrange, const QVariant& xedge,
+                                 const QVariant& yedge, const QVariant& xcent,
+                                 const QVariant& ycent) {
+    QVariantList rowItems;
+    if (!pySequence(data, &rowItems) || rowItems.isEmpty())
+        throw Error(QStringLiteral("SetData2D() needs a 2D array"));
+    std::vector<Column> rows;
+    for (const QVariant& r : rowItems) {
+        if (!pySequence(r))
+            throw Error(QStringLiteral("SetData2D() needs a 2D array"));
+        rows.push_back(*toColumn(r, "data"));
+    }
+    for (const Column& r : rows)
+        if (r.size() != rows.front().size())
+            throw Error(QStringLiteral("SetData2D() needs a 2D array"));
+    const size_t ny = rows.size(), nx = rows.front().size();
+
+    const auto xe = toColumn(xedge, "xedge"), ye = toColumn(yedge, "yedge");
+    const auto xc = toColumn(xcent, "xcent"), yc = toColumn(ycent, "ycent");
+    if ((xe && checkOrder(*xe) != 1) || (ye && checkOrder(*ye) != 1))
+        throw Error(QStringLiteral("xedge and yedge must be ascending, if given"));
+    if ((xc && checkOrder(*xc) != 1) || (yc && checkOrder(*yc) != 1))
+        throw Error(QStringLiteral("xcent and ycent must be ascending, if given"));
+    if ((xe && xe->size() != nx + 1) || (ye && ye->size() != ny + 1))
+        throw Error(QStringLiteral("xedge and yedge lengths must be data shape+1"));
+    if ((xc && xc->size() != nx) || (yc && yc->size() != ny))
+        throw Error(QStringLiteral("xcent and ycent lengths must be data shape"));
+
+    auto ds = std::make_shared<Dataset2D>(std::move(rows), toRange(xrange, "xrange"),
+                                          toRange(yrange, "yrange"), xe, ye, xc, yc);
+    m_doc.applyOperation(OperationDatasetsSet::one(name, std::move(ds)));
+}
+
+QStringList CommandInterface::ImportString2D(const QVariant& datasetnames, const QString& dstring,
+                                             const QVariant& xrange, const QVariant& yrange,
+                                             bool invertrows, bool invertcols, bool transpose) {
+    Read2DOptions opts;
+    opts.xrange = toRange(xrange, "xrange");
+    opts.yrange = toRange(yrange, "yrange");
+    opts.invertRows = invertrows;
+    opts.invertCols = invertcols;
+    opts.transpose = transpose;
+    auto read = read2D(toNames(datasetnames), dstring, opts);
+    OperationDatasetsSet::Datasets sets(read.begin(), read.end());
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(std::move(sets),
+                                                               QStringLiteral("import 2D data")))
+        .toStringList();
+}
+
 void CommandInterface::TagDatasets(const QString& tag, const QVariant& datasets) {
     QVariantList items;
     if (!pySequence(datasets, &items))

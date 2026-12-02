@@ -135,6 +135,90 @@ QString DatasetRange::saveText(const QString& name) const {
 }
 
 // --------------------------------------------------------------------------
+// Dataset2D
+
+namespace {
+
+// Veusz regularGrid(): are the values equally spaced?
+bool regularGrid(const Column& v) {
+    if (v.size() < 2)
+        return false;
+    const double d0 = v[1] - v[0];
+    for (size_t i = 1; i < v.size(); ++i)
+        if (!(std::fabs((v[i] - v[i - 1]) - d0) < d0 * 1e-5))
+            return false;
+    return true;
+}
+
+Dataset2D::Axis makeAxis(std::optional<Dataset2D::Range> range, std::optional<Column> edge,
+                         std::optional<Column> cent, qsizetype npix) {
+    if (edge && regularGrid(*edge)) {
+        range = Dataset2D::Range(edge->front(), edge->back());
+        edge.reset();
+    }
+    if (cent && regularGrid(*cent)) {
+        const double delta = 0.5 * ((*cent)[1] - (*cent)[0]);
+        range = Dataset2D::Range(cent->front() - delta, cent->back() + delta);
+        cent.reset();
+    }
+    Dataset2D::Axis a;
+    if (range)
+        a.range = range;
+    else if (edge)
+        a.edge = std::move(edge);
+    else if (cent)
+        a.cent = std::move(cent);
+    else
+        a.range = Dataset2D::Range(0, double(npix));
+    return a;
+}
+
+QString axisSaveText(const Dataset2D::Axis& a, QChar axis) {
+    auto list = [](const Column& c) {
+        QStringList s;
+        for (double v : c)
+            s << pyFormatE(v);
+        return s.join(QLatin1Char(' '));
+    };
+    if (a.cent)
+        return QStringLiteral("%1cent %2\n").arg(axis, list(*a.cent));
+    if (a.edge)
+        return QStringLiteral("%1edge %2\n").arg(axis, list(*a.edge));
+    return QStringLiteral("%1range %2 %3\n")
+        .arg(axis, pyFormatE(a.range->first), pyFormatE(a.range->second));
+}
+
+} // namespace
+
+Dataset2D::Dataset2D(std::vector<Column> rows, std::optional<Range> xrange,
+                     std::optional<Range> yrange, std::optional<Column> xedge,
+                     std::optional<Column> yedge, std::optional<Column> xcent,
+                     std::optional<Column> ycent)
+    : m_rows(std::move(rows)) {
+    for (const Column& r : m_rows)
+        if (r.size() != m_rows.front().size())
+            throw Error(QStringLiteral("Could not convert data to 2D matrix"));
+    m_x = makeAxis(xrange, std::move(xedge), std::move(xcent), columnCount());
+    m_y = makeAxis(yrange, std::move(yedge), std::move(ycent), rowCount());
+}
+
+// Veusz Dataset2D.saveDataDumpToText()
+QString Dataset2D::saveText(const QString& name) const {
+    QString text = QStringLiteral("ImportString2D(%1, '''\n").arg(pyReprString(name));
+    text += axisSaveText(m_x, QLatin1Char('x'));
+    text += axisSaveText(m_y, QLatin1Char('y'));
+    // datasetAsText(): rows backwards, so the lowest y comes last
+    for (auto it = m_rows.rbegin(); it != m_rows.rend(); ++it) {
+        QStringList vals;
+        for (double v : *it)
+            vals << pyFormatE(v);
+        text += vals.join(QLatin1Char(' ')) + QLatin1Char('\n');
+    }
+    text += QStringLiteral("''')\n");
+    return text;
+}
+
+// --------------------------------------------------------------------------
 // DatasetText
 
 // Veusz DatasetText.saveDataDumpToText()

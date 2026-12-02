@@ -48,6 +48,16 @@ TagDatasets('t0', ['a'])"""),
 SetDataText('x', ['a'])
 TagDatasets('t', ['x', 'y'])
 ImportString('y', '5')"""),
+    ('set2d', r"""SetData2D('a', [[1, 2, 3], [4, 5, 6]])
+SetData2D('b', [[1, 2], [3, 4]], xrange=(0, 1), yrange=[-1, 1.5])
+SetData2D('c', [[1, 2], [3, 4]], xedge=[0, 1, 3], ycent=[1, 2])
+SetData2D('d', [[1, 2], [3, 4]], xcent=[0.5, 1.5], yedge=[0, 0.25, 1])"""),
+    ('import2d', r"""ImportString2D('m', 'xrange 1 2\nyrange 3 4\n1 2 3\n4 5 6\n')
+ImportString2D(['p', 'q'], '1 2\n3 4\n\n# second\n5 6 7\n')
+ImportString2D('r', 'xedge 0 1 5\nycent 2 1\n1 2\n3 4\n', invertrows=True)
+ImportString2D('s', '1 2 3\n4 5 6', transpose=True, xrange=(0, 3))
+ImportString2D('t', 'invertcols\n1 2 3\n4 5 6\n')"""),
+    ('gridatedge', r"""ImportString2D('g', 'gridatedge\n1 2 4\n10 1 2 3\n20 4 5 6\n')"""),
 ]
 
 
@@ -70,7 +80,7 @@ def main():
             ci = document.CommandInterface(doc)
             env = {k: getattr(ci, k) for k in (
                 'ImportString', 'SetData', 'SetDataText', 'SetDataRange',
-                'TagDatasets')}
+                'TagDatasets', 'SetData2D', 'ImportString2D')}
             exec(cmds, env)
             buf = io.StringIO()
             doc.saveToFile(buf)

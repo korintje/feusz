@@ -534,6 +534,7 @@ CommandClass classify(const QString& f) {
         QStringLiteral("Remove"),         QStringLiteral("Rename"),
         QStringLiteral("SetData"),        QStringLiteral("SetDataText"),
         QStringLiteral("SetDataRange"),   QStringLiteral("ImportString"),
+        QStringLiteral("SetData2D"),      QStringLiteral("ImportString2D"),
         QStringLiteral("TagDatasets")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
@@ -597,6 +598,8 @@ public:
         if (!m_values.contains(p))
             return def;
         const QVariant v = m_values.value(p);
+        if (!v.isValid()) // None
+            return def;
         if (v.metaType().id() != QMetaType::Bool && v.metaType().id() != QMetaType::LongLong)
             throw Error(QStringLiteral("%1(): '%2' must be True or False").arg(m_st.function, p));
         return v.toBool();
@@ -699,6 +702,27 @@ void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         ci.ImportString(a.requiredString(QStringLiteral("descriptor")),
                         a.requiredString(QStringLiteral("dstring")),
                         a.optionalBool(QStringLiteral("useblocks"), false));
+    } else if (f == QLatin1String("SetData2D")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("data"), QStringLiteral("xrange"),
+                    QStringLiteral("yrange"), QStringLiteral("xedge"), QStringLiteral("yedge"),
+                    QStringLiteral("xcent"), QStringLiteral("ycent")});
+        strict(a);
+        ci.SetData2D(a.requiredString(QStringLiteral("name")), a.required(QStringLiteral("data")),
+                     a.optional(QStringLiteral("xrange")), a.optional(QStringLiteral("yrange")),
+                     a.optional(QStringLiteral("xedge")), a.optional(QStringLiteral("yedge")),
+                     a.optional(QStringLiteral("xcent")), a.optional(QStringLiteral("ycent")));
+    } else if (f == QLatin1String("ImportString2D")) {
+        Args a(st, {QStringLiteral("datasetnames"), QStringLiteral("dstring"),
+                    QStringLiteral("xrange"), QStringLiteral("yrange"),
+                    QStringLiteral("invertrows"), QStringLiteral("invertcols"),
+                    QStringLiteral("transpose")});
+        strict(a);
+        ci.ImportString2D(a.required(QStringLiteral("datasetnames")),
+                          a.requiredString(QStringLiteral("dstring")),
+                          a.optional(QStringLiteral("xrange")), a.optional(QStringLiteral("yrange")),
+                          a.optionalBool(QStringLiteral("invertrows"), false),
+                          a.optionalBool(QStringLiteral("invertcols"), false),
+                          a.optionalBool(QStringLiteral("transpose"), false));
     } else if (f == QLatin1String("TagDatasets")) {
         Args a(st, {QStringLiteral("tag"), QStringLiteral("datasets")});
         strict(a);
