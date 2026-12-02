@@ -5,8 +5,11 @@
 // (tests/data/data_cases.txt, made by tools/spec_extract/make_data_cases.py).
 #include "core/commandinterface.h"
 #include "core/dates.h"
+#include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/operations.h"
+#include "core/pyrepr.h"
 #include "core/simpleread.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
@@ -20,6 +23,21 @@
 using namespace feusz;
 
 namespace {
+
+const Dataset1D* oneD(const Document& doc, const QString& name) {
+    return dynamic_cast<const Dataset1D*>(doc.evaluated(name).get());
+}
+
+// Equal within rounding, NaN equal to NaN.
+bool near(const Column& a, const Column& b) {
+    if (a.size() != b.size())
+        return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (!(std::isnan(a[i]) && std::isnan(b[i])) &&
+            !(std::abs(a[i] - b[i]) <= 1e-12 * std::max(1.0, std::abs(b[i]))))
+            return false;
+    return true;
+}
 
 struct DataCase {
     QString name, commands, expected;
@@ -197,6 +215,113 @@ private slots:
         QCOMPARE(dateFloatToString(NAN), QStringLiteral("nan"));
         QVERIFY(isDateTime(QStringLiteral("12:00:00")));
         QVERIFY(!isDateTime(QStringLiteral("")));
+    }
+
+    // Veusz DatasetHistoGenerator; the examples check counts and
+    // fractions against Veusz, these the other options
+    void histograms() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{0, 1, 1, 2, 3, qQNaN()});
+        const QVariant bins3 = QVariant::fromValue(PyTuple{{qlonglong(3), qlonglong(0), qlonglong(3), false}});
+        ci.CreateHistogram(QStringLiteral("x"), QStringLiteral("p"), QStringLiteral("h"), bins3);
+        // the last bin holds its right edge; NaN is dropped
+        QVERIFY(near(oneD(doc, QStringLiteral("h"))->data(), {1, 2, 2}));
+        QVERIFY(!oneD(doc, QStringLiteral("h"))->perr());
+        QVERIFY(near(oneD(doc, QStringLiteral("p"))->data(), {0.5, 1.5, 2.5}));
+        QVERIFY(near(*oneD(doc, QStringLiteral("p"))->nerr(), {-0.5, -0.5, -0.5}));
+        QVERIFY(near(*oneD(doc, QStringLiteral("p"))->perr(), {0.5, 0.5, 0.5}));
+        QVERIFY(dataSaveText(doc).contains(
+            QLatin1String("CreateHistogram('x', 'p', 'h', binparams=(3, 0, 3, False), "
+                          "binmanual=None, method='counts', cumulative='none', errors=False)\n")));
+        // the bins dataset is saved by the values dataset only
+        QCOMPARE(dataSaveText(doc).count(QLatin1String("CreateHistogram")), 1);
+
+        ci.CreateHistogram(QStringLiteral("x"), QString(), QStringLiteral("e"), bins3, {},
+                           QStringLiteral("counts"), QStringLiteral("none"), true);
+        QVERIFY(!doc.dataset(QString()));
+        QVERIFY(near(*oneD(doc, QStringLiteral("e"))->perr(),
+                     {1 + std::sqrt(1.75), 1 + std::sqrt(2.75), 1 + std::sqrt(2.75)}));
+        QVERIFY(near(*oneD(doc, QStringLiteral("e"))->nerr(),
+                     {-std::sqrt(0.75), -std::sqrt(1.75), -std::sqrt(1.75)}));
+        ci.CreateHistogram(QStringLiteral("x"), QString(), QStringLiteral("d"), bins3, {},
+                           QStringLiteral("density"));
+        QVERIFY(near(oneD(doc, QStringLiteral("d"))->data(), {0.2, 0.4, 0.4}));
+        ci.CreateHistogram(QStringLiteral("x"), QString(), QStringLiteral("c"), bins3, {},
+                           QStringLiteral("fractions"), QStringLiteral("largetosmall"));
+        QVERIFY(near(oneD(doc, QStringLiteral("c"))->data(), {1.0, 0.8, 0.4}));
+        ci.CreateHistogram(QStringLiteral("x"), QStringLiteral("mp"), QStringLiteral("m"), {},
+                           QVariantList{0, 2, 4});
+        QVERIFY(near(oneD(doc, QStringLiteral("m"))->data(), {3, 2}));
+        QVERIFY(near(oneD(doc, QStringLiteral("mp"))->data(), {1, 3}));
+        ci.SetData(QStringLiteral("y"), QVariantList{2, 50});
+        ci.CreateHistogram(QStringLiteral("y"), QStringLiteral("lp"), QStringLiteral("l"),
+                           QVariant::fromValue(PyTuple{{qlonglong(2), 1.0, 100.0, true}}));
+        QVERIFY(near(oneD(doc, QStringLiteral("lp"))->data(), {std::sqrt(10.0), std::sqrt(1000.0)}));
+        QVERIFY(near(oneD(doc, QStringLiteral("l"))->data(), {1, 1}));
+        // default bins: 10 from the smallest to the largest value
+        ci.CreateHistogram(QStringLiteral("y"), QStringLiteral("ap"), QStringLiteral("a"));
+        QCOMPARE(oneD(doc, QStringLiteral("a"))->data().size(), size_t(10));
+        QVERIFY(dataSaveText(doc).contains(QLatin1String(
+            "CreateHistogram('y', 'ap', 'a', binparams=(10, 'Auto', 'Auto', False), binmanual=None")));
+
+        // the histogram follows its input; undo removes both datasets
+        ci.SetData(QStringLiteral("x"), QVariantList{0.5});
+        QVERIFY(near(oneD(doc, QStringLiteral("h"))->data(), {1, 0, 0}));
+        doc.undo();
+        QVERIFY(near(oneD(doc, QStringLiteral("h"))->data(), {1, 2, 2}));
+        // an input that is not there gives empty datasets
+        ci.CreateHistogram(QStringLiteral("nothing"), QStringLiteral("np"), QStringLiteral("n"));
+        QVERIFY(oneD(doc, QStringLiteral("n"))->data().empty());
+        QVERIFY(oneD(doc, QStringLiteral("np"))->data().empty());
+        doc.undo();
+        QVERIFY(!doc.dataset(QStringLiteral("n")) && !doc.dataset(QStringLiteral("np")));
+    }
+
+    // Veusz DatasetFilterGenerator
+    void filters() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1, 2, 3}, QVariantList{0.1, 0.2, 0.3});
+        ci.SetDataText(QStringLiteral("t"), QVariantList{QStringLiteral("a"), QStringLiteral("b"),
+                                                       QStringLiteral("c"), QStringLiteral("d")});
+        ci.SetData(QStringLiteral("m"), QVariantList{1, 0, qQNaN()});
+        ci.FilterDatasets(QStringLiteral("m"), {QStringLiteral("x"), QStringLiteral("t")},
+                          QStringLiteral("f_"));
+        QVERIFY(near(oneD(doc, QStringLiteral("f_x"))->data(), {1, 3})); // NaN is true
+        QVERIFY(near(*oneD(doc, QStringLiteral("f_x"))->serr(), {0.1, 0.3}));
+        const auto* t = dynamic_cast<const DatasetText*>(doc.evaluated(QStringLiteral("f_t")).get());
+        QVERIFY(t);
+        QCOMPARE(t->data(), (QStringList{QStringLiteral("a"), QStringLiteral("c")}));
+        QCOMPARE(doc.dataset(QStringLiteral("f_t"))->dataType(), QStringLiteral("text"));
+        // one FilterDatasets() for all its outputs
+        QVERIFY(dataSaveText(doc).contains(QLatin1String("FilterDatasets('m', ['t', 'x'], prefix='f_')\n")));
+        QCOMPARE(dataSaveText(doc).count(QLatin1String("FilterDatasets")), 1);
+
+        ci.FilterDatasets(QStringLiteral("m"), {QStringLiteral("x"), QStringLiteral("t")}, {},
+                          QStringLiteral("_b"), false, true);
+        QVERIFY(near(oneD(doc, QStringLiteral("x_b"))->data(), {1, qQNaN(), 3}));
+        QCOMPARE(dynamic_cast<const DatasetText*>(doc.evaluated(QStringLiteral("t_b")).get())->data(),
+                 (QStringList{QStringLiteral("a"), QString(), QStringLiteral("c")}));
+        ci.FilterDatasets(QStringLiteral("m"), {QStringLiteral("x")}, QStringLiteral("i_"), {}, true);
+        QVERIFY(near(oneD(doc, QStringLiteral("i_x"))->data(), {2}));
+        QVERIFY(dataSaveText(doc).contains(QLatin1String(
+            "FilterDatasets('m', ['t', 'x'], suffix='_b', replaceblanks=True)\n")));
+        QVERIFY(dataSaveText(doc).contains(QLatin1String(
+            "FilterDatasets('m', ['x'], prefix='i_', invert=True)\n")));
+
+        // outputs follow the filter; a deleted output leaves the others
+        ci.SetData(QStringLiteral("m"), QVariantList{0, 1, 1});
+        QVERIFY(near(oneD(doc, QStringLiteral("f_x"))->data(), {2, 3}));
+        doc.applyOperation(OperationDatasetsSet::remove(QStringLiteral("f_t")));
+        QVERIFY(dataSaveText(doc).contains(QLatin1String("FilterDatasets('m', ['x'], prefix='f_')\n")));
+
+        // a missing filter gives empty datasets and a message
+        ci.FilterDatasets(QStringLiteral("nothing"), {QStringLiteral("x")}, QStringLiteral("z_"));
+        QVERIFY(oneD(doc, QStringLiteral("z_x"))->data().empty());
+        QVERIFY(doc.evaluationLog(QStringLiteral("z_x")).contains(
+            QStringLiteral("Invalid filter expression: 'nothing'")));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.FilterDatasets(QStringLiteral("m"), {QStringLiteral("x")}));
     }
 };
 

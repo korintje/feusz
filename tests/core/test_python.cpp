@@ -113,12 +113,12 @@ private slots:
         Document doc;
         const LoadResult r = run(doc, QStringLiteral(
             "for i in range(2):\n"
-            "    FilterDatasets('x > %d' % i, ['x'], prefix='f%d' % i)\n"));
+            "    DatasetPlugin('Add', {'ds_in': 'x', 'ds_out': 'f%d' % i, 'value': i})\n"));
         QVERIFY2(r.ok, qPrintable(r.error));
         QCOMPARE(r.preservedCount, 2);
         QCOMPARE(doc.preservedStatements(),
-                 (QStringList{QStringLiteral("FilterDatasets('x > 0', ['x'], prefix='f0')"),
-                              QStringLiteral("FilterDatasets('x > 1', ['x'], prefix='f1')")}));
+                 (QStringList{QStringLiteral("DatasetPlugin('Add', {'ds_in': 'x', 'ds_out': 'f0', 'value': 0})"),
+                              QStringLiteral("DatasetPlugin('Add', {'ds_in': 'x', 'ds_out': 'f1', 'value': 1})")}));
     }
 
     // errors give the document's line, and leave the document empty

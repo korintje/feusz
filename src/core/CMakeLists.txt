@@ -14,6 +14,7 @@ add_library(feusz_core STATIC
     simpleread.h simpleread.cpp
     linkedfile.h linkedfile.cpp
     readcsv.h readcsv.cpp
+    derived.h derived.cpp
     expression.h expression.cpp
     customs.h
 )
