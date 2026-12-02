@@ -218,6 +218,74 @@ void OperationSettingSet::revert(Document& doc) {
 }
 
 // --------------------------------------------------------------------------
+// OperationDatasetsSet
+
+OperationDatasetsSet::OperationDatasetsSet(Datasets datasets, QString descr)
+    : m_new(std::move(datasets)), m_descr(std::move(descr)) {}
+
+std::unique_ptr<OperationDatasetsSet> OperationDatasetsSet::one(const QString& name,
+                                                                std::shared_ptr<const Dataset> ds) {
+    return std::make_unique<OperationDatasetsSet>(Datasets{{name, std::move(ds)}});
+}
+
+std::unique_ptr<OperationDatasetsSet> OperationDatasetsSet::remove(const QString& name) {
+    return std::make_unique<OperationDatasetsSet>(Datasets{{name, nullptr}},
+                                                  QStringLiteral("delete dataset"));
+}
+
+QVariant OperationDatasetsSet::apply(Document& doc) {
+    m_old.clear();
+    QStringList names;
+    for (const auto& [name, ds] : m_new) {
+        if (!ds && !doc.datasets().count(name))
+            throw Error(QStringLiteral("No dataset '%1'").arg(name));
+    }
+    for (const auto& [name, ds] : m_new) {
+        auto it = doc.datasets().find(name);
+        m_old[name] = it == doc.datasets().end() ? std::nullopt
+                                                  : std::optional<DatasetEntry>(it->second);
+        doc.replaceDatasetEntry(name, ds ? std::optional<DatasetEntry>(DatasetEntry{ds, {}})
+                                         : std::nullopt);
+        names << name;
+    }
+    return names;
+}
+
+void OperationDatasetsSet::revert(Document& doc) {
+    for (auto& [name, entry] : m_old)
+        doc.replaceDatasetEntry(name, entry);
+}
+
+// --------------------------------------------------------------------------
+// OperationDataTag
+
+QVariant OperationDataTag::apply(Document& doc) {
+    for (const QString& n : m_names)
+        if (!doc.datasets().count(n))
+            throw Error(QStringLiteral("No dataset '%1'").arg(n));
+    m_tagged.clear();
+    for (const QString& n : m_names) {
+        DatasetEntry e = doc.datasets().at(n);
+        if (!e.tags.contains(m_tag)) {
+            e.tags << m_tag;
+            e.tags.sort();
+            doc.replaceDatasetEntry(n, e);
+            m_tagged << n;
+        }
+    }
+    return {};
+}
+
+void OperationDataTag::revert(Document& doc) {
+    for (const QString& n : m_tagged) {
+        DatasetEntry e = doc.datasets().at(n);
+        e.tags.removeAll(m_tag);
+        doc.replaceDatasetEntry(n, e);
+    }
+    m_tagged.clear();
+}
+
+// --------------------------------------------------------------------------
 // OperationMultiple
 
 OperationMultiple::OperationMultiple(QString descr) : m_descr(std::move(descr)) {}

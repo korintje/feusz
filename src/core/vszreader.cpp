@@ -531,8 +531,11 @@ CommandClass classify(const QString& f) {
     static const QStringList apply = {
         QStringLiteral("SetCompatLevel"), QStringLiteral("Add"),    QStringLiteral("To"),
         QStringLiteral("Set"),            QStringLiteral("SetToReference"),
-        QStringLiteral("Remove"),         QStringLiteral("Rename")};
-    // Data commands: not modelled yet, kept verbatim for saving.
+        QStringLiteral("Remove"),         QStringLiteral("Rename"),
+        QStringLiteral("SetData"),        QStringLiteral("SetDataText"),
+        QStringLiteral("SetDataRange"),   QStringLiteral("ImportString"),
+        QStringLiteral("TagDatasets")};
+    // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
         QStringLiteral("CreateHistogram"), QStringLiteral("DatasetPlugin"),
@@ -586,6 +589,17 @@ public:
                 m_values.insert(k, v);
             }
         }
+    }
+
+    // None if the argument is absent
+    QVariant optional(const QString& p) const { return m_values.value(p); }
+    bool optionalBool(const QString& p, bool def) const {
+        if (!m_values.contains(p))
+            return def;
+        const QVariant v = m_values.value(p);
+        if (v.metaType().id() != QMetaType::Bool && v.metaType().id() != QMetaType::LongLong)
+            throw Error(QStringLiteral("%1(): '%2' must be True or False").arg(m_st.function, p));
+        return v.toBool();
     }
 
     QVariant required(const QString& p) const {
@@ -655,13 +669,76 @@ void apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         strict(a);
         ci.Rename(a.requiredString(QStringLiteral("widget")),
                   a.requiredString(QStringLiteral("newname")));
+    } else if (f == QLatin1String("SetData")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("val"), QStringLiteral("symerr"),
+                    QStringLiteral("negerr"), QStringLiteral("poserr")});
+        strict(a);
+        ci.SetData(a.requiredString(QStringLiteral("name")), a.required(QStringLiteral("val")),
+                   a.optional(QStringLiteral("symerr")), a.optional(QStringLiteral("negerr")),
+                   a.optional(QStringLiteral("poserr")));
+    } else if (f == QLatin1String("SetDataText")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("val")});
+        strict(a);
+        ci.SetDataText(a.requiredString(QStringLiteral("name")), a.required(QStringLiteral("val")));
+    } else if (f == QLatin1String("SetDataRange")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("numsteps"), QStringLiteral("val"),
+                    QStringLiteral("symerr"), QStringLiteral("negerr"), QStringLiteral("poserr"),
+                    QStringLiteral("linked")});
+        strict(a);
+        const QVariant n = a.required(QStringLiteral("numsteps"));
+        if (n.metaType().id() != QMetaType::LongLong)
+            throw Error(QStringLiteral("SetDataRange(): numsteps must be an integer"));
+        ci.SetDataRange(a.requiredString(QStringLiteral("name")), int(n.toLongLong()),
+                        a.required(QStringLiteral("val")), a.optional(QStringLiteral("symerr")),
+                        a.optional(QStringLiteral("negerr")), a.optional(QStringLiteral("poserr")),
+                        a.optionalBool(QStringLiteral("linked"), false));
+    } else if (f == QLatin1String("ImportString")) {
+        Args a(st, {QStringLiteral("descriptor"), QStringLiteral("dstring"),
+                    QStringLiteral("useblocks")});
+        strict(a);
+        ci.ImportString(a.requiredString(QStringLiteral("descriptor")),
+                        a.requiredString(QStringLiteral("dstring")),
+                        a.optionalBool(QStringLiteral("useblocks"), false));
+    } else if (f == QLatin1String("TagDatasets")) {
+        Args a(st, {QStringLiteral("tag"), QStringLiteral("datasets")});
+        strict(a);
+        ci.TagDatasets(a.requiredString(QStringLiteral("tag")), a.required(QStringLiteral("datasets")));
     }
+}
+
+// Name of the dataset a preserved SetData* command defines, if obvious.
+std::optional<QString> preservedDatasetName(const ScriptStatement& st) {
+    if (!st.function.startsWith(QLatin1String("SetData")))
+        return std::nullopt;
+    for (const ScriptArg& a : st.args)
+        if ((a.keyword.isEmpty() || a.keyword == QLatin1String("name")) &&
+            a.value.metaType().id() == QMetaType::QString)
+            return a.value.toString();
+    return std::nullopt;
+}
+
+// TagDatasets for datasets Feusz models? Otherwise it is preserved.
+bool tagsModelledDatasets(const Document& doc, const ScriptStatement& st) {
+    for (const ScriptArg& a : st.args) {
+        if (a.keyword == QLatin1String("datasets") || (a.keyword.isEmpty() && &a != &st.args[0])) {
+            QVariantList names;
+            if (!pySequence(a.value, &names))
+                return false;
+            for (const QVariant& n : names)
+                if (!doc.datasets().count(n.toString()))
+                    return false;
+            return true;
+        }
+    }
+    return false;
 }
 
 void clearDocument(Document& doc) {
     while (!doc.root()->children().empty())
         doc.applyOperation(std::make_unique<OperationWidgetDelete>(
             doc.root()->children().back()->path()));
+    while (!doc.datasets().empty())
+        doc.replaceDatasetEntry(doc.datasets().begin()->first, std::nullopt);
     doc.setPreservedStatements({});
 }
 
@@ -738,17 +815,38 @@ LoadResult loadCommandScript(Document& doc, const QString& text) {
     clearDocument(doc);
     doc.setCompatLevel(0);
     CommandInterface ci(doc);
-    QStringList preserved;
+    // preserved statements, with the dataset each defines (if known)
+    std::vector<std::pair<QString, std::optional<QString>>> preserved;
     QHash<QString, int> ignoredCounts;
+    auto preserve = [&](const ScriptStatement& st) {
+        const std::optional<QString> name = preservedDatasetName(st);
+        // a later definition replaces a modelled dataset of the same name
+        if (name && doc.datasets().count(*name))
+            doc.applyOperation(OperationDatasetsSet::remove(*name));
+        preserved.emplace_back(st.source, name);
+    };
     try {
         for (const ScriptStatement& st : stmts) {
             r.errorLine = st.line;
             switch (classify(st.function)) {
-            case CommandClass::Apply:
+            case CommandClass::Apply: {
+                if (st.function == QLatin1String("TagDatasets") && !tagsModelledDatasets(doc, st)) {
+                    preserve(st);
+                    break;
+                }
+                const auto before = doc.datasets();
                 apply(doc, ci, st);
+                // ... and a modelled dataset replaces a preserved definition
+                for (const auto& kv : doc.datasets()) {
+                    auto old = before.find(kv.first);
+                    if (old != before.end() && old->second.dataset == kv.second.dataset)
+                        continue;
+                    std::erase_if(preserved, [&](const auto& p) { return p.second == kv.first; });
+                }
                 break;
+            }
             case CommandClass::Preserve:
-                preserved << st.source;
+                preserve(st);
                 break;
             case CommandClass::Ignore:
                 break;
@@ -770,12 +868,15 @@ LoadResult loadCommandScript(Document& doc, const QString& text) {
     }
     r.errorLine = 0;
 
-    doc.setPreservedStatements(preserved);
+    QStringList preservedText;
+    for (const auto& p : preserved)
+        preservedText << p.first;
+    doc.setPreservedStatements(preservedText);
     r.preservedCount = int(preserved.size());
-    if (!preserved.isEmpty())
-        r.warnings << QStringLiteral("%1 data command(s) were kept but not applied: datasets "
-                                     "are not supported yet")
-                          .arg(preserved.size());
+    if (!preserved.empty())
+        r.warnings << QStringLiteral("%1 data command(s) were kept but not applied: this kind "
+                                     "of dataset is not supported yet")
+                          .arg(qsizetype(preserved.size()));
     for (auto it = ignoredCounts.constBegin(); it != ignoredCounts.constEnd(); ++it)
         r.warnings << QStringLiteral("Command '%1' was ignored (%2 time(s))")
                           .arg(it.key())

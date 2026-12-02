@@ -3,6 +3,8 @@
 
 #include "core/document.h"
 #include "core/error.h"
+#include "core/pyrepr.h"
+#include "core/simpleread.h"
 #include "core/widget.h"
 
 namespace feusz {
@@ -117,6 +119,109 @@ QStringList CommandInterface::NodeChildren(const QString& path, const QString& t
 
 QStringList CommandInterface::GetChildren(const QString& where) const {
     return m_doc.resolveWidget(currentWidget(), where)->childNames();
+}
+
+// --------------------------------------------------------------------------
+// Datasets
+
+namespace {
+
+// N.array(val, dtype=float64) for a sequence of Python values
+std::optional<Column> toColumn(const QVariant& v, const char* what) {
+    if (!v.isValid())
+        return std::nullopt;
+    QVariantList items;
+    if (!pySequence(v, &items))
+        throw Error(QStringLiteral("%1 must be a sequence of numbers").arg(QLatin1String(what)));
+    Column out;
+    out.reserve(size_t(items.size()));
+    for (const QVariant& i : items) {
+        std::optional<double> f;
+        switch (i.metaType().id()) {
+        case QMetaType::Bool:
+        case QMetaType::Int:
+        case QMetaType::LongLong:
+        case QMetaType::Double:
+            f = i.toDouble();
+            break;
+        case QMetaType::QString:
+            f = pyFloatFromString(i.toString());
+            break;
+        default:
+            break;
+        }
+        if (!f)
+            throw Error(QStringLiteral("%1 contains %2, which is not a number")
+                            .arg(QLatin1String(what), pyRepr(i)));
+        out.push_back(*f);
+    }
+    return out;
+}
+
+} // namespace
+
+void CommandInterface::SetData(const QString& name, const QVariant& val, const QVariant& symerr,
+                               const QVariant& negerr, const QVariant& poserr) {
+    std::optional<Column> data = toColumn(val, "val");
+    if (!data)
+        throw Error(QStringLiteral("SetData() needs values"));
+    auto ds = std::make_shared<Dataset1D>(std::move(*data), toColumn(symerr, "symerr"),
+                                          toColumn(negerr, "negerr"), toColumn(poserr, "poserr"));
+    m_doc.applyOperation(OperationDatasetsSet::one(name, std::move(ds)));
+}
+
+void CommandInterface::SetDataText(const QString& name, const QVariant& val) {
+    QVariantList items;
+    if (!pySequence(val, &items))
+        throw Error(QStringLiteral("SetDataText() needs a list of strings"));
+    QStringList strings;
+    for (const QVariant& i : items) {
+        if (i.metaType().id() != QMetaType::QString)
+            throw Error(QStringLiteral("SetDataText() needs a list of strings"));
+        strings << i.toString();
+    }
+    m_doc.applyOperation(
+        OperationDatasetsSet::one(name, std::make_shared<DatasetText>(std::move(strings))));
+}
+
+void CommandInterface::SetDataRange(const QString& name, int numsteps, const QVariant& val,
+                                    const QVariant& symerr, const QVariant& negerr,
+                                    const QVariant& poserr, bool linked) {
+    auto range = std::make_shared<DatasetRange>(numsteps,
+                                                DatasetRange::Ranges{val, symerr, negerr, poserr});
+    std::shared_ptr<const Dataset> ds = range;
+    if (!linked) // a plain copy of the values (Veusz OperationDatasetCreateRange)
+        ds = std::make_shared<Dataset1D>(range->data(), range->serr(), range->nerr(),
+                                         range->perr());
+    m_doc.applyOperation(OperationDatasetsSet::one(name, std::move(ds)));
+}
+
+QStringList CommandInterface::ImportString(const QString& descriptor, const QString& dstring,
+                                           bool useblocks) {
+    SimpleReadOptions opts;
+    opts.useBlocks = useblocks;
+    SimpleReadResult r = simpleRead(descriptor, dstring, opts);
+    OperationDatasetsSet::Datasets sets(r.datasets.begin(), r.datasets.end());
+    const QVariant names = m_doc.applyOperation(
+        std::make_unique<OperationDatasetsSet>(std::move(sets), QStringLiteral("import data")));
+    return names.toStringList();
+}
+
+void CommandInterface::TagDatasets(const QString& tag, const QVariant& datasets) {
+    QVariantList items;
+    if (!pySequence(datasets, &items))
+        throw Error(QStringLiteral("TagDatasets() needs a list of dataset names"));
+    QStringList names;
+    for (const QVariant& i : items)
+        names << i.toString();
+    m_doc.applyOperation(std::make_unique<OperationDataTag>(tag, names));
+}
+
+QStringList CommandInterface::GetDatasets() const {
+    QStringList names;
+    for (const auto& kv : m_doc.datasets())
+        names << kv.first;
+    return names;
 }
 
 } // namespace feusz
