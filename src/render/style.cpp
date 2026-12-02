@@ -7,6 +7,7 @@
 
 #include "core/customs.h"
 #include "core/document.h"
+#include "core/pyrepr.h"
 #include "core/setting.h"
 #include "core/widget.h"
 
@@ -204,6 +205,12 @@ QString settingString(const SettingsGroup& group, const QString& name, const QSt
 bool settingBool(const SettingsGroup& group, const QString& name, bool def) {
     const Setting* s = group.findSetting(name);
     return s ? s->value().toBool() : def;
+}
+
+QVariantList sequenceItems(const QVariant& v) {
+    QVariantList out;
+    pySequence(v, &out);
+    return out;
 }
 
 std::optional<double> floatOrAuto(const SettingsGroup& s, const QString& name) {
@@ -412,15 +419,40 @@ QPainterPath hatchLines(const QRectF& bb, double spacing,
 
 } // namespace
 
+Stroke Context::pen(const QColor& color, double width, const QString& style) const {
+    return makeStroke(color, width, style);
+}
+
+BrushStyle Context::brushStyle(const SettingsGroup& brush) const {
+    BrushStyle b;
+    b.style = settingString(brush, QStringLiteral("style"), b.style);
+    b.color = settingString(brush, QStringLiteral("color"), b.color);
+    b.hide = settingBool(brush, QStringLiteral("hide"), b.hide);
+    b.transparency = int(settingNumber(brush, QStringLiteral("transparency"), b.transparency));
+    b.linewidth = distance(brush, QStringLiteral("linewidth"));
+    b.linestyle = settingString(brush, QStringLiteral("linestyle"), b.linestyle);
+    b.patternspacing = distance(brush, QStringLiteral("patternspacing"));
+    b.backcolor = settingString(brush, QStringLiteral("backcolor"), b.backcolor);
+    b.backtransparency =
+        int(settingNumber(brush, QStringLiteral("backtransparency"), b.backtransparency));
+    b.backhide = settingBool(brush, QStringLiteral("backhide"), b.backhide);
+    return b;
+}
+
 void Context::fillPath(DisplayList& out, const SettingsGroup& brush, const QPainterPath& path,
                        const std::optional<Stroke>& outline, bool ignoreHide) const {
-    if (!ignoreHide && settingBool(brush, QStringLiteral("hide"))) {
+    fillPath(out, brushStyle(brush), path, outline, ignoreHide);
+}
+
+void Context::fillPath(DisplayList& out, const BrushStyle& brush, const QPainterPath& path,
+                       const std::optional<Stroke>& outline, bool ignoreHide) const {
+    if (!ignoreHide && brush.hide) {
         if (outline)
             out.strokePath(path, *outline);
         return;
     }
-    const QString style = settingString(brush, QStringLiteral("style"), QStringLiteral("solid"));
-    const int transparency = int(settingNumber(brush, QStringLiteral("transparency")));
+    const QString& style = brush.style;
+    const int transparency = brush.transparency;
     const auto& hatches = hatchMap();
     if (!hatches.contains(style)) {
         // solid (Qt's "N% dense" patterns depend on device pixels and have
@@ -428,26 +460,24 @@ void Context::fillPath(DisplayList& out, const SettingsGroup& brush, const QPain
         if (transparency >= 100) {
             return; // as Veusz: not even the outline
         }
-        QColor c = color(settingString(brush, QStringLiteral("color"), QStringLiteral("foreground")));
+        QColor c = color(brush.color);
         if (transparency >= 0) // Veusz replaces the colour's own alpha
             c.setAlphaF((100 - transparency) / 100.0);
         out.drawPath(path, Fill{c}, outline);
         return;
     }
-    if (!settingBool(brush, QStringLiteral("backhide"), true)) {
-        QColor back = color(settingString(brush, QStringLiteral("backcolor"), QStringLiteral("background")));
-        const int bt = int(settingNumber(brush, QStringLiteral("backtransparency")));
+    if (!brush.backhide) {
+        QColor back = color(brush.backcolor);
+        const int bt = brush.backtransparency;
         if (bt > 0)
             back.setAlphaF((100 - bt) / 100.0);
         out.fillPath(path, back);
     }
-    QColor c = color(settingString(brush, QStringLiteral("color"), QStringLiteral("foreground")));
+    QColor c = color(brush.color);
     if (transparency >= 0)
         c.setAlphaF((100 - transparency) / 100.0);
-    const Stroke pen = makeStroke(c, distance(brush, QStringLiteral("linewidth")),
-                                  settingString(brush, QStringLiteral("linestyle"),
-                                                QStringLiteral("solid")));
-    const double spacing = distance(brush, QStringLiteral("patternspacing"));
+    const Stroke pen = makeStroke(c, brush.linewidth, brush.linestyle);
+    const double spacing = brush.patternspacing;
     if (spacing > 0) {
         // (before this clip opens)
         const QRectF bb = clipRegionBounds(path, out.currentClip());
