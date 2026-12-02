@@ -207,6 +207,61 @@ private slots:
         QVERIFY(valuesOf(doc, QStringLiteral("loop1")).empty());
     }
 
+    // Veusz Dataset2DExpression, Dataset2DXYZExpression, Dataset2DXYFunc
+    void expressions2D() {
+        Document doc;
+        CommandInterface ci(doc);
+        auto grid = [&](const QString& name) {
+            return dynamic_cast<const Dataset2D*>(doc.evaluated(name).get());
+        };
+        ci.SetData2D(QStringLiteral("m"), QVariantList{QVariantList{1, 2}, QVariantList{3, 4}},
+                     QVariant::fromValue(PyTuple{{0, 2}}), QVariant::fromValue(PyTuple{{0, 4}}));
+        ci.SetData2DExpression(QStringLiteral("e"), QStringLiteral("m*2"), true);
+        QVERIFY(grid(QStringLiteral("e")));
+        QCOMPARE(grid(QStringLiteral("e"))->rows(), (std::vector<Column>{{2, 4}, {6, 8}}));
+        // coordinates come from the first 2D dataset in the expression
+        QCOMPARE(*grid(QStringLiteral("e"))->yAxis().range, (Dataset2D::Range{0, 4}));
+        // a dataset name gives that dataset
+        ci.SetData2DExpression(QStringLiteral("same"), QStringLiteral("m"), true);
+        QCOMPARE(doc.evaluated(QStringLiteral("same")), doc.dataset(QStringLiteral("m")));
+        // unlinked: a plain copy
+        ci.SetData2DExpression(QStringLiteral("u"), QStringLiteral("m+1"));
+        QCOMPARE(doc.dataset(QStringLiteral("u"))->veuszClass(), QStringLiteral("Dataset2D"));
+        QCOMPARE(grid(QStringLiteral("u"))->rows(), (std::vector<Column>{{2, 3}, {4, 5}}));
+
+        // x, y and z values on a regular grid; missing points are NaN
+        ci.SetData(QStringLiteral("x"), QVariantList{0, 1, 0});
+        ci.SetData(QStringLiteral("y"), QVariantList{0, 0, 1});
+        ci.SetData(QStringLiteral("z"), QVariantList{1, 2, 3});
+        ci.SetData2DExpressionXYZ(QStringLiteral("g"), QStringLiteral("x"), QStringLiteral("y"),
+                                  QStringLiteral("z"), true);
+        const Dataset2D* g = grid(QStringLiteral("g"));
+        QCOMPARE(g->rowCount(), 2);
+        QCOMPARE(g->rows()[0], (Column{1, 2}));
+        QCOMPARE(g->rows()[1][0], 3.0);
+        QVERIFY(std::isnan(g->rows()[1][1]));
+        QCOMPARE(*g->xAxis().range, (Dataset2D::Range{-0.5, 1.5}));
+
+        ci.SetData2DXYFunc(QStringLiteral("f"), QVariant::fromValue(PyTuple{{0, 1, 0.5}}),
+                           QVariant::fromValue(PyTuple{{0, 1, 1}}), QStringLiteral("x+10*y"), true);
+        QCOMPARE(grid(QStringLiteral("f"))->rows(), (std::vector<Column>{{0, 0.5, 1}, {10, 10.5, 11}}));
+        QCOMPARE(*grid(QStringLiteral("f"))->xAxis().range, (Dataset2D::Range{-0.25, 1.25}));
+
+        const QString saved = dataSaveText(doc);
+        QVERIFY(saved.contains(QLatin1String("SetData2DExpression('e', 'm*2', linked=True)\n")));
+        QVERIFY(saved.contains(
+            QLatin1String("SetData2DExpressionXYZ('g', 'x', 'y', 'z', linked=True)\n")));
+        QVERIFY(saved.contains(QLatin1String(
+            "SetData2DXYFunc('f', (0, 1, 0.5), (0, 1, 1), 'x+10*y', linked=True)\n")));
+
+        // Veusz evaluates these without any check; Feusz applies the
+        // allow-list to untrusted documents
+        ci.SetData2DXYFunc(QStringLiteral("bad"), QVariant::fromValue(PyTuple{{0, 1, 1}}),
+                           QVariant::fromValue(PyTuple{{0, 1, 1}}), QStringLiteral("x.tofile('f')"), true);
+        QCOMPARE(grid(QStringLiteral("bad"))->rowCount(), 0);
+        QVERIFY(doc.evaluationLog(QStringLiteral("bad")).join(QLatin1Char(' ')).contains(QLatin1String("unsafe")));
+    }
+
     // AddCustom definitions are used by expressions, saved and undoable
     void customs() {
         Document doc;

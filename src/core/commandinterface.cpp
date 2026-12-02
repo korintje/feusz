@@ -247,6 +247,39 @@ void CommandInterface::SetDataExpression(const QString& name, const QString& val
 
 namespace {
 
+// Veusz OperationDataset2DBase.do(): unless linked, a copy of the values
+std::shared_ptr<const Dataset> link2D(const Document& doc,
+                                      std::shared_ptr<const DerivedDataset> ds, bool linked) {
+    if (linked)
+        return ds;
+    QStringList log;
+    return ds->compute(doc, log);
+}
+
+} // namespace
+
+void CommandInterface::SetData2DXYFunc(const QString& name, const QVariant& xstep,
+                                       const QVariant& ystep, const QString& expr, bool linked) {
+    m_doc.applyOperation(OperationDatasetsSet::one(
+        name, link2D(m_doc, std::make_shared<Dataset2DXYFunc>(xstep, ystep, expr), linked)));
+}
+
+void CommandInterface::SetData2DExpression(const QString& name, const QString& expr,
+                                           bool linked) {
+    m_doc.applyOperation(OperationDatasetsSet::one(
+        name, link2D(m_doc, std::make_shared<Dataset2DExpression>(expr), linked)));
+}
+
+void CommandInterface::SetData2DExpressionXYZ(const QString& name, const QString& xexpr,
+                                              const QString& yexpr, const QString& zexpr,
+                                              bool linked) {
+    m_doc.applyOperation(OperationDatasetsSet::one(
+        name,
+        link2D(m_doc, std::make_shared<Dataset2DXYZExpression>(xexpr, yexpr, zexpr), linked)));
+}
+
+namespace {
+
 // Veusz Evaluate.validateProcessColormap()
 void checkColormap(const QVariant& v) {
     QVariantList entries;

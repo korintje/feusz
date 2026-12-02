@@ -46,6 +46,18 @@ public:
     // that failed) are added to `log`. Throws feusz::Error.
     virtual Result1D evaluate1D(const Document& doc, const QString& expr, const QString& part,
                                 const QVariant& parametric, QStringList& log) = 0;
+
+    struct Grid {
+        std::vector<Column> rows; // row 0 has the lowest y
+        std::optional<Dataset2D::Range> xrange, yrange;
+        QStringList substituted; // datasets used, in order ("expression")
+    };
+    // 2D datasets: `kind` is "xyfunc" (Veusz Dataset2DXYFunc: args xstep,
+    // ystep, expr), "expression" (Dataset2DExpression: expr) or "xyz"
+    // (Dataset2DXYZExpression: x, y and z expressions). Throws
+    // feusz::Error.
+    virtual Grid evaluate2D(const Document& doc, const QString& kind, const QVariantList& args,
+                            QStringList& log) = 0;
 };
 
 void setExpressionEvaluator(ExpressionEvaluator* evaluator);
@@ -74,6 +86,72 @@ public:
 private:
     Parts m_parts;
     QVariant m_parametric;
+};
+
+// Base of the 2D datasets computed by evaluate2D().
+class Derived2D : public DerivedDataset {
+public:
+    int dimensions() const override { return 2; }
+    QString dataType() const override { return QStringLiteral("numeric"); }
+    std::shared_ptr<const Dataset> compute(const Document& doc, QStringList& log) const override;
+
+protected:
+    virtual QString kind() const = 0;
+    virtual QVariantList args() const = 0;
+    // The dataset made of an evaluated grid.
+    virtual std::shared_ptr<const Dataset> makeDataset(const Document& doc,
+                                                       ExpressionEvaluator::Grid grid) const;
+};
+
+// z = f(x, y) on a grid (Veusz Dataset2DXYFunc). Steps are the
+// (min, max, step) tuples as given.
+class Dataset2DXYFunc final : public Derived2D {
+public:
+    Dataset2DXYFunc(QVariant xstep, QVariant ystep, QString expr);
+    QString veuszClass() const override { return QStringLiteral("Dataset2DXYFunc"); }
+    QString saveText(const QString& name) const override;
+
+protected:
+    QString kind() const override { return QStringLiteral("xyfunc"); }
+    QVariantList args() const override { return {m_xstep, m_ystep, m_expr}; }
+
+private:
+    QVariant m_xstep, m_ystep;
+    QString m_expr;
+};
+
+// An expression of 2D datasets (Veusz Dataset2DExpression).
+class Dataset2DExpression final : public Derived2D {
+public:
+    explicit Dataset2DExpression(QString expr) : m_expr(std::move(expr)) {}
+    QString veuszClass() const override { return QStringLiteral("Dataset2DExpression"); }
+    QString saveText(const QString& name) const override;
+    std::shared_ptr<const Dataset> compute(const Document& doc, QStringList& log) const override;
+
+protected:
+    QString kind() const override { return QStringLiteral("expression"); }
+    QVariantList args() const override { return {m_expr}; }
+    std::shared_ptr<const Dataset> makeDataset(const Document& doc,
+                                               ExpressionEvaluator::Grid grid) const override;
+
+private:
+    QString m_expr;
+};
+
+// A grid from x, y and z expressions (Veusz Dataset2DXYZExpression).
+class Dataset2DXYZExpression final : public Derived2D {
+public:
+    Dataset2DXYZExpression(QString x, QString y, QString z)
+        : m_x(std::move(x)), m_y(std::move(y)), m_z(std::move(z)) {}
+    QString veuszClass() const override { return QStringLiteral("Dataset2DXYZExpression"); }
+    QString saveText(const QString& name) const override;
+
+protected:
+    QString kind() const override { return QStringLiteral("xyz"); }
+    QVariantList args() const override { return {m_x, m_y, m_z}; }
+
+private:
+    QString m_x, m_y, m_z;
 };
 
 } // namespace feusz
