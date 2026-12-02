@@ -2,6 +2,7 @@
 #include "core/vszwriter.h"
 
 #include "core/document.h"
+#include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/setting.h"
 #include "core/widget.h"
@@ -10,6 +11,7 @@
 #include <QDateTime>
 
 #include <map>
+#include <set>
 
 namespace feusz {
 
@@ -73,7 +75,7 @@ QString widgetSaveText(const Widget& widget, bool saveAll) {
     return text;
 }
 
-QString documentSaveText(const Document& doc) {
+QString documentSaveText(const Document& doc, const QString& saveDir) {
     QString text;
     // Veusz Document._writeFileHeader(); the version comment is informative.
     text += QStringLiteral("# Feusz saved document (version %1, Veusz %2 compatible)\n")
@@ -84,17 +86,22 @@ QString documentSaveText(const Document& doc) {
     text += QStringLiteral("# Saved at %1\n\n")
                 .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
     text += QStringLiteral("SetCompatLevel(%1)\n").arg(doc.compatLevel());
-    text += dataSaveText(doc);
+    text += dataSaveText(doc, saveDir);
     text += widgetSaveText(*doc.root());
     return text;
 }
 
-QString dataSaveText(const Document& doc) {
-    // Veusz Document.saveToFile(): datasets sorted by name, dataset tags,
-    // then custom definitions.
+QString dataSaveText(const Document& doc, const QString& saveDir) {
+    // Veusz Document.saveToFile(): linked files, then datasets sorted by
+    // name, dataset tags, then custom definitions.
     QString text;
+    std::set<const LinkedFile*> savedLinks;
     for (const auto& [name, entry] : doc.datasets())
-        text += entry.dataset->saveText(name);
+        if (entry.link && savedLinks.insert(entry.link.get()).second)
+            text += entry.link->saveText(saveDir);
+    for (const auto& [name, entry] : doc.datasets())
+        if (!entry.link)
+            text += entry.dataset->saveText(name);
 
     // Statements Feusz does not model are kept verbatim in their
     // original order; custom definitions go last as in Veusz.

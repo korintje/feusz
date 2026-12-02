@@ -70,8 +70,9 @@ struct LoadResult {
 
 // Replace the contents of `doc` with the commands of a script. On
 // failure the document is left empty. The undo history is cleared and
-// the document is marked unmodified.
-LoadResult loadCommandScript(Document& doc, const QString& text);
+// the document is marked unmodified. Files to import are looked up in
+// `directory` (the document's directory) first.
+LoadResult loadCommandScript(Document& doc, const QString& text, const QString& directory = {});
 
 // Read a file (UTF-8) and load it with loadCommandScript().
 LoadResult loadDocumentFile(Document& doc, const QString& filename);

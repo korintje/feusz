@@ -6,4 +6,4 @@
 # generated compatibility spec: diff as text, do not merge by hand
 spec/*.json linguist-generated=true
 tests/data/golden/* linguist-generated=true -diff
-tests/data/golden/*.vsz -text
+tests/data/golden/* -text

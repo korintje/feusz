@@ -77,12 +77,30 @@ public:
                                const QVariant& xrange = {}, const QVariant& yrange = {},
                                bool invertrows = false, bool invertcols = false,
                                bool transpose = false);
+    // ImportFile(filename, descriptor, useblocks=False, linked=False,
+    // prefix='', suffix='', ignoretext=False, encoding='utf_8',
+    // renames=None); the file is looked up on the import path.
+    QStringList ImportFile(const QString& filename, const QString& descriptor,
+                           bool useblocks = false, bool linked = false,
+                           const QString& prefix = {}, const QString& suffix = {},
+                           bool ignoretext = false,
+                           const QString& encoding = QStringLiteral("utf_8"),
+                           const QVariantMap& renames = {});
     void TagDatasets(const QString& tag, const QVariant& datasets);
+
+    // Directories searched for files to import (Veusz importpath); the
+    // directory of a loaded document comes first.
+    void AddImportPath(const QString& directory) { m_importPath << directory; }
+    const QStringList& importPath() const { return m_importPath; }
+    // Veusz findFileOnImportPath(): the first readable file
+    // <dir>/<filename>, or `filename` unchanged.
+    QString findFileOnImportPath(const QString& filename) const;
     QStringList GetDatasets() const;
 
 private:
     Document& m_doc;
     QString m_currentPath = QStringLiteral("/");
+    QStringList m_importPath;
 };
 
 } // namespace feusz
