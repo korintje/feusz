@@ -1,0 +1,25 @@
+# GUI components as a library so tests can drive them offscreen.
+add_library(feusz_gui STATIC
+    mainwindow.h mainwindow.cpp
+    widgettreemodel.h widgettreemodel.cpp
+    propertyeditor.h propertyeditor.cpp
+    pageview.h pageview.cpp
+)
+add_library(Feusz::gui ALIAS feusz_gui)
+target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(feusz_gui PUBLIC Feusz::core Qt6::Gui Qt6::Widgets)
+feusz_set_warnings(feusz_gui)
+
+qt_add_executable(feusz WIN32 MACOSX_BUNDLE main.cpp)
+target_link_libraries(feusz PRIVATE Feusz::gui)
+target_compile_definitions(feusz PRIVATE FEUSZ_VERSION="${PROJECT_VERSION}")
+feusz_set_warnings(feusz)
+
+set_target_properties(feusz PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME "Feusz"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.feusz.Feusz"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+)
+
+install(TARGETS feusz BUNDLE DESTINATION . RUNTIME DESTINATION bin)

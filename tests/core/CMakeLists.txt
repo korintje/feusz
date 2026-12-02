@@ -1,0 +1,11 @@
+function(feusz_add_test name)
+    qt_add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE Feusz::core Qt6::Test)
+    feusz_set_warnings(${name})
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endfunction()
+
+feusz_add_test(test_pyrepr)
+feusz_add_test(test_spec)
+feusz_add_test(test_document)

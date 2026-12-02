@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "mainwindow.h"
+
+#include "pageview.h"
+#include "propertyeditor.h"
+#include "widgettreemodel.h"
+
+#include "core/commandinterface.h"
+#include "core/document.h"
+#include "core/error.h"
+#include "core/widget.h"
+
+#include <QApplication>
+#include <QDockWidget>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QStatusBar>
+#include <QToolBar>
+#include <QTreeView>
+
+namespace feusz::app {
+
+namespace {
+
+// Insert menu layout, following Veusz' grouping of widget types.
+struct InsertGroup {
+    const char* title;
+    QStringList types;
+};
+
+const QList<InsertGroup>& insertGroups() {
+    static const QList<InsertGroup> groups = {
+        {QT_TRANSLATE_NOOP("MainWindow", "Base widgets"),
+         {QStringLiteral("page"), QStringLiteral("graph"), QStringLiteral("grid"),
+          QStringLiteral("axis"), QStringLiteral("axis-broken"), QStringLiteral("axis-function")}},
+        {QT_TRANSLATE_NOOP("MainWindow", "Plotting widgets"),
+         {QStringLiteral("xy"), QStringLiteral("function"), QStringLiteral("bar"),
+          QStringLiteral("histo"), QStringLiteral("boxplot"), QStringLiteral("fit"),
+          QStringLiteral("image"), QStringLiteral("contour"), QStringLiteral("vectorfield"),
+          QStringLiteral("covariance"), QStringLiteral("colorbar"), QStringLiteral("key")}},
+        {QT_TRANSLATE_NOOP("MainWindow", "Non-orthogonal"),
+         {QStringLiteral("polar"), QStringLiteral("ternary"), QStringLiteral("nonorthpoint"),
+          QStringLiteral("nonorthfunc")}},
+        {QT_TRANSLATE_NOOP("MainWindow", "3D"),
+         {QStringLiteral("scene3d"), QStringLiteral("graph3d"), QStringLiteral("axis3d"),
+          QStringLiteral("point3d"), QStringLiteral("function3d"), QStringLiteral("surface3d"),
+          QStringLiteral("volume3d")}},
+        {QT_TRANSLATE_NOOP("MainWindow", "Annotation"),
+         {QStringLiteral("label"), QStringLiteral("line"), QStringLiteral("rect"),
+          QStringLiteral("ellipse"), QStringLiteral("polygon"), QStringLiteral("imagefile"),
+          QStringLiteral("svgfile")}},
+    };
+    return groups;
+}
+
+QString joinPath(const QString& parent, const QString& name) {
+    return parent == QLatin1String("/") ? parent + name : parent + QLatin1Char('/') + name;
+}
+
+} // namespace
+
+MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+    createActions();
+    newDocument();
+    resize(1200, 800);
+}
+
+MainWindow::~MainWindow() = default;
+
+void MainWindow::createDocks() {
+    m_treeModel = new WidgetTreeModel(m_doc.get(), this);
+    m_tree = new QTreeView;
+    m_tree->setModel(m_treeModel);
+    m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            &MainWindow::onSelectionChanged);
+    // Keep the selection across model resets. The selection is tracked
+    // by path: model indexes may point at widgets an undo just deleted.
+    connect(m_treeModel, &QAbstractItemModel::modelReset, this, [this] {
+        m_tree->expandAll();
+        selectPath(m_selectedPath);
+    });
+
+    auto* treeDock = new QDockWidget(tr("Editing"), this);
+    treeDock->setObjectName(QStringLiteral("EditingDock"));
+    treeDock->setWidget(m_tree);
+    addDockWidget(Qt::LeftDockWidgetArea, treeDock);
+
+    m_properties = new PropertyEditor(m_doc.get(), PropertyEditor::Mode::Properties);
+    auto* propDock = new QDockWidget(tr("Properties"), this);
+    propDock->setObjectName(QStringLiteral("PropertiesDock"));
+    propDock->setWidget(m_properties);
+    addDockWidget(Qt::LeftDockWidgetArea, propDock);
+
+    m_formatting = new PropertyEditor(m_doc.get(), PropertyEditor::Mode::Formatting);
+    auto* fmtDock = new QDockWidget(tr("Formatting"), this);
+    fmtDock->setObjectName(QStringLiteral("FormattingDock"));
+    fmtDock->setWidget(m_formatting);
+    addDockWidget(Qt::LeftDockWidgetArea, fmtDock);
+
+    for (PropertyEditor* e : {m_properties, m_formatting})
+        connect(e, &PropertyEditor::errorMessage, this, &MainWindow::showError);
+}
+
+void MainWindow::createActions() {
+    QMenu* file = menuBar()->addMenu(tr("&File"));
+    file->addAction(tr("&New"), QKeySequence::New, this, &MainWindow::newDocument);
+    file->addSeparator();
+    file->addAction(tr("&Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
+
+    QMenu* edit = menuBar()->addMenu(tr("&Edit"));
+    m_undo = edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] { m_doc->undo(); });
+    m_redo = edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { m_doc->redo(); });
+    edit->addSeparator();
+    m_rename = edit->addAction(tr("Re&name..."), QKeySequence(Qt::Key_F2), this,
+                               &MainWindow::renameSelected);
+    m_delete = edit->addAction(tr("&Delete"), QKeySequence::Delete, this,
+                               &MainWindow::deleteSelected);
+
+    QMenu* insert = menuBar()->addMenu(tr("&Insert"));
+    QToolBar* toolbar = addToolBar(tr("Insert"));
+    toolbar->setObjectName(QStringLiteral("InsertToolbar"));
+    const QStringList toolbarTypes = {QStringLiteral("page"), QStringLiteral("graph"),
+                                      QStringLiteral("xy"), QStringLiteral("function"),
+                                      QStringLiteral("label"), QStringLiteral("key")};
+    for (const InsertGroup& g : insertGroups()) {
+        QMenu* sub = insert->addMenu(tr(g.title));
+        for (const QString& type : g.types) {
+            const WidgetTypeSpec* t = Spec::veusz()->widgetType(type);
+            if (!t || !t->allowUserCreation)
+                continue;
+            QAction* a = sub->addAction(tr("Add %1").arg(type), this,
+                                        [this, type] { insertWidget(type); });
+            a->setData(type);
+            a->setToolTip(t->description);
+            a->setStatusTip(t->description);
+            m_insertActions << a;
+            if (toolbarTypes.contains(type))
+                toolbar->addAction(a);
+        }
+    }
+
+    QMenu* help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(tr("&About Feusz"), this, &MainWindow::about);
+}
+
+void MainWindow::setDocument(std::unique_ptr<Document> doc) {
+    // Tear down every view bound to the previous document first.
+    for (QDockWidget* d : findChildren<QDockWidget*>()) {
+        removeDockWidget(d);
+        delete d;
+    }
+    delete m_pageView;
+    m_tree = nullptr;
+    m_treeModel = nullptr;
+    m_properties = m_formatting = nullptr;
+
+    m_ci.reset();
+    m_doc = std::move(doc);
+    m_ci = std::make_unique<CommandInterface>(*m_doc);
+
+    m_pageView = new PageView(m_doc.get(), this);
+    setCentralWidget(m_pageView);
+    createDocks();
+    connect(m_doc.get(), &Document::historyChanged, this, &MainWindow::updateActions);
+    connect(m_doc.get(), &Document::changed, this, [this] {
+        setWindowModified(m_doc->isModified());
+        updateActions();
+    });
+}
+
+void MainWindow::newDocument() {
+    setDocument(std::make_unique<Document>());
+    // Veusz starts a new document with a page containing a graph.
+    m_ci->To(m_ci->Add(QStringLiteral("page")));
+    m_ci->Add(QStringLiteral("graph"));
+    m_doc->clearHistory();
+    m_doc->setModified(false);
+    setWindowTitle(tr("Untitled[*] - Feusz"));
+    setWindowModified(false);
+    selectPath(QStringLiteral("/page1/graph1"));
+    updateActions();
+}
+
+Widget* MainWindow::selectedWidget() const {
+    return (m_treeModel && m_tree) ? m_treeModel->widgetAt(m_tree->currentIndex()) : nullptr;
+}
+
+Widget* MainWindow::insertionParent(const QString& type) const {
+    for (Widget* w = selectedWidget(); w; w = w->parent())
+        if (m_doc->spec().isAllowedParent(type, w->typeName()))
+            return w;
+    return nullptr;
+}
+
+void MainWindow::insertWidget(const QString& type) {
+    Widget* parent = insertionParent(type);
+    if (!parent)
+        return;
+    try {
+        const QString parentPath = parent->path();
+        m_ci->To(parentPath);
+        selectPath(joinPath(parentPath, m_ci->Add(type)));
+    } catch (const Error& e) {
+        showError(e.message());
+    }
+}
+
+void MainWindow::deleteSelected() {
+    Widget* w = selectedWidget();
+    if (!w || w->isRoot())
+        return;
+    const QString parentPath = w->parent()->path();
+    try {
+        m_ci->Remove(w->path());
+        selectPath(parentPath);
+    } catch (const Error& e) {
+        showError(e.message());
+    }
+}
+
+void MainWindow::renameSelected() {
+    Widget* w = selectedWidget();
+    if (!w || w->isRoot())
+        return;
+    bool ok = false;
+    const QString path = w->path();
+    const QString name = QInputDialog::getText(this, tr("Rename"), tr("New name:"),
+                                               QLineEdit::Normal, w->name(), &ok);
+    if (!ok || name == w->name())
+        return;
+    const QString parentPath = w->parent()->path();
+    try {
+        m_ci->Rename(path, name);
+        selectPath(joinPath(parentPath, name));
+    } catch (const Error& e) {
+        showError(e.message());
+    }
+}
+
+void MainWindow::selectPath(const QString& path) {
+    // fall back to the nearest existing ancestor (e.g. after undo)
+    QString p = path;
+    QModelIndex idx = m_treeModel->indexForPath(p);
+    while (!idx.isValid() && p.lastIndexOf(QLatin1Char('/')) > 0) {
+        p.truncate(p.lastIndexOf(QLatin1Char('/')));
+        idx = m_treeModel->indexForPath(p);
+    }
+    if (!idx.isValid())
+        idx = m_treeModel->index(0, 0);
+    m_tree->setCurrentIndex(idx);
+    m_tree->scrollTo(idx);
+    onSelectionChanged();
+}
+
+void MainWindow::onSelectionChanged() {
+    const Widget* w = selectedWidget();
+    const QString path = w ? w->path() : QString();
+    m_selectedPath = path;
+    m_properties->setWidgetPath(path);
+    m_formatting->setWidgetPath(path);
+
+    // show the page containing the selection
+    const Widget* page = w;
+    while (page && page->typeName() != QLatin1String("page"))
+        page = page->parent();
+    if (!page && !m_doc->root()->children().empty())
+        page = m_doc->root()->children().front().get();
+    m_pageView->setPagePath(page ? page->path() : QString());
+    updateActions();
+}
+
+void MainWindow::updateActions() {
+    if (!m_undo || !m_doc || !m_tree)
+        return;
+    m_undo->setEnabled(m_doc->canUndo());
+    m_undo->setText(m_doc->canUndo() ? tr("&Undo %1").arg(m_doc->undoDescription()) : tr("&Undo"));
+    m_redo->setEnabled(m_doc->canRedo());
+    m_redo->setText(m_doc->canRedo() ? tr("&Redo %1").arg(m_doc->redoDescription()) : tr("&Redo"));
+    const Widget* w = selectedWidget();
+    m_delete->setEnabled(w && !w->isRoot());
+    m_rename->setEnabled(w && !w->isRoot());
+    for (QAction* a : m_insertActions)
+        a->setEnabled(insertionParent(a->data().toString()) != nullptr);
+}
+
+void MainWindow::showError(const QString& msg) { statusBar()->showMessage(msg, 8000); }
+
+void MainWindow::about() {
+    QMessageBox::about(
+        this, tr("About Feusz"),
+        tr("<h3>Feusz %1</h3>"
+           "<p>A scientific plotting application, successor of Veusz.</p>"
+           "<p>Feusz is free software licensed under the GNU General Public License, "
+           "version 3 or later.</p>"
+           "<p>Based on Veusz, Copyright &copy; 2003-2025 Jeremy Sanders and contributors.</p>")
+            .arg(QApplication::applicationVersion()));
+}
+
+} // namespace feusz::app
