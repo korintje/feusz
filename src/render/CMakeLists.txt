@@ -1,0 +1,14 @@
+# Rendering (plan §5.6): display lists, QPainter replay, SVG writer, export.
+# Depends on Qt Gui only, so it can run headless (no Widgets).
+add_library(feusz_render STATIC
+    displaylist.h displaylist.cpp
+    painter.h painter.cpp
+    svgwriter.h svgwriter.cpp
+    style.h style.cpp
+    renderer.h renderer.cpp
+    export.h export.cpp
+)
+add_library(Feusz::render ALIAS feusz_render)
+target_include_directories(feusz_render PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_link_libraries(feusz_render PUBLIC Feusz::core Qt6::Gui)
+feusz_set_warnings(feusz_render)

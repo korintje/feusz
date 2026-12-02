@@ -1,0 +1,13 @@
+qt_add_executable(test_render test_render.cpp)
+target_link_libraries(test_render PRIVATE Feusz::render Qt6::Test)
+target_compile_definitions(test_render PRIVATE
+    FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")
+# Qt SVG only reads Feusz's SVG back in tests (plan §5.6)
+find_package(Qt6 6.8 QUIET OPTIONAL_COMPONENTS Svg)
+if(TARGET Qt6::Svg)
+    target_link_libraries(test_render PRIVATE Qt6::Svg)
+    target_compile_definitions(test_render PRIVATE FEUSZ_HAVE_QTSVG)
+endif()
+feusz_set_warnings(test_render)
+add_test(NAME test_render COMMAND test_render)
+set_tests_properties(test_render PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "render/style.h"
+
+#include "core/customs.h"
+#include "core/document.h"
+#include "core/setting.h"
+#include "core/widget.h"
+
+#include <QRegularExpression>
+#include <QSet>
+
+#include <array>
+#include <cmath>
+
+namespace feusz::render {
+
+// --------------------------------------------------------------------------
+// Distances (Veusz setting/setting.py distre_expr, dispre_expr)
+
+std::optional<double> distanceToPt(const QString& text, double maxdim) {
+    static const QRegularExpression re(QStringLiteral(
+        R"(^ *([+-]?(?:\.?[0-9]+|[0-9]+\.[0-9]*)) *(cm|pt|mm|inch|in|"|%|/ *(\.?[0-9]+|[0-9]+\.[0-9]*)|) *$)"));
+    const QRegularExpressionMatch m = re.match(text);
+    if (!m.hasMatch())
+        return std::nullopt;
+    const double v = m.captured(1).toDouble();
+    const QString unit = m.captured(2).startsWith(QLatin1Char('/')) ? QStringLiteral("/")
+                                                                     : m.captured(2);
+    if (unit == QLatin1String("cm"))
+        return v * 720.0 / 25.4;
+    if (unit == QLatin1String("mm"))
+        return v * 72.0 / 25.4;
+    if (unit == QLatin1String("pt"))
+        return v;
+    if (unit == QLatin1String("in") || unit == QLatin1String("inch") || unit == QLatin1String("\""))
+        return v * 72.0;
+    if (unit == QLatin1String("%"))
+        return maxdim * 0.01 * v;
+    if (unit == QLatin1String("/")) {
+        const double d = m.captured(3).toDouble();
+        return d == 0 ? 0.0 : maxdim * v / d;
+    }
+    // a plain number: a fraction, or points if above 1 (_distRatio)
+    return v > 1.0 ? v : maxdim * v;
+}
+
+// --------------------------------------------------------------------------
+// Colours (Veusz document/colors.py)
+
+namespace {
+
+const QHash<QString, QStringList>& colorThemes() {
+    static const QHash<QString, QStringList> themes = [] {
+        QHash<QString, QStringList> t;
+        t[QStringLiteral("black")] = {QStringLiteral("black")};
+        const QStringList default1 = {
+            QStringLiteral("#e41a1c"), QStringLiteral("#377eb8"), QStringLiteral("#4daf4a"),
+            QStringLiteral("#984ea3"), QStringLiteral("#ff7f00"), QStringLiteral("#a65628"),
+            QStringLiteral("#f781bf"), QStringLiteral("#999999"), QStringLiteral("#66c2a5"),
+            QStringLiteral("#fc8d62"), QStringLiteral("#8da0cb"), QStringLiteral("#e78ac3"),
+            QStringLiteral("#a6d854"), QStringLiteral("#ffd92f"), QStringLiteral("#e5c494"),
+            QStringLiteral("#b3b3b3")};
+        t[QStringLiteral("default1")] = default1;
+        t[QStringLiteral("default-latest")] = default1;
+        t[QStringLiteral("colorbrewer1")] = {
+            QStringLiteral("#e41a1c"), QStringLiteral("#377eb8"), QStringLiteral("#4daf4a"),
+            QStringLiteral("#984ea3"), QStringLiteral("#ff7f00"), QStringLiteral("#ffff33"),
+            QStringLiteral("#a65628"), QStringLiteral("#f781bf"), QStringLiteral("#999999")};
+        t[QStringLiteral("colorbrewer2")] = {
+            QStringLiteral("#66c2a5"), QStringLiteral("#fc8d62"), QStringLiteral("#8da0cb"),
+            QStringLiteral("#e78ac3"), QStringLiteral("#a6d854"), QStringLiteral("#ffd92f"),
+            QStringLiteral("#e5c494"), QStringLiteral("#b3b3b3")};
+        t[QStringLiteral("rgb6")] = {QStringLiteral("#ff0000"), QStringLiteral("#00ff00"),
+                                     QStringLiteral("#0000ff"), QStringLiteral("#ffff00"),
+                                     QStringLiteral("#00ffff"), QStringLiteral("#ff00ff")};
+        const char* const max128[] = {
+            "#000000", "#FFFF00", "#1CE6FF", "#FF34FF", "#FF4A46", "#008941", "#006FA6", "#A30059",
+            "#FFDBE5", "#7A4900", "#0000A6", "#63FFAC", "#B79762", "#004D43", "#8FB0FF", "#997D87",
+            "#5A0007", "#809693", "#FEFFE6", "#1B4400", "#4FC601", "#3B5DFF", "#4A3B53", "#FF2F80",
+            "#61615A", "#BA0900", "#6B7900", "#00C2A0", "#FFAA92", "#FF90C9", "#B903AA", "#D16100",
+            "#DDEFFF", "#000035", "#7B4F4B", "#A1C299", "#300018", "#0AA6D8", "#013349", "#00846F",
+            "#372101", "#FFB500", "#C2FFED", "#A079BF", "#CC0744", "#C0B9B2", "#C2FF99", "#001E09",
+            "#00489C", "#6F0062", "#0CBD66", "#EEC3FF", "#456D75", "#B77B68", "#7A87A1", "#788D66",
+            "#885578", "#FAD09F", "#FF8A9A", "#D157A0", "#BEC459", "#456648", "#0086ED", "#886F4C",
+            "#34362D", "#B4A8BD", "#00A6AA", "#452C2C", "#636375", "#A3C8C9", "#FF913F", "#938A81",
+            "#575329", "#00FECF", "#B05B6F", "#8CD0FF", "#3B9700", "#04F757", "#C8A1A1", "#1E6E00",
+            "#7900D7", "#A77500", "#6367A9", "#A05837", "#6B002C", "#772600", "#D790FF", "#9B9700",
+            "#549E79", "#FFF69F", "#201625", "#72418F", "#BC23FF", "#99ADC0", "#3A2465", "#922329",
+            "#5B4534", "#FDE8DC", "#404E55", "#0089A3", "#CB7E98", "#A4E804", "#324E72", "#6A3A4C",
+            "#83AB58", "#001C1E", "#D1F7CE", "#004B28", "#C8D0F6", "#A3A489", "#806C66", "#222800",
+            "#BF5650", "#E83000", "#66796D", "#DA007C", "#FF1A59", "#8ADBB4", "#1E0200", "#5B4E51",
+            "#C895C5", "#320033", "#FF6832", "#66E1D3", "#CFCDAC", "#D0AC94", "#7ED379", "#012C58"};
+        QStringList m;
+        for (const char* c : max128)
+            m << QString::fromLatin1(c);
+        t[QStringLiteral("max128")] = m;
+        return t;
+    }();
+    return themes;
+}
+
+const QRegularExpression& themeRe() {
+    static const QRegularExpression re(QStringLiteral("^theme([1-9][0-9]*)$"));
+    return re;
+}
+
+// Veusz makeColor(): "#rrggbbaa" has alpha last (QColor wants it first)
+QColor makeColor(const QString& name) {
+    static const QRegularExpression extended(QStringLiteral("^#[0-9A-Fa-f]{8}$"));
+    if (extended.match(name).hasMatch()) {
+        QColor c(name.left(7));
+        c.setAlpha(name.mid(7).toInt(nullptr, 16));
+        return c;
+    }
+    return QColor(name);
+}
+
+} // namespace
+
+DocColors::DocColors(const Document& doc) {
+    m_colors = {{QStringLiteral("foreground"), QStringLiteral("#000000")},
+                {QStringLiteral("background"), QStringLiteral("#ffffff")},
+                {QStringLiteral("transparent"), QStringLiteral("#ffffff00")},
+                {QStringLiteral("auto"), QStringLiteral("#31323334")}};
+    QString theme = QStringLiteral("default-latest");
+    if (const Setting* s = doc.root()->settings().setting(QStringLiteral("colorTheme")))
+        theme = s->value().toString();
+    QSet<QString> defined;
+    for (const auto& [name, value] : doc.customs(CustomKind::Color)) {
+        m_colors[name] = value.toString();
+        defined.insert(name);
+    }
+    const QStringList themeColors = colorThemes().value(theme, colorThemes()[QStringLiteral("black")]);
+    for (qsizetype i = 0; i < themeColors.size(); ++i) {
+        const QString key = QStringLiteral("theme%1").arg(i + 1);
+        if (!defined.contains(key))
+            m_colors[key] = themeColors[i];
+    }
+    m_maxTheme = int(themeColors.size());
+    for (const QString& name : defined) {
+        const QRegularExpressionMatch m = themeRe().match(name);
+        if (m.hasMatch())
+            m_maxTheme = std::max(m_maxTheme, m.captured(1).toInt());
+    }
+}
+
+QString DocColors::indexName(int index) const {
+    if (m_maxTheme <= 0)
+        return QStringLiteral("foreground");
+    const int wrapped = (index - 1) % m_maxTheme + 1;
+    return m_colors.value(QStringLiteral("theme%1").arg(wrapped), QStringLiteral("foreground"));
+}
+
+QColor DocColors::get(const QString& name) const {
+    QString n = m_colors.value(name, name);
+    const QRegularExpressionMatch m = themeRe().match(n);
+    if (m.hasMatch())
+        n = indexName(m.captured(1).toInt());
+    // a colour defined as another named colour
+    n = m_colors.value(n, n);
+    return makeColor(n);
+}
+
+// --------------------------------------------------------------------------
+// Lines and fills
+
+std::vector<double> dashPattern(const QString& style) {
+    // Qt's DashLine etc. in units of the pen width
+    static const QHash<QString, std::vector<double>> patterns = {
+        {QStringLiteral("dashed"), {4, 2}},
+        {QStringLiteral("dotted"), {1, 2}},
+        {QStringLiteral("dash-dot"), {4, 2, 1, 2}},
+        {QStringLiteral("dash-dot-dot"), {4, 2, 1, 2, 1, 2}},
+        {QStringLiteral("dotted-fine"), {2, 4}},
+        {QStringLiteral("dashed-fine"), {8, 4}},
+        {QStringLiteral("dash-dot-fine"), {8, 4, 2, 4}},
+        {QStringLiteral("dot1"), {0.1, 2}},
+        {QStringLiteral("dot2"), {0.1, 4}},
+        {QStringLiteral("dot3"), {0.1, 6}},
+        {QStringLiteral("dot4"), {0.1, 8}},
+        {QStringLiteral("dash1"), {4, 4}},
+        {QStringLiteral("dash2"), {4, 8}},
+        {QStringLiteral("dash3"), {8, 8}},
+        {QStringLiteral("dash4"), {16, 8}},
+        {QStringLiteral("dash5"), {16, 16}},
+        {QStringLiteral("dashdot1"), {0.1, 4, 4, 4}},
+        {QStringLiteral("dashdot2"), {0.1, 4, 8, 4}},
+        {QStringLiteral("dashdot3"), {0.1, 2, 4, 2}},
+    };
+    return patterns.value(style);
+}
+
+QString settingString(const SettingsGroup& group, const QString& name, const QString& def) {
+    const Setting* s = group.findSetting(name);
+    return s ? s->value().toString() : def;
+}
+
+bool settingBool(const SettingsGroup& group, const QString& name, bool def) {
+    const Setting* s = group.findSetting(name);
+    return s ? s->value().toBool() : def;
+}
+
+double settingNumber(const SettingsGroup& group, const QString& name, double def) {
+    const Setting* s = group.findSetting(name);
+    bool ok = false;
+    const double v = s ? s->value().toDouble(&ok) : def;
+    return ok ? v : def;
+}
+
+Context::Context(const Document& doc, QSizeF pageSize)
+    : m_doc(doc), m_page(pageSize), m_colors(doc) {}
+
+double Context::distance(const QString& text, double fallback) const {
+    return distanceToPt(text, maxdim()).value_or(fallback);
+}
+
+double Context::distance(const SettingsGroup& group, const QString& name) const {
+    return distance(settingString(group, name));
+}
+
+namespace {
+
+// Veusz Line.makeQPen(): a pen of `width` pt in `style`
+Stroke makeStroke(const QColor& color, double width, const QString& style) {
+    Stroke s;
+    s.color = color;
+    // Qt draws a 0 width pen as a hairline, which outputs cannot agree on
+    // (plan §5.6): use the thinnest line that prints
+    s.width = width > 0 ? width : 0.1;
+    s.cap = Cap::Square; // QPen defaults
+    s.join = Join::Bevel;
+    s.miterLimit = 4;
+    for (double d : dashPattern(style))
+        s.dashes.push_back(d * s.width);
+    return s;
+}
+
+} // namespace
+
+std::optional<Stroke> Context::stroke(const SettingsGroup& line) const {
+    const int transparency = int(settingNumber(line, QStringLiteral("transparency")));
+    if (settingBool(line, QStringLiteral("hide")) || transparency >= 100)
+        return std::nullopt;
+    QColor c = color(settingString(line, QStringLiteral("color"), QStringLiteral("foreground")));
+    if (transparency > 0)
+        c.setAlphaF((100 - transparency) / 100.0);
+    return makeStroke(c, distance(line, QStringLiteral("width")),
+                      settingString(line, QStringLiteral("style"), QStringLiteral("solid")));
+}
+
+namespace {
+
+// Veusz extbrushfilling._hatchmap: (offset x, offset y, delta x, delta y)
+// in units of the pattern spacing, for each set of lines
+const QHash<QString, std::vector<std::array<double, 4>>>& hatchMap() {
+    static const QHash<QString, std::vector<std::array<double, 4>>> map = {
+        {QStringLiteral("horizontal"), {{0, 0, 0, 1}}},
+        {QStringLiteral("vertical"), {{0, 0, 1, 0}}},
+        {QStringLiteral("cross"), {{0, 0, 0, 1}, {0, 0, 1, 0}}},
+        {QStringLiteral("forward diagonals"), {{0, 0, 0.7071, -0.7071}}},
+        {QStringLiteral("backward diagonals"), {{0, 0, 0.7071, 0.7071}}},
+        {QStringLiteral("diagonal cross"), {{0, 0, 0.7071, 0.7071}, {0, 0, 0.7071, -0.7071}}},
+        {QStringLiteral("forward 2"), {{0, 0, 0.8660, -0.5}}},
+        {QStringLiteral("backward 2"), {{0, 0, 0.8660, 0.5}}},
+        {QStringLiteral("forward 3"), {{0, 0, 0.5, -0.8660}}},
+        {QStringLiteral("backward 3"), {{0, 0, 0.5, 0.8660}}},
+        {QStringLiteral("forward 4"), {{0, 0, 0.2588, -0.9659}}},
+        {QStringLiteral("backward 4"), {{0, 0, 0.2588, 0.9659}}},
+        {QStringLiteral("forward 5"), {{0, 0, 0.9659, -0.2588}}},
+        {QStringLiteral("backward 5"), {{0, 0, 0.9659, 0.2588}}},
+        {QStringLiteral("diagonal cross 2"), {{0, 0, 0.8660, -0.5}, {0, 0, 0.8660, 0.5}}},
+        {QStringLiteral("diagonal cross 3"), {{0, 0, 0.5, -0.8660}, {0, 0, 0.5, 0.8660}}},
+        {QStringLiteral("diagonal cross 4"), {{0, 0, 0.9659, -0.2588}, {0, 0, 0.9659, 0.2588}}},
+        {QStringLiteral("diagonal cross 5"), {{0, 0, 0.2588, 0.9659}, {0, 0, 0.2588, -0.9659}}},
+        {QStringLiteral("vertical forward"), {{0, 0, 1, 0}, {0, 0, 0.7071, -0.7071}}},
+        {QStringLiteral("vertical backward"), {{0, 0, 1, 0}, {0, 0, 0.7071, 0.7071}}},
+        {QStringLiteral("horizontal forward"), {{0, 0, 0, 1}, {0, 0, 0.7071, -0.7071}}},
+        {QStringLiteral("horizontal backward"), {{0, 0, 0, 1}, {0, 0, 0.7071, 0.7071}}},
+        {QStringLiteral("star"), {{0, 0, 2, 0}, {0, 0, 0, 2}, {0, 0, -1, 1}, {0, 0, 1, 1}}},
+        {QStringLiteral("triangles 1"), {{0, 0, 2, 0}, {0, 0, 0, 2}, {0, 0, -1, 1}}},
+        {QStringLiteral("triangles 2"), {{0, 0, 2, 0}, {0, 0, 0, 2}, {0, 0, 1, 1}}},
+        {QStringLiteral("triangles 3"), {{0, 0, 0, 1}, {0, 0, -1, 1}, {0, 0, 1, 1}}},
+        {QStringLiteral("triangles 4"), {{0, 0, 1, 0}, {0, 0, -1, 1}, {0, 0, 1, 1}}},
+        {QStringLiteral("horizontal double"), {{0, 0, 0, 1}, {0, 0.2828, 0, 1}}},
+        {QStringLiteral("vertical double"), {{0, 0, 1, 0}, {0.2828, 0, 1, 0}}},
+        {QStringLiteral("forward double"), {{0, 0, 0.7071, -0.7071}, {0.4, 0, 0.7071, -0.7071}}},
+        {QStringLiteral("backward double"), {{0, 0, 0.7071, 0.7071}, {0.4, 0, 0.7071, 0.7071}}},
+        {QStringLiteral("double cross"),
+         {{0, 0, 0, 1}, {0, 0.2828, 0, 1}, {0, 0, 1, 0}, {0.2828, 0, 1, 0}}},
+        {QStringLiteral("double diagonal cross"),
+         {{0, 0, 0.7071, -0.7071},
+          {0.4, 0, 0.7071, -0.7071},
+          {0, 0, 0.7071, 0.7071},
+          {0.4, 0, 0.7071, 0.7071}}},
+    };
+    return map;
+}
+
+// Veusz extbrushfilling._hatcher(): the hatch lines over the bounding box
+// of `path` (clipped to it by the caller)
+QPainterPath hatchLines(const QRectF& bb, double spacing,
+                        const std::vector<std::array<double, 4>>& sets) {
+    QPainterPath lines;
+    for (const auto& params : sets) {
+        const double offsetx = params[0] * spacing, offsety = params[1] * spacing;
+        const double deltax = params[2] * spacing, deltay = params[3] * spacing;
+        int numsteps = 0;
+        if (deltax != 0)
+            numsteps += int(bb.width() / std::abs(deltax)) + 4;
+        if (deltay != 0)
+            numsteps += int(bb.height() / std::abs(deltay)) + 4;
+        const double mag = std::hypot(deltax, deltay);
+        const double theta = std::atan2(deltay, deltax);
+        const double s = std::sin(theta), c = std::cos(theta);
+        double intervalx = 1, intervaly = 1;
+        if (std::abs(c) > 1e-4)
+            intervalx = std::abs(mag / c);
+        if (std::abs(s) > 1e-4)
+            intervaly = std::abs(mag / s);
+        const double startx = std::trunc(bb.left() / intervalx) * intervalx + offsetx;
+        const double starty = std::trunc(bb.top() / intervaly) * intervaly + offsety;
+        const double linedx = -deltay / mag, linedy = deltax / mag;
+        const double scale = std::max(bb.width(), bb.height()) * 4;
+        for (int idx = -numsteps; idx < numsteps; ++idx) {
+            const double x = idx * deltax + startx, y = idx * deltay + starty;
+            QLineF line(x - scale * linedx, y - scale * linedy, x + scale * linedx,
+                        y + scale * linedy);
+            // Veusz plotLinesToPainter() clips the lines to the box
+            const QRectF& box = bb;
+            // Liang-Barsky
+            double t0 = 0, t1 = 1;
+            const double dx = line.dx(), dy = line.dy();
+            const double p[4] = {-dx, dx, -dy, dy};
+            const double q[4] = {line.x1() - box.left(), box.right() - line.x1(),
+                                 line.y1() - box.top(), box.bottom() - line.y1()};
+            bool visible = true;
+            for (int k = 0; k < 4 && visible; ++k) {
+                if (p[k] == 0) {
+                    visible = q[k] >= 0;
+                } else {
+                    const double r = q[k] / p[k];
+                    if (p[k] < 0)
+                        t0 = std::max(t0, r);
+                    else
+                        t1 = std::min(t1, r);
+                    visible = t0 <= t1;
+                }
+            }
+            if (!visible)
+                continue;
+            lines.moveTo(line.x1() + t0 * dx, line.y1() + t0 * dy);
+            lines.lineTo(line.x1() + t1 * dx, line.y1() + t1 * dy);
+        }
+    }
+    return lines;
+}
+
+} // namespace
+
+void Context::fillPath(DisplayList& out, const SettingsGroup& brush, const QPainterPath& path,
+                       const std::optional<Stroke>& outline) const {
+    if (settingBool(brush, QStringLiteral("hide"))) {
+        if (outline)
+            out.strokePath(path, *outline);
+        return;
+    }
+    const QString style = settingString(brush, QStringLiteral("style"), QStringLiteral("solid"));
+    const int transparency = int(settingNumber(brush, QStringLiteral("transparency")));
+    const auto& hatches = hatchMap();
+    if (!hatches.contains(style)) {
+        // solid (Qt's "N% dense" patterns depend on device pixels and have
+        // no vector equivalent: drawn solid for now)
+        if (transparency >= 100) {
+            return; // as Veusz: not even the outline
+        }
+        QColor c = color(settingString(brush, QStringLiteral("color"), QStringLiteral("foreground")));
+        if (transparency >= 0) // Veusz replaces the colour's own alpha
+            c.setAlphaF((100 - transparency) / 100.0);
+        out.drawPath(path, Fill{c}, outline);
+        return;
+    }
+    if (!settingBool(brush, QStringLiteral("backhide"), true)) {
+        QColor back = color(settingString(brush, QStringLiteral("backcolor"), QStringLiteral("background")));
+        const int bt = int(settingNumber(brush, QStringLiteral("backtransparency")));
+        if (bt > 0)
+            back.setAlphaF((100 - bt) / 100.0);
+        out.fillPath(path, back);
+    }
+    QColor c = color(settingString(brush, QStringLiteral("color"), QStringLiteral("foreground")));
+    if (transparency >= 0)
+        c.setAlphaF((100 - transparency) / 100.0);
+    const Stroke pen = makeStroke(c, distance(brush, QStringLiteral("linewidth")),
+                                  settingString(brush, QStringLiteral("linestyle"),
+                                                QStringLiteral("solid")));
+    const double spacing = distance(brush, QStringLiteral("patternspacing"));
+    if (spacing > 0) {
+        out.beginClip(path);
+        out.strokePath(hatchLines(path.boundingRect(), spacing, hatches[style]), pen);
+        out.endClip();
+    }
+    if (outline)
+        out.strokePath(path, *outline);
+}
+
+} // namespace feusz::render

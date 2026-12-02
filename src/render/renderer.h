@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Drawing a document's pages into display lists (Veusz widget draw()
+// methods). Widget types not drawn yet are passed over; their children
+// are still drawn.
+#pragma once
+
+#include "render/displaylist.h"
+
+#include <QStringList>
+
+#include <vector>
+
+namespace feusz {
+class Document;
+class Widget;
+} // namespace feusz
+
+namespace feusz::render {
+
+// The page widgets of a document, in order.
+std::vector<const Widget*> pages(const Document& doc);
+
+// The size of a page in points (its width and height settings; Veusz
+// falls back to the document's size).
+QSizeF pageSize(const Document& doc, const Widget& page);
+
+struct RenderResult {
+    DisplayList list;
+    QStringList skippedTypes; // widget types not drawn yet, sorted
+};
+
+RenderResult renderPage(const Document& doc, const Widget& page);
+
+} // namespace feusz::render

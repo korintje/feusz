@@ -6,6 +6,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
@@ -93,6 +94,13 @@ private slots:
             QTest::qWait(50);
             QVERIFY(w.grab().save(QString(shot).replace(QLatin1String(".png"),
                                                        QLatin1String("-open.png"))));
+        }
+
+        // the page shown exports through its display list
+        for (const char* ext : {"pdf", "svg", "png"}) {
+            const QString file = tmp.filePath(QStringLiteral("page.") + QLatin1String(ext));
+            QCOMPARE(w.exportPage(file), QString());
+            QVERIFY(QFileInfo(file).size() > 100);
         }
 
         const QString out = tmp.filePath(QStringLiteral("copy.fsz"));

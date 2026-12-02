@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The display list: the source of truth for what a page looks like
+// (plan §5.6). Widgets draw only into a display list; the screen,
+// bitmaps and PDF replay it with QPainter (painter.h), SVG is written from
+// it directly (svgwriter.h).
+//
+// Every item carries all its state (no current pen, brush or transform),
+// coordinates are points (1/72 inch) from the top left of the page, and
+// only drawing that every output format represents exactly is allowed:
+// no hairlines or cosmetic pens, no composition modes.
+#pragma once
+
+#include <QColor>
+#include <QImage>
+#include <QPainterPath>
+#include <QSizeF>
+#include <QString>
+
+#include <optional>
+#include <variant>
+#include <vector>
+
+namespace feusz::render {
+
+enum class Cap { Flat, Square, Round };
+enum class Join { Miter, Bevel, Round }; // Miter is SVG's miter (bevel past the limit)
+
+struct Stroke {
+    QColor color = Qt::black;
+    double width = 1.0; // pt, always > 0
+    Cap cap = Cap::Square;
+    Join join = Join::Bevel;
+    double miterLimit = 4.0;
+    std::vector<double> dashes; // on/off lengths in pt; empty for a solid line
+    double dashOffset = 0.0;
+    friend bool operator==(const Stroke&, const Stroke&) = default;
+};
+
+struct Fill {
+    QColor color = Qt::black;
+    friend bool operator==(const Fill&, const Fill&) = default;
+};
+
+// A path, filled (with the path's fill rule) and/or stroked.
+struct PathItem {
+    QPainterPath path;
+    std::optional<Fill> fill;
+    std::optional<Stroke> stroke;
+};
+
+// A run of text in one font, with its baseline starting at `origin` and
+// rotated by `angle` degrees clockwise about it.
+struct TextItem {
+    QString text;
+    QString family;
+    double size = 10.0; // pt
+    bool bold = false;
+    bool italic = false;
+    bool underline = false;
+    QColor color = Qt::black;
+    QPointF origin;
+    double angle = 0.0;
+};
+
+// An image stretched to `target`; `smooth` interpolates its pixels.
+struct ImageItem {
+    QImage image;
+    QRectF target;
+    bool smooth = false;
+};
+
+// The items until the matching ClipEnd are clipped to `path` (intersected
+// with any enclosing clip).
+struct ClipBegin {
+    QPainterPath path;
+};
+struct ClipEnd {};
+
+using Item = std::variant<PathItem, TextItem, ImageItem, ClipBegin, ClipEnd>;
+
+class DisplayList {
+public:
+    explicit DisplayList(QSizeF pageSize = {}) : m_size(pageSize) {}
+
+    QSizeF pageSize() const { return m_size; }
+    const std::vector<Item>& items() const { return m_items; }
+    bool isEmpty() const { return m_items.empty(); }
+
+    void add(Item item);
+    void fillPath(const QPainterPath& path, const QColor& color);
+    void strokePath(const QPainterPath& path, const Stroke& stroke);
+    void drawPath(const QPainterPath& path, std::optional<Fill> fill,
+                  std::optional<Stroke> stroke);
+    void drawText(TextItem text) { add(std::move(text)); }
+    void drawImage(const QImage& image, const QRectF& target, bool smooth);
+    void beginClip(const QPainterPath& path);
+    void endClip();
+    // Appends another list (e.g. a widget's own) at this point.
+    void append(const DisplayList& other);
+
+    // Clips still open (beginClip without endClip).
+    int openClips() const { return m_openClips; }
+
+private:
+    QSizeF m_size;
+    std::vector<Item> m_items;
+    int m_openClips = 0;
+};
+
+} // namespace feusz::render
