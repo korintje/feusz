@@ -360,7 +360,8 @@ std::vector<Unit> listUnits(const DisplayList& list) {
     std::vector<std::optional<QRectF>> clips{std::nullopt};
     for (const Item& item : list.items()) {
         if (const auto* c = std::get_if<ClipBegin>(&item)) {
-            const QRectF box = c->path.boundingRect();
+            // (Veusz writes clip paths relative too, drifting the same way)
+            const QRectF box = veuszEncoded(c->path).boundingRect();
             clips.push_back(clips.back() ? clips.back()->intersected(box) : box);
         } else if (std::holds_alternative<ClipEnd>(item)) {
             if (clips.size() > 1)

@@ -385,6 +385,30 @@ def evaluate1d(expr, part, names, imports, definitions, trusted, parametric):
     except Exception as e:
         return (log, False, b'', str(e), 1)
 
+def evaluate_function(expr, variable, values, imports, definitions, trusted):
+    """Veusz FunctionPlotter: expr evaluated in the document's context with
+    variable set to the values (float64 bytes), broadcast to their shape.
+    Returns (log, values as float64 bytes, error or None)."""
+    import numpy as N
+    ctx, log = _context(bool(trusted), tuple(map(tuple, imports)),
+                        tuple(map(tuple, definitions)))
+    log = list(log)
+    try:
+        if not _identifier_re.match(variable):
+            raise RuntimeError('invalid variable')
+        points = N.frombuffer(values, dtype=N.float64).copy()
+        code = _compile(expr, trusted, _allowed_names(ctx) | {variable})
+        env = dict(ctx)
+        env[variable] = points
+        out = N.asarray(eval(code, env) + N.zeros(points.shape), dtype=N.float64)
+        if out.ndim != 1:
+            raise RuntimeError('Number of dimensions is not 1')
+        return (log, N.ascontiguousarray(out).tobytes(), None)
+    except UnsafeExpression as e:
+        return (log, b'', 'unsafe expression: %s' % e)
+    except Exception as e:
+        return (log, b'', str(e))
+
 def _get_spacing(data):
     """Veusz getSpacing(): (min, max, step, number of steps) of values on a
     regular grid, some of which may be missing."""

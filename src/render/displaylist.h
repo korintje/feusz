@@ -100,12 +100,14 @@ public:
     void append(const DisplayList& other);
 
     // Clips still open (beginClip without endClip).
-    int openClips() const { return m_openClips; }
+    int openClips() const { return int(m_clips.size()); }
+    // The innermost clip still open, or nullptr
+    const QPainterPath* currentClip() const { return m_clips.empty() ? nullptr : &m_clips.back(); }
 
 private:
     QSizeF m_size;
     std::vector<Item> m_items;
-    int m_openClips = 0;
+    std::vector<QPainterPath> m_clips; // open clips, outermost first
 };
 
 } // namespace feusz::render

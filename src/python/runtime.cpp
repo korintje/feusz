@@ -492,6 +492,34 @@ public:
         return out;
     }
 
+    Column evaluateFunction(const Document& doc, const QString& expr, const QString& variable,
+                            const Column& values, QStringList& log) override {
+        QString error;
+        if (!initialize(&error))
+            throw Error(QStringLiteral("Python is not available: %1").arg(error));
+        nb::gil_scoped_acquire gil;
+        nb::tuple r;
+        try {
+            const nb::bytes in(values.data(), values.size() * sizeof(double));
+            r = nb::borrow<nb::tuple>(driverFunction("evaluate_function")(
+                toPyStr(expr), toPyStr(variable), in,
+                customList(doc, Document::CustomKind::Import),
+                customList(doc, Document::CustomKind::Definition), doc.isTrusted()));
+        } catch (const nb::python_error& e) {
+            throw Error(QString::fromUtf8(e.what()));
+        }
+        for (nb::handle h : nb::borrow<nb::list>(r[0]))
+            if (!log.contains(toQString(h)))
+                log << toQString(h);
+        if (!r[2].is_none())
+            throw Error(toQString(r[2]));
+        const nb::bytes b = nb::borrow<nb::bytes>(r[1]);
+        Column out(b.size() / sizeof(double));
+        if (!out.empty())
+            std::memcpy(out.data(), b.c_str(), out.size() * sizeof(double));
+        return out;
+    }
+
     bool hasDatasetPlugin(const QString& name) override {
         QString error;
         if (!initialize(&error))

@@ -71,6 +71,13 @@ public:
     virtual Result1D evaluate1D(const Document& doc, const QString& expr, const QString& part,
                                 const QVariant& parametric, QStringList& log) = 0;
 
+    // Veusz FunctionPlotter: `expr` evaluated in the document's context
+    // (imports and definitions, no datasets) with `variable` set to
+    // `values`, broadcast to their length. Throws feusz::Error.
+    virtual Column evaluateFunction(const Document& doc, const QString& expr,
+                                    const QString& variable, const Column& values,
+                                    QStringList& log) = 0;
+
     struct Grid {
         std::vector<Column> rows; // row 0 has the lowest y
         std::optional<Dataset2D::Range> xrange, yrange;

@@ -25,19 +25,6 @@ const SettingsGroup& group(const Widget& w, const QString& name) {
     return *g;
 }
 
-// FloatOrAuto: nullopt for "Auto"
-std::optional<double> floatOrAuto(const SettingsGroup& s, const QString& name) {
-    const Setting* st = s.setting(name);
-    if (!st)
-        return std::nullopt;
-    const QVariant v = st->value();
-    if (v.typeId() == QMetaType::QString)
-        return std::nullopt;
-    bool ok = false;
-    const double d = v.toDouble(&ok);
-    return ok ? std::optional<double>(d) : std::nullopt;
-}
-
 std::vector<double> floatList(const SettingsGroup& s, const QString& name) {
     std::vector<double> out;
     if (const Setting* st = s.setting(name))
@@ -222,6 +209,20 @@ double Axis::toPlotter(double v) const {
         frac = (v - m_range[0]) / (m_range[1] - m_range[0]);
     }
     return m_parr1 + frac * (m_parr2 - m_parr1);
+}
+
+std::vector<double> Axis::plotterToData(const std::vector<double>& coords) const {
+    const double datascale = settingNumber(m_w.settings(), QStringLiteral("datascale"), 1);
+    const double scale = datascale == 0 ? 0 : 1 / datascale;
+    std::vector<double> out;
+    out.reserve(coords.size());
+    for (double c : coords) {
+        const double frac = (c - m_parr1) / (m_parr2 - m_parr1);
+        const double v = m_log ? m_range[0] * std::pow(m_range[1] / m_range[0], frac)
+                               : m_range[0] + frac * (m_range[1] - m_range[0]);
+        out.push_back(scale * v);
+    }
+    return out;
 }
 
 std::vector<double> Axis::dataToPlotter(const std::vector<double>& values) const {
