@@ -27,7 +27,18 @@ public:
     // failure the result is empty (Veusz shows an empty dataset).
     virtual std::shared_ptr<const Dataset> compute(const Document& doc,
                                                    QStringList& log) const = 0;
+    // saveText() for datasets that need the document, e.g. to find the
+    // other datasets made by the same command.
+    virtual QString saveTextIn(const Document&, const QString& name) const {
+        return saveText(name);
+    }
 };
+
+// Veusz evalDatasetExpression(doc, expr).data for 1D numeric data: a
+// dataset name gives its values, an identifier that is not a dataset
+// gives nothing, anything else is evaluated. Problems go to `log`.
+std::optional<Column> evaluateExpression1D(const Document& doc, const QString& expr,
+                                           QStringList& log);
 
 // Evaluates dataset expressions. Feusz' core has no Python: src/python
 // installs one with setExpressionEvaluator().

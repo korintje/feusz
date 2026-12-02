@@ -2,6 +2,7 @@
 #include "core/vszwriter.h"
 
 #include "core/document.h"
+#include "core/expression.h"
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/setting.h"
@@ -100,8 +101,10 @@ QString dataSaveText(const Document& doc, const QString& saveDir) {
         if (entry.link && savedLinks.insert(entry.link.get()).second)
             text += entry.link->saveText(saveDir);
     for (const auto& [name, entry] : doc.datasets())
-        if (!entry.link)
-            text += entry.dataset->saveText(name);
+        if (!entry.link) {
+            const auto* derived = dynamic_cast<const DerivedDataset*>(entry.dataset.get());
+            text += derived ? derived->saveTextIn(doc, name) : entry.dataset->saveText(name);
+        }
 
     // Statements Feusz does not model are kept verbatim in their
     // original order; custom definitions go last as in Veusz.

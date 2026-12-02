@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/linkedfile.h"
@@ -257,6 +258,52 @@ std::shared_ptr<const Dataset> link2D(const Document& doc,
 }
 
 } // namespace
+
+// Veusz OperationDatasetHistogram
+void CommandInterface::CreateHistogram(const QString& inexpr, const QString& outbinsds,
+                                       const QString& outvalsds, const QVariant& binparams,
+                                       const QVariant& binmanual, const QString& method,
+                                       const QString& cumulative, bool errors) {
+    auto params = std::make_shared<HistogramParams>();
+    params->expr = inexpr;
+    params->binparams = binparams;
+    params->binmanual = binmanual;
+    params->method = method;
+    params->cumulative = cumulative;
+    params->errors = errors;
+    OperationDatasetsSet::Datasets out;
+    if (!outvalsds.isEmpty())
+        out[outvalsds] = std::make_shared<DatasetHistoValues>(params);
+    if (!outbinsds.isEmpty())
+        out[outbinsds] = std::make_shared<DatasetHistoBins>(params);
+    if (!out.empty())
+        m_doc.applyOperation(std::make_unique<OperationDatasetsSet>(
+            std::move(out), QStringLiteral("make histogram")));
+}
+
+// Veusz OperationDatasetsFilter
+void CommandInterface::FilterDatasets(const QString& filterexpr, const QStringList& datasets,
+                                      const QString& prefix, const QString& suffix, bool invert,
+                                      bool replaceblanks) {
+    if (prefix.isEmpty() && suffix.isEmpty())
+        throw Error(QStringLiteral("Prefix and/or suffix must be given"));
+    auto params = std::make_shared<FilterParams>();
+    params->expr = filterexpr;
+    params->datasets = datasets;
+    params->prefix = prefix;
+    params->suffix = suffix;
+    params->invert = invert;
+    params->replaceblanks = replaceblanks;
+    OperationDatasetsSet::Datasets out;
+    for (const QString& name : datasets) {
+        const auto in = m_doc.dataset(name);
+        out[prefix + name + suffix] = std::make_shared<DatasetFiltered>(
+            params, name, in ? in->dataType() : QStringLiteral("numeric"));
+    }
+    if (!out.empty())
+        m_doc.applyOperation(std::make_unique<OperationDatasetsSet>(
+            std::move(out), QStringLiteral("filter datasets")));
+}
 
 void CommandInterface::SetData2DXYFunc(const QString& name, const QVariant& xstep,
                                        const QVariant& ystep, const QString& expr, bool linked) {

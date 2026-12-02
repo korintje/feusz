@@ -82,7 +82,7 @@ private slots:
         const LoadResult r = loadCommandScript(doc, QStringLiteral(
             "SetCompatLevel(1)\n"
             "ImportString('x(numeric)','''\n1\n2\n''')\n"
-            "FilterDatasets(u'x > 1', [u'x'], prefix=u'f_')\n"
+            "DatasetPlugin('Add', {'ds_in': u'x', 'ds_out': u'y', 'value': 1.0})\n"
             "Add('page', name='page1', autoadd=False)\n"
             "To('page1')\n"
             "Add('graph', name='graph1', autoadd=False)\n"
@@ -98,7 +98,7 @@ private slots:
             "Export('out.pdf')\n"));
         QVERIFY2(r.ok, qPrintable(r.error));
         QCOMPARE(doc.compatLevel(), 1);
-        QCOMPARE(r.preservedCount, 1); // FilterDatasets
+        QCOMPARE(r.preservedCount, 1); // DatasetPlugin
         QCOMPARE(CommandInterface(doc).GetDatasets(), QStringList{QStringLiteral("x")});
         QCOMPARE(r.warnings.size(), 2); // preserved data + skipped Export
         QVERIFY(!doc.isModified());
@@ -114,7 +114,7 @@ private slots:
         QVERIFY2(text.contains(QLatin1String(
             "SetCompatLevel(1)\n"
             "ImportString('x(numeric)','''\n1.000000e+00\n2.000000e+00\n''')\n"
-            "FilterDatasets(u'x > 1', [u'x'], prefix=u'f_')\n"
+            "DatasetPlugin('Add', {'ds_in': u'x', 'ds_out': u'y', 'value': 1.0})\n"
             // Veusz quirk, reproduced: its stylesheet copy of the
             // axis-function settings is never at the default
             "Set('StyleSheet/axis-function/autoRange', 'next-tick')\n"
