@@ -257,6 +257,10 @@ private slots:
             QVERIFY2(veusz.contains(dsname), qPrintable(QStringLiteral("extra dataset ") + dsname));
             const auto& [cls, dump] = veusz.value(dsname);
             QCOMPARE(entry.dataset->veuszClass(), cls);
+            if constexpr (!kHavePython) {
+                if (dynamic_cast<const DatasetFiltered*>(entry.dataset.get()))
+                    continue; // filter expressions need Python
+            }
             QCOMPARE(dumpText(doc, *entry.dataset, dsname), dump);
         }
     }
