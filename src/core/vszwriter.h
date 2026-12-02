@@ -24,6 +24,10 @@ QString settingsSaveText(const SettingsGroup& group, const QString& rootname = {
 // children (Add ... autoadd=False, To(name), ..., To('..')).
 QString widgetSaveText(const Widget& widget, bool saveAll = false);
 
+// The data part of a saved document: datasets, preserved statements,
+// dataset tags and custom definitions (Veusz saveToFile order).
+QString dataSaveText(const Document& doc);
+
 // Complete document file text. `generator` names the writing program in
 // the header comment.
 QString documentSaveText(const Document& doc);

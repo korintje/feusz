@@ -102,6 +102,32 @@ private slots:
                                  .arg(mismatches.mid(0, 8).join(QStringLiteral("\n  ")))));
     }
 
+    void data_data() { examples_data(); }
+
+    // Datasets are saved as Veusz saves them. Where every data command of
+    // an example is modelled, the whole data part matches; otherwise each
+    // modelled dataset must still be written exactly as Veusz writes it.
+    void data() {
+        QFETCH(QString, name);
+        if (kNeedsPython.contains(name))
+            QSKIP("needs Python");
+        const QDir dir(QStringLiteral(FEUSZ_GOLDEN_DIR));
+        Document doc;
+        const LoadResult r = loadDocumentFile(doc, dir.filePath(name + QStringLiteral(".vsz")));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        const QString want = readText(dir.filePath(name + QStringLiteral(".data.txt")));
+        if (doc.preservedStatements().isEmpty()) {
+            QCOMPARE(dataSaveText(doc), want);
+            return;
+        }
+        for (const auto& [dsname, entry] : doc.datasets()) {
+            const QString text = entry.dataset->saveText(dsname);
+            QVERIFY2(want.contains(text),
+                     qPrintable(QStringLiteral("dataset %1 saved differently:\n%2")
+                                    .arg(dsname, text.left(400))));
+        }
+    }
+
     void roundTrip_data() { examples_data(); }
 
     // load -> save -> load -> save is stable, including preserved data
@@ -116,7 +142,9 @@ private slots:
         Document b;
         const LoadResult r = loadCommandScript(b, saved);
         QVERIFY2(r.ok, qPrintable(r.error));
-        QCOMPARE(b.preservedStatements(), a.preservedStatements());
+        // the first save may reorder kept statements (custom definitions
+        // go last); after that the data text is stable
+        QCOMPARE(dataSaveText(b), dataSaveText(a));
         QCOMPARE(widgetSaveText(*b.root()), widgetSaveText(*a.root()));
         QCOMPARE(b.compatLevel(), a.compatLevel());
     }

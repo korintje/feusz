@@ -179,6 +179,18 @@ void Document::setUndoLimit(int limit) {
     emit historyChanged();
 }
 
+std::shared_ptr<const Dataset> Document::dataset(const QString& name) const {
+    auto it = m_data.find(name);
+    return it == m_data.end() ? nullptr : it->second.dataset;
+}
+
+void Document::replaceDatasetEntry(const QString& name, std::optional<DatasetEntry> entry) {
+    if (entry)
+        m_data[name] = std::move(*entry);
+    else
+        m_data.erase(name);
+}
+
 void Document::setCompatLevel(int level) {
     if (level < 0)
         level = m_spec->maxCompatLevel();

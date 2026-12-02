@@ -12,6 +12,8 @@ this loads the document with Veusz itself and writes to <out-dir>:
   <name>.save.txt     Veusz' Widget.getSaveText() of the widget tree
   <name>.values.txt   "path<TAB>repr(value)" for every setting of every
                       widget, resolved through references and stylesheets
+  <name>.data.txt     the data part of Veusz' Document.saveToFile(): linked
+                      files, datasets, dataset tags and custom definitions
 
 Examples that Veusz cannot load without running unsafe code are skipped.
 Feusz' tests (tests/core/test_golden.cpp) load each copy, save it and
@@ -22,6 +24,7 @@ Only Veusz' own bundled examples are used, so the data can be published
 """
 
 import glob
+import io
 import os
 import shutil
 import sys
@@ -52,6 +55,32 @@ def setting_values(widget, out):
     walk(widget.settings, (path if path != '/' else '') + '/')
     for c in widget.children:
         setting_values(c, out)
+
+
+class _NamedStringIO(io.StringIO):
+    """A stream that Veusz treats as a file, so that linked files are
+    saved relative to its directory (no local absolute paths)."""
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+
+
+def data_text(doc, filename):
+    # saveToFile() without the header, SetCompatLevel(), AddImportPath()
+    # (a local absolute path) and the widget tree
+    buf = _NamedStringIO(filename)
+    doc.saveToFile(buf)
+    text = buf.getvalue()
+    tree = doc.basewidget.getSaveText()
+    assert text.endswith(tree)
+    text = text[:len(text) - len(tree)]
+    marker = 'SetCompatLevel(%s)\n' % doc.compatlevel
+    text = text[text.index(marker) + len(marker):]
+    lines = text.splitlines(keepends=True)
+    if lines and lines[0].startswith('AddImportPath('):
+        lines = lines[1:]
+    return ''.join(lines)
 
 
 def main():
@@ -93,6 +122,9 @@ def main():
                   encoding='utf-8', newline='\n') as f:
             f.write('SetCompatLevel(%d)\n' % doc.compatlevel)
             f.write(doc.basewidget.getSaveText())
+        with open(os.path.join(outdir, name + '.data.txt'), 'w',
+                  encoding='utf-8', newline='\n') as f:
+            f.write(data_text(doc, fname))
         values = []
         setting_values(doc.basewidget, values)
         with open(os.path.join(outdir, name + '.values.txt'), 'w',
