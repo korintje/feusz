@@ -75,7 +75,7 @@ bool Axis::hidden() const { return settingBool(m_w.settings(), QStringLiteral("h
 
 QString Axis::unsupported() const {
     const SettingsGroup& s = m_w.settings();
-    if (m_w.typeName() != QLatin1String("axis"))
+    if (m_w.typeName() != QLatin1String("axis") && m_w.typeName() != QLatin1String("colorbar"))
         return m_w.typeName();
     const QString mode = settingString(s, QStringLiteral("mode"), QStringLiteral("numeric"));
     if (mode != QLatin1String("numeric") && mode != QLatin1String("labels") &&

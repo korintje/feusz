@@ -29,6 +29,8 @@ public:
     bool hidden() const;
     bool horizontal() const { return m_horizontal; }
     bool log() const { return m_log; }
+    // (a colour bar's scale sets it: Veusz setSilent())
+    void setLog(bool log) { m_log = log; }
     // What Feusz cannot draw yet (empty if it can): date and label
     // axes, matched axes
     QString unsupported() const;
