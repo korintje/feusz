@@ -23,7 +23,7 @@ runtime.
 > labels, keys, vector fields, images, colour bars, shapes (rectangles,
 > ellipses, lines and arrows, polygons), contours, label, date, function and
 > broken axes, polar and ternary graphs, and 3D scenes (graphs, axes,
-> points and functions) are drawn, checked against
+> points, functions and surfaces) are drawn, checked against
 > Veusz' own self-test output.
 > Feusz is not usable for real work yet.
 
