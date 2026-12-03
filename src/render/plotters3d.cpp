@@ -6,6 +6,8 @@
 #include "core/setting.h"
 #include "core/widget.h"
 #include "render/colormap.h"
+#include "render/data2d.h"
+#include "render/image.h"
 #include "render/markers.h"
 #include "render/plotters.h"
 #include "render/style.h"
@@ -565,6 +567,123 @@ Object* function3D(DrawTarget& t, const Widget& p, Axis3D* const axes[3], const 
     return clipcontainer;
 }
 
+// ---------------------------------------------------------------------------
+// Veusz Surface3D
+
+// Veusz Surface3D.mode_idxs: the axes of the values, then of the 2D
+// dataset's x and y
+std::array<int, 3> surfaceIdxs(const Widget& p) {
+    const QString mode =
+        settingString(p.settings(), QStringLiteral("mode"), QStringLiteral("z(x,y)"));
+    if (mode.size() != 6)
+        return {2, 0, 1};
+    return {axisIndex(mode[0]), axisIndex(mode[2]), axisIndex(mode[4])};
+}
+
+// N.ravel(N.transpose(rows)): column by column
+Vec transposedValues(const Dataset2D& d) {
+    Vec out;
+    out.reserve(size_t(d.rowCount() * d.columnCount()));
+    for (qsizetype x = 0; x < d.columnCount(); ++x)
+        for (qsizetype y = 0; y < d.rowCount(); ++y)
+            out.push_back(d.rows()[size_t(y)][size_t(x)]);
+    return out;
+}
+
+// Veusz Surface3D.getRange()
+bool surfaceRange(const Context& ctx, const Widget& p, const QString& dep,
+                  std::array<double, 2>& range) {
+    bool unknown = false;
+    const auto data = data2D(ctx.document(), p.settings().setting(QStringLiteral("data")), unknown);
+    if (unknown)
+        return false;
+    if (!data)
+        return true;
+    // convert axis dependency into an index (0,1,2) which specifies
+    // whether to get value range, or 2d range
+    const int axidx = dep == QLatin1String("sx") ? 0 : dep == QLatin1String("sy") ? 1 : 2;
+    const auto idxs = surfaceIdxs(p);
+    const int idx = int(std::find(idxs.begin(), idxs.end(), axidx) - idxs.begin());
+    std::optional<std::pair<double, double>> rng;
+    if (idx == 0) {
+        // get range of values in 2D data
+        double lo = INFINITY, hi = -INFINITY;
+        for (const Column& row : data->rows())
+            for (double v : row)
+                if (std::isfinite(v)) {
+                    lo = std::min(lo, v);
+                    hi = std::max(hi, v);
+                }
+        if (lo <= hi)
+            rng = std::pair{lo, hi};
+    } else if (idx == 1) {
+        // range of data from 1st coordinate
+        rng = edgeRange(data->xAxis(), data->columnCount());
+    } else if (idx == 2) {
+        // range of data from 2nd coordinate
+        rng = edgeRange(data->yAxis(), data->rowCount());
+    }
+    if (rng) {
+        range[0] = std::min(range[0], rng->first);
+        range[1] = std::max(range[1], rng->second);
+    }
+    return true;
+}
+
+// Veusz Surface3D.dataDrawToObject() and drawSurface()
+Object* surface3D(DrawTarget& t, const Widget& p, Axis3D* const axes[3], QString& why) {
+    const SettingsGroup& s = p.settings();
+    bool unknown = false;
+    const auto dataset = data2D(t.ctx.document(), s.setting(QStringLiteral("data")), unknown);
+    if (unknown) {
+        why = QStringLiteral("surface3d (data computed by Python)");
+        return nullptr;
+    }
+    if (!dataset)
+        return nullptr;
+    ObjectContainer* container = makeClipContainer(axes);
+
+    const SettingsGroup& surface = group(s, QStringLiteral("Surface"));
+    const SettingsGroup& line = group(s, QStringLiteral("Line"));
+    if (settingBool(surface, QStringLiteral("hide")) && settingBool(line, QStringLiteral("hide")))
+        return container;
+    SurfaceProp* surfprop = makeSurfaceProp(t.ctx, surface);
+    LineProp* lineprop = makeLineProp(t.ctx, line);
+
+    // axes to plot coordinates on
+    const auto idxs = surfaceIdxs(p);
+
+    // convert to logical coordinates
+    const Vec data = axes[idxs[0]]->dataToLogicalCoords(transposedValues(*dataset));
+    const Vec edges1 =
+        axes[idxs[1]]->dataToLogicalCoords(pixelEdges(dataset->xAxis(), dataset->columnCount()));
+    const Vec edges2 =
+        axes[idxs[2]]->dataToLogicalCoords(pixelEdges(dataset->yAxis(), dataset->rowCount()));
+
+    // compute colors, if set
+    const SettingsGroup& dataColor = group(s, QStringLiteral("DataColor"));
+    const auto colordata =
+        data2D(t.ctx.document(), dataColor.setting(QStringLiteral("points")), unknown);
+    if (surfprop && colordata) {
+        const QImage colorimg = applyColorMap(
+            t.ctx, settingString(surface, QStringLiteral("colorMap")),
+            settingBool(surface, QStringLiteral("colorMapInvert")),
+            settingString(dataColor, QStringLiteral("scaling"), QStringLiteral("linear")),
+            {transposedValues(*colordata)}, settingNumber(dataColor, QStringLiteral("min"), 0),
+            settingNumber(dataColor, QStringLiteral("max"), 1),
+            settingNumber(surface, QStringLiteral("transparency")));
+        const auto* row = reinterpret_cast<const QRgb*>(colorimg.constScanLine(0));
+        surfprop->rgbs.assign(row, row + colorimg.width());
+    }
+
+    container->addObject(new DataMesh(edges1, edges2, data, unsigned(idxs[0]), unsigned(idxs[1]),
+                                      unsigned(idxs[2]), settingBool(s, QStringLiteral("highres")),
+                                      lineprop, surfprop,
+                                      settingBool(line, QStringLiteral("hidehorz")),
+                                      settingBool(line, QStringLiteral("hidevert"))));
+    return container;
+}
+
 } // namespace
 
 bool isPlotter3D(const Widget& w) {
@@ -626,6 +745,8 @@ bool plotterRange3D(const Context& ctx, const Widget& p, Axis3D& axis, const QSt
     }
     if (p.typeName() == QLatin1String("function3d"))
         return functionRange(ctx, p, axis, dep, range, lookup);
+    if (p.typeName() == QLatin1String("surface3d"))
+        return surfaceRange(ctx, p, dep, range);
     return false;
 }
 
@@ -641,6 +762,8 @@ Object* plotterObject3D(DrawTarget& target, const Widget& p, const AxisLookup& l
         return point3D(target, p, axes, why);
     if (p.typeName() == QLatin1String("function3d"))
         return function3D(target, p, axes, lookup, why);
+    if (p.typeName() == QLatin1String("surface3d"))
+        return surface3D(target, p, axes, why);
     why = p.typeName();
     return nullptr;
 }

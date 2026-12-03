@@ -895,15 +895,40 @@ private slots:
 #endif
 
         // plotters Feusz cannot draw yet: their axes are not drawn either
+        Document volume;
+        QVERIFY(loadCommandScript(volume, script + QStringLiteral(
+                                                      "Add('volume3d', name='v', "
+                                                      "autoadd=False)\n"))
+                    .ok);
+        const RenderResult rv = renderPage(volume, *pages(volume)[0]);
+        QCOMPARE(rv.skippedTypes, (QStringList{QStringLiteral("axis3d (range from volume3d)"),
+                                               QStringLiteral("volume3d (on an axis not drawn)")}));
+        QVERIFY(!texts(rv).contains(QStringLiteral("Xlabel")));
+
+        // Veusz Surface3D: a mesh of the 2D dataset's values over its
+        // pixel edges (x 0 to 4, y 0 to 2); its values set z's range
         Document surface;
-        QVERIFY(loadCommandScript(surface, script + QStringLiteral(
-                                                        "Add('surface3d', name='s', "
-                                                        "autoadd=False)\n"))
+        QVERIFY(loadCommandScript(
+                    surface,
+                    QString(script).replace(QStringLiteral("Set('min', 0.0)\nSet('max', 1.0)\n"),
+                                            QString()) +
+                        QStringLiteral("To('/')\n"
+                                       "SetData2D('d', [[1.0, 2.0], [3.0, 5.0]], "
+                                       "xrange=(0, 4), yrange=(0, 2))\n"
+                                       "To('/page1/s/g')\n"
+                                       "Add('surface3d', name='s', autoadd=False)\nTo('s')\n"
+                                       "Set('data', 'd')\nSet('Surface/color', 'red')\n"))
                     .ok);
         const RenderResult rs = renderPage(surface, *pages(surface)[0]);
-        QCOMPARE(rs.skippedTypes, (QStringList{QStringLiteral("axis3d (range from surface3d)"),
-                                               QStringLiteral("surface3d (on an axis not drawn)")}));
-        QVERIFY(!texts(rs).contains(QStringLiteral("Xlabel")));
+        QCOMPARE(rs.skippedTypes, QStringList{});
+        QVERIFY(texts(rs).contains(QStringLiteral("4")));
+        QVERIFY(texts(rs).contains(QStringLiteral("5")));
+        bool red = false;
+        for (const Item& item : rs.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->fill)
+                red = red || (p->fill->color.red() > p->fill->color.green() &&
+                              p->fill->color.red() > p->fill->color.blue());
+        QVERIFY(red); // (lit, so not exactly red)
     }
 
     void nonOrthGraphs() {
