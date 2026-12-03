@@ -861,16 +861,49 @@ private slots:
         QVERIFY(texts(rp).contains(QStringLiteral("8")));
         QVERIFY(texts(rp).contains(QStringLiteral("2.5")));
 
-        // plotters Feusz cannot draw yet: their axes are not drawn either
+        // Veusz Function3D: a surface z=fn(x,y) over the x and y axes sets
+        // the range of z (which needs x's and y's first); a line
+        // x,y,z=fns(t) in the plotter's automatic colour
         Document function;
-        QVERIFY(loadCommandScript(function, script + QStringLiteral(
-                                                         "Add('function3d', name='f', "
-                                                         "autoadd=False)\n"))
+        QVERIFY(loadCommandScript(
+                    function,
+                    QString(script).replace(QStringLiteral("Set('min', 0.0)\nSet('max', 1.0)\n"),
+                                            QString()) +
+                        QStringLiteral("Add('function3d', name='f', autoadd=False)\nTo('f')\n"
+                                       "Set('mode', 'z=fn(x,y)')\nSet('fnz', 'x*y*10')\n"
+                                       "Set('Surface/hide', True)\nSet('GridLine/color', 'red')\n"
+                                       "To('..')\n"
+                                       "Add('function3d', name='l', autoadd=False)\nTo('l')\n"
+                                       "Set('fnx', 't')\nSet('fny', 't')\nSet('fnz', 't')\n"))
                     .ok);
         const RenderResult rf = renderPage(function, *pages(function)[0]);
-        QCOMPARE(rf.skippedTypes, (QStringList{QStringLiteral("axis3d (range from function3d)"),
-                                               QStringLiteral("function3d (on an axis not drawn)")}));
-        QVERIFY(!texts(rf).contains(QStringLiteral("Xlabel")));
+#ifdef FEUSZ_WITH_PYTHON
+        QCOMPARE(rf.skippedTypes, QStringList{});
+        QVERIFY(texts(rf).contains(QStringLiteral("10"))); // (z: 0 to 10)
+        int grid = 0, line = 0;
+        const QColor autoColor = Context(function, {}).color(QStringLiteral("theme2"));
+        for (const Item& item : rf.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->stroke) {
+                grid += p->stroke->color == QColor(Qt::red);
+                line += p->stroke->color == autoColor;
+            }
+        QVERIFY(grid > 20 && line > 0);
+#else
+        QCOMPARE(rf.skippedTypes,
+                 (QStringList{QStringLiteral("axis3d (range from function3d)"),
+                              QStringLiteral("function3d (on an axis not drawn)")}));
+#endif
+
+        // plotters Feusz cannot draw yet: their axes are not drawn either
+        Document surface;
+        QVERIFY(loadCommandScript(surface, script + QStringLiteral(
+                                                        "Add('surface3d', name='s', "
+                                                        "autoadd=False)\n"))
+                    .ok);
+        const RenderResult rs = renderPage(surface, *pages(surface)[0]);
+        QCOMPARE(rs.skippedTypes, (QStringList{QStringLiteral("axis3d (range from surface3d)"),
+                                               QStringLiteral("surface3d (on an axis not drawn)")}));
+        QVERIFY(!texts(rs).contains(QStringLiteral("Xlabel")));
     }
 
     void nonOrthGraphs() {

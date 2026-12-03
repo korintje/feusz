@@ -414,6 +414,34 @@ def evaluate_function(expr, variable, values, imports, definitions, trusted,
     except Exception as e:
         return (log, b'', str(e))
 
+def evaluate_grid(expr, variables, rows, cols, imports, definitions, trusted):
+    """Veusz Function3D: expr evaluated in the document's context with the
+    (name, float64 bytes) variables as arrays of shape (rows, cols).
+    Returns (log, values broadcast to that shape as float64 bytes in row
+    order, error or None)."""
+    import numpy as N
+    ctx, log = _context(bool(trusted), tuple(map(tuple, imports)),
+                        tuple(map(tuple, definitions)))
+    log = list(log)
+    try:
+        shape = (int(rows), int(cols))
+        names = set()
+        env = dict(ctx)
+        for name, values in variables:
+            if not _identifier_re.match(name):
+                raise RuntimeError('invalid variable')
+            names.add(name)
+            env[name] = N.frombuffer(values, dtype=N.float64).copy().reshape(shape)
+        code = _compile(expr, trusted, _allowed_names(ctx) | names)
+        out = N.asarray(eval(code, env) + N.zeros(shape), dtype=N.float64)
+        if out.shape != shape:
+            raise RuntimeError('Result has the wrong shape')
+        return (log, N.ascontiguousarray(out).tobytes(), None)
+    except UnsafeExpression as e:
+        return (log, b'', 'unsafe expression: %s' % e)
+    except Exception as e:
+        return (log, b'', str(e))
+
 def _latex_escape(text):
     """Veusz utils.latexEscape()"""
     text = text.replace('\\', '\ue000')

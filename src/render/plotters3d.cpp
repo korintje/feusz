@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/plotters3d.h"
 
+#include "core/error.h"
+#include "core/expression.h"
 #include "core/setting.h"
 #include "core/widget.h"
 #include "render/colormap.h"
@@ -9,6 +11,7 @@
 #include "render/style.h"
 #include "render/threed/clipcontainer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -72,23 +75,30 @@ void updateRange(const PlotData& d, bool log, std::array<double, 2>& range) {
         visit([&](size_t i) { return d.data[i] + err(d.perr, i); });
 }
 
-// Veusz applyColorMap(cmap, 'linear', applyScaling(vals, ...), 0, 1,
-// transparency) as the colours of a 3D property
-RGBVec colorMapRGBs(const Context& ctx, const SettingsGroup& colorGroup, const Vec& cvals,
-                    const QString& cmapname, bool invert, double transparency) {
+// Veusz applyColorMap(cmap, 'linear', vals, 0, 1, transparency) as the
+// colours of a 3D property (setRGBs())
+RGBVec colorMapRGBs(const Context& ctx, const Vec& vals, const QString& cmapname, bool invert,
+                    double transparency) {
+    const ColorMap cmap =
+        transparentColorMap(colorMap(ctx.document(), cmapname, invert), transparency);
+    RGBVec out;
+    out.reserve(vals.size());
+    for (double v : vals)
+        out.push_back(
+            colorOfFraction(applyScaling(v, QStringLiteral("linear"), 0, 1), cmap).rgba());
+    return out;
+}
+
+// Veusz utils.applyScaling() of a DataColor group's values
+Vec scaledColors(const SettingsGroup& colorGroup, const Vec& cvals) {
     const QString scaling =
         settingString(colorGroup, QStringLiteral("scaling"), QStringLiteral("linear"));
     const double cmin = settingNumber(colorGroup, QStringLiteral("min"), 0);
     const double cmax = settingNumber(colorGroup, QStringLiteral("max"), 1);
-    const ColorMap cmap =
-        transparentColorMap(colorMap(ctx.document(), cmapname, invert), transparency);
-    RGBVec out;
+    Vec out;
     out.reserve(cvals.size());
     for (double v : cvals)
-        out.push_back(colorOfFraction(applyScaling(applyScaling(v, scaling, cmin, cmax),
-                                                   QStringLiteral("linear"), 0, 1),
-                                      cmap)
-                          .rgba());
+        out.push_back(applyScaling(v, scaling, cmin, cmax));
     return out;
 }
 
@@ -131,7 +141,7 @@ void pointsAndLine(DrawTarget& t, const Widget& p, ObjectContainer* cont,
         const QString cmapname = settingString(markerFill, QStringLiteral("colorMap"));
         if (cvals && cmapname != QLatin1String("none"))
             markerfillprop->rgbs =
-                colorMapRGBs(ctx, colorGroup, cvals->data, cmapname,
+                colorMapRGBs(ctx, scaledColors(colorGroup, cvals->data), cmapname,
                              settingBool(markerFill, QStringLiteral("colorMapInvert")),
                              settingNumber(markerFill, QStringLiteral("transparency")));
     }
@@ -151,7 +161,7 @@ void pointsAndLine(DrawTarget& t, const Widget& p, ObjectContainer* cont,
         LineProp* lineprop = makeLineProp(ctx, plotLine);
         const QString cmapname = settingString(plotLine, QStringLiteral("colorMap"));
         if (cvals && cmapname != QLatin1String("none"))
-            lineprop->rgbs = colorMapRGBs(ctx, colorGroup, cvals->data, cmapname,
+            lineprop->rgbs = colorMapRGBs(ctx, scaledColors(colorGroup, cvals->data), cmapname,
                                           settingBool(plotLine, QStringLiteral("colorMapInvert")),
                                           settingNumber(plotLine, QStringLiteral("transparency")));
         auto* lineobj = new PolyLine(lineprop);
@@ -227,6 +237,334 @@ Object* point3D(DrawTarget& t, const Widget& p, Axis3D* const axes[3], QString& 
     return clipcont;
 }
 
+// ---------------------------------------------------------------------------
+// Veusz Function3D
+
+bool isLineMode(const QString& mode) {
+    return mode == QLatin1String("x,y,z=fns(t)") || mode == QLatin1String("x,y=fns(z)") ||
+           mode == QLatin1String("y,z=fns(x)") || mode == QLatin1String("x,z=fns(y)");
+}
+
+bool isGridMode(const QString& mode) {
+    return mode == QLatin1String("z=fn(x,y)") || mode == QLatin1String("x=fn(y,z)") ||
+           mode == QLatin1String("y=fn(x,z)");
+}
+
+QString functionMode(const Widget& p) {
+    return settingString(p.settings(), QStringLiteral("mode"), QStringLiteral("x,y,z=fns(t)"));
+}
+
+int axisIndex(QChar v) {
+    return v == QLatin1Char('x') ? 0 : v == QLatin1Char('y') ? 1 : 2;
+}
+
+// Veusz Function3D._varmap: the two functions' variables, then the free
+// variable
+QString lineVars(const QString& mode) {
+    if (mode == QLatin1String("x,y=fns(z)"))
+        return QStringLiteral("xyz");
+    if (mode == QLatin1String("y,z=fns(x)"))
+        return QStringLiteral("yzx");
+    return QStringLiteral("xzy"); // x,z=fns(y)
+}
+
+// numpy linspace()
+Vec linspace(double start, double stop, int num) {
+    Vec out(size_t(std::max(num, 0)));
+    const double step = num > 1 ? (stop - start) / (num - 1) : 0;
+    for (int i = 0; i < num; ++i)
+        out[size_t(i)] = i * step + start;
+    if (num > 1)
+        out.back() = stop;
+    return out;
+}
+
+// the values of an expression of one variable, or nullopt if it fails
+// (Veusz draws nothing then)
+std::optional<Vec> evalLine(const Context& ctx, const QString& expr, const QString& var,
+                            const Vec& vals) {
+    QStringList log;
+    try {
+        return expressionEvaluator()->evaluateFunction(ctx.document(), expr, var, vals, log);
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
+struct LineVals {
+    Vec coord[3];
+    std::optional<Vec> color;
+};
+
+// Veusz Function3D.getLineVals()
+std::optional<LineVals> lineVals(const Context& ctx, const Widget& p, const AxisLookup& lookup) {
+    const SettingsGroup& s = p.settings();
+    const QString mode = functionMode(p);
+    const int steps = int(settingNumber(s, QStringLiteral("linesteps"), 50));
+    auto fn = [&](QChar v) { return settingString(s, QStringLiteral("fn") + v); };
+    LineVals out;
+    QString var; // the free variable
+    Vec evalpts;
+    if (mode == QLatin1String("x,y,z=fns(t)")) {
+        if (fn(u'x').isEmpty() || fn(u'y').isEmpty() || fn(u'z').isEmpty())
+            return std::nullopt;
+        var = QStringLiteral("t");
+        evalpts = linspace(0, 1, steps);
+        for (int i = 0; i < 3; ++i) {
+            const auto v = evalLine(ctx, fn(QStringLiteral("xyz")[i]), var, evalpts);
+            if (!v)
+                return std::nullopt;
+            out.coord[i] = *v;
+        }
+    } else {
+        // lookup variables to go with function
+        const QString vars = lineVars(mode);
+        if (fn(vars[0]).isEmpty() || fn(vars[1]).isEmpty())
+            return std::nullopt;
+        // get points to evaluate functions over
+        Axis3D* axis = lookup(axisName(p, axisIndex(vars[2])));
+        if (!axis)
+            return std::nullopt;
+        const auto arange = axis->plottedRange();
+        if (axis->log()) {
+            evalpts = linspace(std::log10(arange[0]), std::log10(arange[1]), steps);
+            for (double& v : evalpts)
+                v = std::pow(10.0, v);
+        } else {
+            evalpts = linspace(arange[0], arange[1], steps);
+        }
+        var = vars[2];
+        for (int k = 0; k < 2; ++k) {
+            const auto v = evalLine(ctx, fn(vars[k]), var, evalpts);
+            if (!v)
+                return std::nullopt;
+            out.coord[axisIndex(vars[k])] = *v;
+        }
+        out.coord[axisIndex(vars[2])] = evalpts;
+    }
+    const QString fncolor = settingString(s, QStringLiteral("fncolor")).trimmed();
+    if (!fncolor.isEmpty()) {
+        out.color = evalLine(ctx, fncolor, var, evalpts);
+        if (!out.color)
+            return std::nullopt;
+    }
+    return out;
+}
+
+struct GridVals {
+    Vec height; // steps * steps, in row order
+    Vec steps1, steps2;
+    int axidx[3];
+    QChar var;
+    std::optional<Vec> colors; // (steps - 1)^2, 0..1
+};
+
+// Veusz Function3D.getGridVals()
+std::optional<GridVals> gridVals(const Context& ctx, const Widget& p, const AxisLookup& lookup) {
+    const SettingsGroup& s = p.settings();
+    const QString mode = functionMode(p);
+    GridVals out;
+    QChar ovar1, ovar2;
+    if (mode == QLatin1String("x=fn(y,z)")) {
+        out.var = u'x', ovar1 = u'y', ovar2 = u'z';
+        out.axidx[0] = 0, out.axidx[1] = 1, out.axidx[2] = 2;
+    } else if (mode == QLatin1String("y=fn(x,z)")) {
+        out.var = u'y', ovar1 = u'z', ovar2 = u'x';
+        out.axidx[0] = 1, out.axidx[1] = 2, out.axidx[2] = 0;
+    } else {
+        out.var = u'z', ovar1 = u'x', ovar2 = u'y';
+        out.axidx[0] = 2, out.axidx[1] = 0, out.axidx[2] = 1;
+    }
+    Axis3D* axes[3];
+    if (!fetchAxes(p, lookup, axes))
+        return std::nullopt;
+
+    // range of other axes
+    Axis3D* ax1 = axes[out.axidx[1]];
+    Axis3D* ax2 = axes[out.axidx[2]];
+    auto pr1 = ax1->plottedRange();
+    auto pr2 = ax2->plottedRange();
+    const int steps = int(settingNumber(s, QStringLiteral("surfacesteps"), 20));
+    const bool logax1 = ax1->log(), logax2 = ax2->log();
+
+    // convert log ranges to linear temporarily
+    if (logax1)
+        pr1 = {std::log(pr1[0]), std::log(pr1[1])};
+    if (logax2)
+        pr2 = {std::log(pr2[0]), std::log(pr2[1])};
+
+    // grid1 varies along rows (N.indices), grid2 along columns
+    const size_t n = size_t(steps);
+    const double del1 = (pr1[1] - pr1[0]) / (steps - 1.);
+    const double del2 = (pr2[1] - pr2[0]) / (steps - 1.);
+    Vec grid1(n * n), grid2(n * n);
+    for (size_t i = 0; i < n; ++i) {
+        out.steps1.push_back(double(i) * del1 + pr1[0]);
+        out.steps2.push_back(double(i) * del2 + pr2[0]);
+        for (size_t j = 0; j < n; ++j) {
+            grid1[i * n + j] = double(i) * del1 + pr1[0];
+            grid2[i * n + j] = double(j) * del2 + pr2[0];
+        }
+    }
+
+    const QString fncolor = settingString(s, QStringLiteral("fncolor")).trimmed();
+    Vec colgrid1, colgrid2;
+    if (!fncolor.isEmpty() && n > 1) {
+        for (size_t i = 0; i + 1 < n; ++i)
+            for (size_t j = 0; j + 1 < n; ++j) {
+                double c1 = 0.5 * (grid1[(i + 1) * n + j + 1] + grid1[i * n + j]);
+                double c2 = 0.5 * (grid2[(i + 1) * n + j + 1] + grid2[i * n + j]);
+                colgrid1.push_back(logax1 ? std::exp(c1) : c1);
+                colgrid2.push_back(logax2 ? std::exp(c2) : c2);
+            }
+    }
+
+    // convert back to log
+    if (logax1)
+        for (double& v : grid1)
+            v = std::exp(v);
+    if (logax2)
+        for (double& v : grid2)
+            v = std::exp(v);
+
+    const QString fn = settingString(s, QStringLiteral("fn") + out.var);
+    if (fn.isEmpty())
+        return std::nullopt;
+    QStringList log;
+    try {
+        out.height = expressionEvaluator()->evaluateGrid(
+            ctx.document(), fn, {{QString(ovar1), grid1}, {QString(ovar2), grid2}}, steps, steps,
+            log);
+        if (!fncolor.isEmpty()) {
+            Vec colors = expressionEvaluator()->evaluateGrid(
+                ctx.document(), fncolor, {{QString(ovar1), colgrid1}, {QString(ovar2), colgrid2}},
+                steps - 1, steps - 1, log);
+            for (double& c : colors)
+                c = std::clamp(c, 0.0, 1.0); // (NaN stays NaN, as N.clip)
+            out.colors = std::move(colors);
+        }
+    } catch (const Error&) {
+        // something wrong in the evaluation
+        return std::nullopt;
+    }
+    return out;
+}
+
+// the finite values widen the range (Veusz Function3D.getRange())
+void finiteRange(const Vec& coord, std::array<double, 2>& range) {
+    for (double v : coord)
+        if (std::isfinite(v)) {
+            range[0] = std::min(range[0], v);
+            range[1] = std::max(range[1], v);
+        }
+}
+
+// Veusz Function3D.getRange()
+bool functionRange(const Context& ctx, const Widget& p, Axis3D& axis, const QString& dep,
+                   std::array<double, 2>& range, const AxisLookup& lookup) {
+    if (!expressionEvaluator())
+        return false;
+    const QString mode = functionMode(p);
+    if (mode == QLatin1String("x,y,z=fns(t)")) {
+        const auto retn = lineVals(ctx, p, lookup);
+        if (retn)
+            finiteRange(retn->coord[dep == QLatin1String("sx")   ? 0
+                                    : dep == QLatin1String("sy") ? 1
+                                                                 : 2],
+                        range);
+    } else if (isLineMode(mode)) {
+        // is this axis one of the ones we affect?
+        const QString vars = lineVars(mode);
+        int v = -1;
+        if (lookup(axisName(p, axisIndex(vars[0]))) == &axis)
+            v = axisIndex(vars[0]);
+        else if (lookup(axisName(p, axisIndex(vars[1]))) == &axis)
+            v = axisIndex(vars[1]);
+        if (v < 0)
+            return true;
+        const auto retn = lineVals(ctx, p, lookup);
+        if (retn)
+            finiteRange(retn->coord[v], range);
+    } else if (isGridMode(mode)) {
+        const auto retn = gridVals(ctx, p, lookup);
+        if (retn && lookup(axisName(p, axisIndex(retn->var))) == &axis)
+            finiteRange(retn->height, range);
+    }
+    return true;
+}
+
+// Veusz Function3D.dataDrawSurface()
+void functionSurface(DrawTarget& t, const Widget& p, Axis3D* const axes[3], ObjectContainer* cont,
+                     const AxisLookup& lookup) {
+    const auto retn = gridVals(t.ctx, p, lookup);
+    if (!retn)
+        return;
+    const Vec lheight = axes[retn->axidx[0]]->dataToLogicalCoords(retn->height);
+    const Vec lsteps1 = axes[retn->axidx[1]]->dataToLogicalCoords(retn->steps1);
+    const Vec lsteps2 = axes[retn->axidx[2]]->dataToLogicalCoords(retn->steps2);
+
+    // draw grid over each axis
+    const SettingsGroup& surface = group(p, QStringLiteral("Surface"));
+    const SettingsGroup& gridline = group(p, QStringLiteral("GridLine"));
+    SurfaceProp* surfprop = nullptr;
+    LineProp* lineprop = nullptr;
+    if (!settingBool(surface, QStringLiteral("hide"))) {
+        surfprop = makeSurfaceProp(t.ctx, surface);
+        if (retn->colors)
+            surfprop->rgbs = colorMapRGBs(t.ctx, *retn->colors,
+                                          settingString(surface, QStringLiteral("colorMap")),
+                                          settingBool(surface, QStringLiteral("colorMapInvert")),
+                                          settingNumber(surface, QStringLiteral("transparency")));
+    }
+    if (!settingBool(gridline, QStringLiteral("hide")))
+        lineprop = makeLineProp(t.ctx, gridline);
+
+    const Mesh::Direction dirn = retn->var == u'x'   ? Mesh::X_DIRN
+                                 : retn->var == u'y' ? Mesh::Y_DIRN
+                                                     : Mesh::Z_DIRN;
+    cont->addObject(new Mesh(lsteps1, lsteps2, lheight, dirn, lineprop, surfprop,
+                             settingBool(gridline, QStringLiteral("hidehorz")),
+                             settingBool(gridline, QStringLiteral("hidevert"))));
+}
+
+// Veusz Function3D.dataDrawLine()
+void functionLine(DrawTarget& t, const Widget& p, Axis3D* const axes[3], ObjectContainer* cont,
+                  const AxisLookup& lookup) {
+    const SettingsGroup& line = group(p, QStringLiteral("Line"));
+    if (settingBool(line, QStringLiteral("hide")))
+        return;
+    const auto retn = lineVals(t.ctx, p, lookup);
+    if (!retn)
+        return;
+    LineProp* lineprop = makeLineProp(t.ctx, line);
+    if (retn->color)
+        lineprop->rgbs =
+            colorMapRGBs(t.ctx, *retn->color, settingString(line, QStringLiteral("colorMap")),
+                         settingBool(line, QStringLiteral("colorMapInvert")),
+                         settingNumber(line, QStringLiteral("transparency")));
+    auto* obj = new PolyLine(lineprop);
+    obj->addPoints(axes[0]->dataToLogicalCoords(retn->coord[0]),
+                   axes[1]->dataToLogicalCoords(retn->coord[1]),
+                   axes[2]->dataToLogicalCoords(retn->coord[2]));
+    cont->addObject(obj);
+}
+
+// Veusz Function3D.dataDrawToObject()
+Object* function3D(DrawTarget& t, const Widget& p, Axis3D* const axes[3], const AxisLookup& lookup,
+                   QString& why) {
+    if (!expressionEvaluator()) {
+        why = QStringLiteral("function3d (cannot be evaluated)");
+        return nullptr;
+    }
+    const QString mode = functionMode(p);
+    ObjectContainer* clipcontainer = makeClipContainer(axes);
+    if (isLineMode(mode))
+        functionLine(t, p, axes, clipcontainer, lookup);
+    else if (isGridMode(mode))
+        functionSurface(t, p, axes, clipcontainer, lookup);
+    return clipcontainer;
+}
+
 } // namespace
 
 bool isPlotter3D(const Widget& w) {
@@ -242,18 +580,41 @@ std::vector<std::pair<QString, QString>> affectedAxes3D(const Widget& p) {
         return {{axisName(p, 0), QStringLiteral("sx")},
                 {axisName(p, 1), QStringLiteral("sy")},
                 {axisName(p, 2), QStringLiteral("sz")}};
-    // (function3d: depends on its mode; not drawn yet)
-    return {{axisName(p, 0), QStringLiteral("sx")},
-            {axisName(p, 1), QStringLiteral("sy")},
-            {axisName(p, 2), QStringLiteral("sz")}};
+    if (t != QLatin1String("function3d"))
+        return {};
+    // Veusz Function3D._affects
+    const QString mode = functionMode(p);
+    const QString both = QStringLiteral("both");
+    if (mode == QLatin1String("x,y,z=fns(t)"))
+        return {{axisName(p, 0), QStringLiteral("sx")},
+                {axisName(p, 1), QStringLiteral("sy")},
+                {axisName(p, 2), QStringLiteral("sz")}};
+    if (isGridMode(mode))
+        return {{axisName(p, axisIndex(mode[0])), both}};
+    const QString vars = lineVars(mode);
+    return {{axisName(p, axisIndex(vars[0])), both}, {axisName(p, axisIndex(vars[1])), both}};
 }
 
-std::vector<std::pair<QString, QString>> requiredAxes3D(const Widget&) {
-    return {};
+std::vector<std::pair<QString, QString>> requiredAxes3D(const Widget& p) {
+    if (p.typeName() != QLatin1String("function3d"))
+        return {};
+    // Veusz Function3D._requires
+    const QString mode = functionMode(p);
+    const QString both = QStringLiteral("both");
+    if (mode == QLatin1String("x,y,z=fns(t)"))
+        return {};
+    if (isGridMode(mode)) {
+        std::vector<std::pair<QString, QString>> out;
+        for (QChar v : QStringLiteral("xyz"))
+            if (v != mode[0])
+                out.emplace_back(both, axisName(p, axisIndex(v)));
+        return out;
+    }
+    return {{both, axisName(p, axisIndex(lineVars(mode)[2]))}};
 }
 
 bool plotterRange3D(const Context& ctx, const Widget& p, Axis3D& axis, const QString& dep,
-                    std::array<double, 2>& range, const AxisLookup&) {
+                    std::array<double, 2>& range, const AxisLookup& lookup) {
     if (p.typeName() == QLatin1String("point3d")) {
         // Veusz Point3D.getRange()
         const int i = dep == QLatin1String("sx") ? 0 : dep == QLatin1String("sy") ? 1 : 2;
@@ -263,6 +624,8 @@ bool plotterRange3D(const Context& ctx, const Widget& p, Axis3D& axis, const QSt
             updateRange(*data, axis.log(), range);
         return !unknown;
     }
+    if (p.typeName() == QLatin1String("function3d"))
+        return functionRange(ctx, p, axis, dep, range, lookup);
     return false;
 }
 
@@ -276,6 +639,8 @@ Object* plotterObject3D(DrawTarget& target, const Widget& p, const AxisLookup& l
         return nullptr;
     if (p.typeName() == QLatin1String("point3d"))
         return point3D(target, p, axes, why);
+    if (p.typeName() == QLatin1String("function3d"))
+        return function3D(target, p, axes, lookup, why);
     why = p.typeName();
     return nullptr;
 }
