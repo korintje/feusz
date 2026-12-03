@@ -10,6 +10,7 @@
 #include "render/vectorfield.h"
 #include "render/plotters.h"
 #include "render/style.h"
+#include "render/shapes.h"
 #include "render/textlabel.h"
 #include "render/xyplot.h"
 
@@ -97,8 +98,8 @@ public:
             drawPlotter(w, parent);
             return;
         }
-        if (type == QLatin1String("label")) {
-            drawTextLabel(w, parent);
+        if (type == QLatin1String("label") || isShapeType(type)) {
+            drawFreePlotter(w, parent);
             return;
         }
         if (type == QLatin1String("key")) {
@@ -573,9 +574,10 @@ private:
             m_skipped.insert(why);
     }
 
-    // Veusz TextLabel.draw(): with "axes" positioning, against the axes
-    // its graph finds (Veusz Graph.getAxes(); a page has none)
-    void drawTextLabel(const Widget& w, const QRectF& posn) {
+    // Veusz TextLabel.draw() and the shapes': with "axes" positioning,
+    // against the axes its graph finds (Veusz Graph.getAxes(); a page has
+    // none)
+    void drawFreePlotter(const Widget& w, const QRectF& posn) {
         Axis* xa = nullptr;
         Axis* ya = nullptr;
         const SettingsGroup& s = w.settings();
@@ -592,13 +594,15 @@ private:
             xa = drawableAxis(*xw);
             ya = drawableAxis(*yw);
             if (!xa || !ya) {
-                m_skipped.insert(QStringLiteral("label (on an axis not drawn)"));
+                m_skipped.insert(w.typeName() + QStringLiteral(" (on an axis not drawn)"));
                 return;
             }
             xa->computePlottedRange();
             ya->computePlottedRange();
         }
-        const QString why = drawLabel(m_ctx, m_out, w, posn, xa, ya);
+        const QString why = w.typeName() == QLatin1String("label")
+                                ? drawLabel(m_ctx, m_out, w, posn, xa, ya)
+                                : drawShape(m_ctx, m_out, w, posn, xa, ya);
         if (!why.isEmpty())
             m_skipped.insert(why);
     }

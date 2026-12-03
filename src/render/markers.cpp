@@ -247,33 +247,41 @@ QString arrowMarker(const QString& arrow) {
 
 // Veusz plotMarker() under the painter transform `t`
 void arrowMarker(DisplayList& out, const QTransform& t, const QString& name, double size,
-                 double px, const Stroke& pen, const std::optional<Fill>& fill) {
+                 double px, const std::optional<Stroke>& pen, const std::optional<Fill>& fill) {
     if (name == QLatin1String("none"))
         return;
-    const auto shape = markerShape(name, size, pen.width);
+    // a QPen(NoPen) is 1 pixel wide (0.8pt at Veusz' 90 dpi)
+    const auto shape = markerShape(name, size, pen ? pen->width : 0.8);
     if (!shape)
         return;
-    Stroke s = pen;
-    s.join = Join::Miter;
-    out.drawPath(t.map(shape->path.translated(px, 0)), shape->fill ? fill : std::nullopt, s);
+    std::optional<Stroke> s = pen;
+    if (s)
+        s->join = Join::Miter;
+    const std::optional<Fill> f = shape->fill ? fill : std::nullopt;
+    if (s || f)
+        out.drawPath(t.map(shape->path.translated(px, 0)), f, s);
 }
 
 } // namespace
 
 void plotLineArrow(DisplayList& out, double x, double y, double length, double angle,
                    double arrowSize, const QString& left, const QString& right,
-                   const Stroke& line, const std::optional<Fill>& fill) {
+                   const std::optional<Stroke>& line, const std::optional<Fill>& fill) {
     QTransform t;
     t.translate(x, y);
     t.rotate(angle);
-    Stroke arrowPen = line; // solid
-    arrowPen.dashes.clear();
-    arrowPen.dashOffset = 0;
+    std::optional<Stroke> arrowPen = line; // solid
+    if (arrowPen) {
+        arrowPen->dashes.clear();
+        arrowPen->dashOffset = 0;
+    }
     arrowMarker(out, t, arrowMarker(right), arrowSize, length, arrowPen, fill);
     QTransform mirrored = t;
     mirrored.scale(-1, 1);
     arrowMarker(out, mirrored, arrowMarker(left), arrowSize, 0, arrowPen, fill);
-    Stroke linePen = line;
+    if (!line)
+        return;
+    Stroke linePen = *line;
     linePen.cap = Cap::Flat;
     QPainterPath p;
     p.moveTo(0, 0);

@@ -32,22 +32,6 @@ const SettingsGroup& group(const Widget& w, const QString& name) {
     return g ? *g : w.settings();
 }
 
-// Veusz Brush.makeQBrushWHide() for solid brushes; `ok` is false for
-// patterns, which Feusz does not draw for arrows yet
-std::optional<Fill> solidFill(const Context& ctx, const SettingsGroup& g, bool& ok) {
-    const BrushStyle b = ctx.brushStyle(g);
-    if (b.hide)
-        return std::nullopt;
-    if (b.style != QLatin1String("solid")) {
-        ok = false;
-        return std::nullopt;
-    }
-    QColor c = b.color;
-    if (b.transparency > 0)
-        c.setAlphaF((100 - b.transparency) / 100.0);
-    return Fill{c};
-}
-
 } // namespace
 
 bool vectorFieldRange(const Document& doc, const Widget& field, const QString& dep,
@@ -86,7 +70,7 @@ QString drawVectorField(const Context& ctx, DisplayList& out, const Widget& fiel
     const SettingsGroup& lineGroup = group(field, QStringLiteral("Line"));
     const std::optional<Stroke> pen = ctx.stroke(lineGroup);
     bool ok = true;
-    const std::optional<Fill> fill = solidFill(ctx, group(field, QStringLiteral("Fill")), ok);
+    const std::optional<Fill> fill = ctx.solidFill(group(field, QStringLiteral("Fill")), ok);
     if (!ok)
         return QStringLiteral("vectorfield (patterned arrows)");
     if (arrows && !pen)
@@ -178,7 +162,7 @@ void drawVectorFieldKeySymbol(const Context& ctx, DisplayList& out, const Widget
     if (!pen)
         return;
     bool ok = true;
-    const std::optional<Fill> fill = solidFill(ctx, group(field, QStringLiteral("Fill")), ok);
+    const std::optional<Fill> fill = ctx.solidFill(group(field, QStringLiteral("Fill")), ok);
     plotLineArrow(out, x + width, y + height * 0.5, width, 180, height * 0.25,
                   settingString(s, QStringLiteral("arrowfront"), QStringLiteral("none")),
                   settingString(s, QStringLiteral("arrowback"), QStringLiteral("none")), *pen,

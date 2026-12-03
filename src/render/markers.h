@@ -60,6 +60,6 @@ void plotLines(DisplayList& out, const std::vector<double>& x1, const std::vecto
 // end and `left` reversed at its start, `arrowSize` large
 void plotLineArrow(DisplayList& out, double x, double y, double length, double angle,
                    double arrowSize, const QString& left, const QString& right,
-                   const Stroke& line, const std::optional<Fill>& fill);
+                   const std::optional<Stroke>& line, const std::optional<Fill>& fill);
 
 } // namespace feusz::render

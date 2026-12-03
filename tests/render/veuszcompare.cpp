@@ -376,8 +376,12 @@ std::vector<Unit> listUnits(const DisplayList& list) {
         } else if (const auto* p = std::get_if<PathItem>(&item)) {
             const QColor fill = p->fill ? p->fill->color : QColor();
             const QColor stroke = p->stroke ? p->stroke->color : QColor();
-            const QPainterPath path =
-                drawnAsPath(*p) ? veuszEncoded(p->path) : p->path;
+            QPainterPath path = drawnAsPath(*p) ? veuszEncoded(p->path) : p->path;
+            // Veusz writes scaled markers in a transform, their coordinates
+            // unscaled, so tiny ones do not collapse to a point as their
+            // scaled coordinates would
+            if (path.boundingRect().isNull() && !p->path.boundingRect().isNull())
+                path = p->path;
             addPathUnits(out, path, QTransform(), p->fill ? &fill : nullptr,
                          p->stroke ? &stroke : nullptr, p->stroke ? p->stroke->width : 0,
                          clips.back());
