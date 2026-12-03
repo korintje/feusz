@@ -414,6 +414,71 @@ def evaluate_function(expr, variable, values, imports, definitions, trusted,
     except Exception as e:
         return (log, b'', str(e))
 
+def _latex_escape(text):
+    """Veusz utils.latexEscape()"""
+    text = text.replace('\\', '\ue000')
+    text = re.sub(r'([_\^\[\]\{\}])', r'\\\1', text)
+    return text.replace('\ue000', '{\\backslash}')
+
+def _text_functions(filename, lang):
+    """The functions Veusz Evaluate.update() adds for text expressions."""
+    import datetime
+
+    def DATE(fmt=None):
+        d = datetime.date.today()
+        return d.isoformat() if fmt is None else d.strftime(fmt)
+
+    def TIME(fmt=None):
+        t = datetime.datetime.now()
+        return t.isoformat() if fmt is None else t.strftime(fmt)
+
+    def DATA(name, part='data'):
+        if part not in ('data', 'perr', 'serr', 'nerr'):
+            raise RuntimeError("Invalid dataset part '%s'" % part)
+        if name not in {d[0] for d in _feusz.datasets()}:
+            raise RuntimeError("Dataset '%s' does not exist" % name)
+        try:
+            return _dataset(name, part)
+        except ValueError:
+            return None  # a part the dataset does not have
+
+    def FILENAME():
+        return _latex_escape(filename)
+
+    def BASENAME():
+        return _latex_escape(os.path.basename(filename))
+
+    def SETTING(path):
+        return _feusz.setting(path)
+
+    def LANG(opts):
+        if lang in opts:
+            return opts[lang]
+        if lang.split('_')[0] in opts:
+            return opts[lang.split('_')[0]]
+        if 'default' in opts:
+            return opts['default']
+        return _latex_escape('NOLANG:%s' % lang)
+
+    return {'DATE': DATE, 'TIME': TIME, 'DATA': DATA, 'FILENAME': FILENAME,
+            'BASENAME': BASENAME, 'ESCAPE': _latex_escape, 'SETTING': SETTING,
+            'LANG': LANG}
+
+def evaluate_text(expr, imports, definitions, trusted, filename, lang):
+    """Veusz _StdRenderer._expandExpr(): the text of an expression in a
+    label (an untrusted document's must pass the allow-list)."""
+    ctx = dict(_context(bool(trusted), tuple(map(tuple, imports)),
+                        tuple(map(tuple, definitions)))[0])
+    ctx.update(_text_functions(filename, lang))
+    try:
+        code = _compile(expr.strip(), trusted, _allowed_names(ctx))
+    except Exception:
+        return '* Evaluation error *'
+    try:
+        return str(eval(code, ctx))
+    except Exception as e:
+        return '* Evaluation error: %s *' % _latex_escape(str(e))
+
 def _get_spacing(data):
     """Veusz getSpacing(): (min, max, step, number of steps) of values on a
     regular grid, some of which may be missing."""

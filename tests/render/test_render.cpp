@@ -856,6 +856,12 @@ private slots:
         const ContourTracer holed({0, 1, 2}, {0, 1}, {{0, 1, 2}, {0, nan, 2}});
         QVERIFY(holed.lines(0.5).empty());
         QVERIFY(holed.band(0.5, 1.5).empty());
+
+        // a level the values only reach: the line runs along them
+        const ContourTracer floor({0, 1, 2}, {0, 1}, {{0, 1, 2}, {0, 1, 2}});
+        const auto edge = floor.lines(0);
+        QCOMPARE(edge.size(), size_t(1));
+        QCOMPARE(edge[0], (ContourLine{{0, 1}, {0, 0}}));
     }
 
     // a contour plot: its levels (Veusz calculateLevels()) traced on the
@@ -897,6 +903,38 @@ private slots:
         QVERIFY(std::abs(xs[0] - w / 3) < 1e-6);
         QVERIFY(std::abs(xs[1] - w / 2) < 1e-6);
         QVERIFY(std::abs(xs[2] - w * 2 / 3) < 1e-6);
+    }
+
+    // Veusz _StdRenderer: "%{{ expr }}%" in text is replaced by the value
+    // of expr, with Veusz' text functions; untrusted documents' expressions
+    // must pass the allow-list
+    void textExpressions() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "SetData('a', [1.0, 5.0, 2.0])\n"
+            "Set('width', '15cm')\n")).ok);
+        doc.setFileName(QDir(QDir::tempPath()).filePath(QStringLiteral("a_b.vsz")));
+        QCOMPARE(expandTextExpressions(doc, QStringLiteral("plain")), QStringLiteral("plain"));
+#ifdef FEUSZ_WITH_PYTHON
+        QVERIFY(canExpandTextExpressions());
+        auto expand = [&](const char* t) {
+            return expandTextExpressions(doc, QString::fromUtf8(t));
+        };
+        QCOMPARE(expand("x %{{ 1 + 2 }}% y %{{max(DATA('a'))}}%"), QStringLiteral("x 3 y 5.0"));
+        QCOMPARE(expand("%{{ SETTING('/width') }}%"), QStringLiteral("15cm"));
+        // BASENAME() and ESCAPE() give text for the markup: _ ^ {} [] and
+        // \ escaped (Veusz latexEscape())
+        QCOMPARE(expand("%{{ BASENAME() }}%"), QStringLiteral("a\\_b.vsz"));
+        QCOMPARE(expand("%{{ ESCAPE('\\\\x^') }}%"), QStringLiteral("{\\backslash}x\\^"));
+        QVERIFY(expand("%{{ DATA('nothing') }}%")
+                    .startsWith(QStringLiteral("* Evaluation error: ")));
+        // not allowed in an untrusted document: attribute access
+        QVERIFY(!doc.isTrusted());
+        QCOMPARE(expand("%{{ ''.join }}%"), QStringLiteral("* Evaluation error *"));
+        QCOMPARE(expand("%{{ ( }}%"), QStringLiteral("* Evaluation error *"));
+#else
+        QVERIFY(!canExpandTextExpressions());
+#endif
     }
 
     // function axes: values are a function of t, the value of a linked
@@ -1413,17 +1451,25 @@ private slots:
     // drawing Feusz covers is reported (FEUSZ_COMPARE_VERBOSE=1 for
     // details, FEUSZ_COMPARE_DUMP=<example> for all units of one).
     void veuszComparison() {
-        const QDir golden(QStringLiteral(FEUSZ_GOLDEN_DIR));
-        const QStringList files =
-            golden.entryList({QStringLiteral("*.selftest")}, QDir::Files, QDir::Name);
-        QVERIFY(files.size() > 30);
+        // the bundled examples, then the documents of Veusz' self test
+        // (tools/spec_extract/copy_selftests.py)
+        std::vector<std::pair<QDir, QString>> files;
+        for (const char* d : {FEUSZ_GOLDEN_DIR, FEUSZ_SELFTEST_DIR}) {
+            const QDir dir(QString::fromUtf8(d));
+            for (const QString& f :
+                 dir.entryList({QStringLiteral("*.selftest")}, QDir::Files, QDir::Name))
+                files.emplace_back(dir, f);
+        }
+        QVERIFY(files.size() > 70);
         const bool verbose = qEnvironmentVariableIsSet("FEUSZ_COMPARE_VERBOSE");
         int feuszTotal = 0, veuszTotal = 0, matchedTotal = 0, compared = 0;
-        QStringList problems;
-        for (const QString& f : files) {
+        QStringList problems, withoutData;
+        for (const auto& [golden, f] : files) {
             const QString name = f.chopped(QStringLiteral(".selftest").size());
             Document doc;
-            if (!loadExample(doc, golden.filePath(name + QStringLiteral(".vsz"))).ok)
+            const LoadResult loaded =
+                loadExample(doc, golden.filePath(name + QStringLiteral(".vsz")));
+            if (!loaded.ok)
                 continue; // Python programs need the runtime
             const auto ps = pages(doc);
             if (ps.empty())
@@ -1465,11 +1511,18 @@ private slots:
                 movedLabels.contains(name) &&
                 c.unmatched.filter(QRegularExpression(QStringLiteral("^text "))).size() ==
                     c.unmatched.size();
-            if (!c.unmatched.isEmpty() && !labelsMoved)
+            // data Feusz cannot import yet (HDF5, FITS, import plugins):
+            // the drawing differs where it depends on the data
+            const bool dataMissing = loaded.preservedCount > 0;
+            if (dataMissing)
+                withoutData << name;
+            if (!c.unmatched.isEmpty() && !labelsMoved && !dataMissing)
                 problems << name + QStringLiteral(": ") + c.unmatched.first();
             if (verbose) {
                 qInfo("%s: %d/%d Veusz units drawn, %d Feusz units unmatched", qPrintable(name),
                       c.matched, c.veuszUnits, int(c.unmatched.size()));
+                for (const QString& w : loaded.warnings)
+                    qInfo("  load warning: %s", qPrintable(w));
                 if (!rendered.skippedTypes.isEmpty())
                     qInfo("  not drawn: %s", qPrintable(rendered.skippedTypes.join(QStringLiteral(", "))));
                 for (const QString& u : c.unmatched)
@@ -1482,6 +1535,9 @@ private slots:
               "units unmatched",
               compared, matchedTotal, veuszTotal, 100.0 * matchedTotal / std::max(1, veuszTotal),
               feuszTotal - matchedTotal);
+        if (!withoutData.isEmpty())
+            qInfo("data not imported (not checked): %s",
+                  qPrintable(withoutData.join(QStringLiteral(", "))));
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1Char('\n'))));
         QVERIFY(compared > 30);
     }

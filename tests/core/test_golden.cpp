@@ -20,6 +20,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTest>
 
 #include <algorithm>
@@ -162,6 +163,9 @@ private slots:
         }
         QVERIFY2(r.ok, qPrintable(r.error + QLatin1Char('\n') + r.details));
         QCOMPARE(r.needsTrustedPython, kPythonPrograms.contains(name));
+        // (Veusz Document.filename, for BASENAME() and FILENAME())
+        QCOMPARE(doc.fileName(),
+                 QFileInfo(dir.filePath(name + QStringLiteral(".vsz"))).absoluteFilePath());
 
         // 1. saving reproduces Veusz' getSaveText() exactly
         const QString expected = readText(dir.filePath(name + QStringLiteral(".save.txt")));

@@ -109,7 +109,7 @@ public:
                 for (qsizetype i = 0; i < length; ++i)
                     texts << (*t)[i % t->size()];
             for (const QString& text : texts)
-                if (text.contains(QLatin1String("%{{")))
+                if (text.contains(QLatin1String("%{{")) && !canExpandTextExpressions())
                     return QStringLiteral("xy (labels with an expression)");
         }
 

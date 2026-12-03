@@ -11,6 +11,7 @@
 #include "core/pyrepr.h"
 
 #include <QFile>
+#include <QLocale>
 #include <QStringList>
 
 #include <algorithm>
@@ -279,6 +280,22 @@ nb::list datasetList() {
     return out;
 }
 
+// _feusz.setting(path): Veusz Evaluate._evalsetting(), the value of the
+// setting at `path` of the document being evaluated
+nb::object settingValue(nb::str path) {
+    if (!g_evalDoc)
+        raiseValueError(QStringLiteral("no expression is being evaluated"));
+    const Setting* s = nullptr;
+    try {
+        s = g_evalDoc->resolveSetting(nullptr, toQString(path));
+    } catch (const Error& e) {
+        raiseValueError(e.message());
+    }
+    if (!s)
+        raiseValueError(QStringLiteral("'%1' is not a setting").arg(toQString(path)));
+    return fromVariant(s->value());
+}
+
 // _feusz.resource(filename): the text of one of Feusz' Python files
 nb::str resourceText(nb::str filename) {
     QFile f(QStringLiteral(":/feusz/python/") + toQString(filename));
@@ -292,6 +309,7 @@ NB_MODULE(_feusz, m) {
     m.def("dataset", &datasetValues);
     m.def("datasets", &datasetList);
     m.def("resource", &resourceText);
+    m.def("setting", &settingValue);
 }
 
 struct State {
@@ -522,6 +540,27 @@ public:
         if (!out.empty())
             std::memcpy(out.data(), b.c_str(), out.size() * sizeof(double));
         return out;
+    }
+
+    QString evaluateText(const Document& doc, const QString& expr) override {
+        QString error;
+        if (!initialize(&error))
+            return QStringLiteral("* Evaluation not supported here *");
+        nb::gil_scoped_acquire gil;
+        const Document* previous = g_evalDoc;
+        g_evalDoc = &doc;
+        struct Restore {
+            const Document* d;
+            ~Restore() { g_evalDoc = d; }
+        } restore{previous};
+        try {
+            return toQString(driverFunction("evaluate_text")(
+                toPyStr(expr), customList(doc, Document::CustomKind::Import),
+                customList(doc, Document::CustomKind::Definition), doc.isTrusted(),
+                toPyStr(doc.fileName()), toPyStr(QLocale().name())));
+        } catch (const nb::python_error& e) {
+            return QStringLiteral("* Evaluation error: %1 *").arg(QString::fromUtf8(e.what()));
+        }
     }
 
     bool hasDatasetPlugin(const QString& name) override {

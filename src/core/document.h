@@ -113,6 +113,11 @@ public:
     bool isTrusted() const { return m_trusted; }
     void setTrusted(bool trusted);
 
+    // The file the document was loaded from or saved to, absolute (Veusz
+    // Document.filename), or empty
+    const QString& fileName() const { return m_fileName; }
+    void setFileName(QString fileName) { m_fileName = std::move(fileName); }
+
     // Statements of a loaded file that Feusz does not model yet (dataset
     // expressions, file imports, plugins, definitions), kept verbatim so
     // that saving does not lose them. Temporary until those are modelled.
@@ -149,6 +154,7 @@ private:
     std::map<QString, DatasetEntry> m_data;
     CustomList m_customs[4];
     bool m_trusted = false;
+    QString m_fileName;
     // values of derived datasets for m_evalChangeset
     struct Evaluation {
         std::shared_ptr<const Dataset> values; // nullptr while computing
