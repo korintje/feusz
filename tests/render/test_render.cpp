@@ -517,6 +517,65 @@ private slots:
         QCOMPARE(pts.size(), size_t(3));
     }
 
+    // shapes: rectangles and ellipses of fractions of the graph's size,
+    // rotated about their centre; lines with arrows; polygons
+    void shapes() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Set('Border/hide', True)\n"
+            "Add('rect', name='r', autoadd=False)\nTo('r')\n"
+            "Set('xPos', [0.5])\nSet('yPos', [0.5])\nSet('width', [0.2])\nSet('height', [0.2])\n"
+            "Set('rotate', [90.0])\nSet('Fill/hide', False)\nSet('Fill/color', 'red')\n"
+            "Set('Border/hide', True)\nTo('..')\n"
+            "Add('ellipse', name='e', autoadd=False)\nTo('e')\n"
+            "Set('xPos', [0.25])\nSet('yPos', [0.25])\nSet('width', [0.1])\nSet('height', [0.1])\n"
+            "Set('Border/color', 'green')\nTo('..')\n"
+            "Add('line', name='l', autoadd=False)\nTo('l')\n"
+            "Set('xPos', [0.0])\nSet('yPos', [0.5])\nSet('length', [0.5])\n"
+            "Set('arrowright', 'arrow')\nSet('Line/color', 'blue')\nTo('..')\n"
+            "Add('polygon', name='p', autoadd=False)\nTo('p')\n"
+            "Set('xPos', [0.8, 0.9, 0.9])\nSet('yPos', [0.1, 0.1, 0.2])\n"
+            "Set('Line/hide', True)\nSet('Fill/color', 'cyan')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const double cm = 720.0 / 25.4;
+        auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+        std::optional<QRectF> rect, ellipse, polygon, line, arrow;
+        for (const Item& item : page.list.items()) {
+            const auto* p = std::get_if<PathItem>(&item);
+            if (!p)
+                continue;
+            const QRectF box = p->path.boundingRect();
+            if (p->fill && p->fill->color == QColor(Qt::red))
+                rect = box;
+            else if (p->stroke && p->stroke->color == QColor(0, 128, 0))
+                ellipse = box;
+            else if (p->fill && p->fill->color == QColor(Qt::cyan))
+                polygon = box;
+            else if (p->fill && p->fill->color == QColor(Qt::blue))
+                arrow = box;
+            else if (p->stroke && p->stroke->color == QColor(Qt::blue))
+                line = box;
+        }
+        QVERIFY(rect && ellipse && polygon && line && arrow);
+        // rotated by 90 degrees: the height is a fifth of the width
+        QVERIFY(near(rect->width(), 0.2 * 5 * cm) && near(rect->height(), 0.2 * 10 * cm));
+        QVERIFY(near(rect->center().x(), 5 * cm) && near(rect->center().y(), 2.5 * cm));
+        QVERIFY(near(ellipse->width(), cm) && near(ellipse->height(), 0.5 * cm));
+        QVERIFY(near(ellipse->center().x(), 2.5 * cm) && near(ellipse->center().y(), 3.75 * cm));
+        QVERIFY(near(polygon->left(), 8 * cm) && near(polygon->right(), 9 * cm));
+        QVERIFY(near(polygon->top(), 4 * cm) && near(polygon->bottom(), 4.5 * cm));
+        // half the width long, the arrow (in the line's colour) at its end
+        QVERIFY(near(line->left(), 0) && near(line->right(), 5 * cm));
+        QVERIFY(near(line->center().y(), 2.5 * cm));
+        QVERIFY(arrow->contains(QPointF(5 * cm - 0.1, 2.5 * cm)));
+    }
+
     // function axes: values are a function of t, the value of a linked
     // axis or a free variable spread evenly over the axis (t**2 is
     // monotonic, as Veusz requires, only from t = 0)
