@@ -515,4 +515,18 @@ std::optional<QStringList> datasetOrStrTexts(const Context& ctx, const Setting* 
     return QStringList{val};
 }
 
+std::optional<Fill> Context::solidFill(const SettingsGroup& g, bool& ok) const {
+    const BrushStyle b = brushStyle(g);
+    if (b.hide)
+        return std::nullopt;
+    if (b.style != QLatin1String("solid")) {
+        ok = false;
+        return std::nullopt;
+    }
+    QColor c = color(b.color);
+    if (b.transparency > 0)
+        c.setAlphaF((100 - b.transparency) / 100.0);
+    return Fill{c};
+}
+
 } // namespace feusz::render

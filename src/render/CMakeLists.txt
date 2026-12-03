@@ -19,7 +19,9 @@ add_library(feusz_render STATIC
     barplot.h barplot.cpp
     functionplot.h functionplot.cpp
     key.h key.cpp
-    textlabel.h textlabel.cpp
+    shapes.h shapes.cpp
+    textlabel.h
+    textlabel.cpp
     vectorfield.h vectorfield.cpp
     xyplot.h xyplot.cpp
     renderer.h renderer.cpp
