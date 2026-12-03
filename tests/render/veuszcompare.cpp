@@ -476,15 +476,45 @@ bool sameClippedLine(const Unit& f, const Unit& v, double tol) {
 
 bool matches(const Unit& f, const Unit& v, double tol);
 
+// a line with `points` in either direction, and a closed one starting
+// anywhere (Feusz traces contours its own way, Veusz with matplotlib's
+// tracer)
+bool matchesLine(const Unit& f, const std::vector<QPointF>& points, const Unit& v, double tol) {
+    Unit a = f;
+    a.points = points;
+    if (matches(a, v, tol))
+        return true;
+    if (f.kind != Unit::Stroke || points.size() < 3 || points.size() != v.points.size())
+        return false;
+    std::vector<QPointF> rev(points.rbegin(), points.rend());
+    a.points = rev;
+    if (matches(a, v, tol))
+        return true;
+    auto near = [&](const QPointF& p, const QPointF& q) {
+        return std::abs(p.x() - q.x()) <= tol && std::abs(p.y() - q.y()) <= tol;
+    };
+    if (!near(points.front(), points.back()) || !near(v.points.front(), v.points.back()))
+        return false;
+    const size_t m = points.size() - 1; // the ring, without its repeated start
+    const std::vector<QPointF>* rings[] = {&points, &rev};
+    for (const std::vector<QPointF>* ring : rings)
+        for (size_t k = 1; k < m; ++k) {
+            if (!near((*ring)[k], v.points.front()))
+                continue;
+            std::vector<QPointF> rot;
+            for (size_t i = 0; i <= m; ++i)
+                rot.push_back((*ring)[(k + i) % m]);
+            a.points = rot;
+            if (matches(a, v, tol))
+                return true;
+        }
+    return false;
+}
+
 // with the alternative points of `f`, if it has them
 bool matchesEither(const Unit& f, const Unit& v, double tol) {
-    if (matches(f, v, tol))
-        return true;
-    if (f.altPoints.empty())
-        return false;
-    Unit a = f;
-    a.points = f.altPoints;
-    return matches(a, v, tol);
+    return matchesLine(f, f.points, v, tol) ||
+           (!f.altPoints.empty() && matchesLine(f, f.altPoints, v, tol));
 }
 
 bool matches(const Unit& f, const Unit& v, double tol) {

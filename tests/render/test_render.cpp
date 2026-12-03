@@ -11,6 +11,8 @@
 #include "render/numberformat.h"
 #include "render/displaylist.h"
 #include "render/export.h"
+#include "render/contour.h"
+#include "render/contourtrace.h"
 #include "render/histo.h"
 #include "render/painter.h"
 #include "render/renderer.h"
@@ -24,6 +26,7 @@
 #endif
 
 #include <QDir>
+#include <QRegularExpression>
 #include <QPainter>
 #include <QTemporaryDir>
 #include <QTest>
@@ -814,6 +817,88 @@ private slots:
         QVERIFY(std::abs(tm[0].y() - (c + height / 2 - height / 3)) < 1e-6);
     }
 
+    // Feusz' contour tracer: lines through the crossings of the grid's
+    // edges, higher values on their left; bands as outlines
+    void contourTracer() {
+        auto area = [](const ContourLine& l) {
+            double a = 0;
+            for (size_t i = 0; i + 1 < l.size(); ++i)
+                a += l[i].x() * l[i + 1].y() - l[i + 1].x() * l[i].y();
+            return a / 2;
+        };
+        // a peak in the middle: a closed diamond, anticlockwise
+        const ContourTracer peak({0, 1, 2}, {0, 1, 2}, {{0, 0, 0}, {0, 2, 0}, {0, 0, 0}});
+        const auto loops = peak.lines(1);
+        QCOMPARE(loops.size(), size_t(1));
+        QCOMPARE(loops[0].size(), size_t(5));
+        QCOMPARE(loops[0].front(), loops[0].back());
+        QVERIFY(std::abs(area(loops[0]) - 0.5) < 1e-12);
+        for (const QPointF& p : loops[0])
+            QVERIFY(std::abs(std::abs(p.x() - 1) + std::abs(p.y() - 1) - 0.5) < 1e-12);
+
+        // a slope: an open line where z is 0.5, going down with z > 0.5
+        // on its left
+        const ContourTracer slope({0, 1, 2}, {0, 1}, {{0, 1, 2}, {0, 1, 2}});
+        const auto open = slope.lines(0.5);
+        QCOMPARE(open.size(), size_t(1));
+        QCOMPARE(open[0], (ContourLine{{0.5, 1}, {0.5, 0}}));
+        QVERIFY(slope.lines(3).empty());
+
+        // the band 0.5 <= z < 1.5 of the slope: the strip 0.5 <= x <= 1.5
+        const auto band = slope.band(0.5, 1.5);
+        QCOMPARE(band.size(), size_t(1));
+        QVERIFY(std::abs(std::abs(area(band[0])) - 1) < 1e-12);
+        for (const QPointF& p : band[0])
+            QVERIFY(p.x() >= 0.5 && p.x() <= 1.5 && p.y() >= 0 && p.y() <= 1);
+
+        // cells with missing values are left out
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const ContourTracer holed({0, 1, 2}, {0, 1}, {{0, 1, 2}, {0, nan, 2}});
+        QVERIFY(holed.lines(0.5).empty());
+        QVERIFY(holed.band(0.5, 1.5).empty());
+    }
+
+    // a contour plot: its levels (Veusz calculateLevels()) traced on the
+    // dataset's pixel centres, one line per level here
+    void contours() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "SetData2D('z', [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]], xrange=(0, 3), yrange=(0, 2))\n"
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\nSet('autoRange', 'exact')\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('autoRange', 'exact')\nTo('..')\n"
+            "Add('contour', name='c', autoadd=False)\nTo('c')\n"
+            "Set('data', 'z')\nSet('numLevels', 3)\nSet('min', 0.5)\nSet('max', 1.5)\n"
+            "Set('Lines/lines', [('solid', '1pt', 'red', False)])\n")).ok);
+        const Widget& c = *pages(doc)[0]->children()[0]->children()[2];
+        const ContourLevels lev = contourLevels(c, 0, 2);
+        QCOMPARE(lev.levels, (std::vector<double>{0.5, 1.0, 1.5}));
+        QVERIFY(lev.sublevels.empty());
+
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        // pixel centres 0.5, 1.5, 2.5 across 3 x units: vertical lines at
+        // x = 1, 1.5 and 2 units
+        const double w = 100 * 72 / 25.4;
+        std::vector<double> xs;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && p->stroke && p->stroke->color == QColor(Qt::red)) {
+                const QRectF b = p->path.boundingRect();
+                QVERIFY(b.width() < 1e-9);
+                xs.push_back(b.left());
+            }
+        QCOMPARE(xs.size(), size_t(3));
+        QVERIFY(std::abs(xs[0] - w / 3) < 1e-6);
+        QVERIFY(std::abs(xs[1] - w / 2) < 1e-6);
+        QVERIFY(std::abs(xs[2] - w * 2 / 3) < 1e-6);
+    }
+
     // function axes: values are a function of t, the value of a linked
     // axis or a free variable spread evenly over the axis (t**2 is
     // monotonic, as Veusz requires, only from t = 0)
@@ -1372,7 +1457,15 @@ private slots:
             feuszTotal += c.feuszUnits;
             veuszTotal += c.veuszUnits;
             matchedTotal += c.matched;
-            if (!c.unmatched.isEmpty())
+            // Feusz traces contours its own way (not with Veusz'
+            // matplotlib tracer): its lines are Veusz', but labels along
+            // them may go elsewhere (and so more or fewer of them fit)
+            static const QStringList movedLabels{QStringLiteral("contour_labels")};
+            const bool labelsMoved =
+                movedLabels.contains(name) &&
+                c.unmatched.filter(QRegularExpression(QStringLiteral("^text "))).size() ==
+                    c.unmatched.size();
+            if (!c.unmatched.isEmpty() && !labelsMoved)
                 problems << name + QStringLiteral(": ") + c.unmatched.first();
             if (verbose) {
                 qInfo("%s: %d/%d Veusz units drawn, %d Feusz units unmatched", qPrintable(name),
