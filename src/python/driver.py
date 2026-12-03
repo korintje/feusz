@@ -385,9 +385,11 @@ def evaluate1d(expr, part, names, imports, definitions, trusted, parametric):
     except Exception as e:
         return (log, False, b'', str(e), 1)
 
-def evaluate_function(expr, variable, values, imports, definitions, trusted):
-    """Veusz FunctionPlotter: expr evaluated in the document's context with
-    variable set to the values (float64 bytes), broadcast to their shape.
+def evaluate_function(expr, variable, values, imports, definitions, trusted,
+                      constants=()):
+    """Veusz FunctionPlotter: expr evaluated in the document's context and
+    the (name, float) constants (Veusz Fit.initEnviron()) with variable set
+    to the values (float64 bytes), broadcast to their shape.
     Returns (log, values as float64 bytes, error or None)."""
     import numpy as N
     ctx, log = _context(bool(trusted), tuple(map(tuple, imports)),
@@ -397,8 +399,11 @@ def evaluate_function(expr, variable, values, imports, definitions, trusted):
         if not _identifier_re.match(variable):
             raise RuntimeError('invalid variable')
         points = N.frombuffer(values, dtype=N.float64).copy()
-        code = _compile(expr, trusted, _allowed_names(ctx) | {variable})
+        constants = [(str(n), float(v)) for n, v in constants]
+        code = _compile(expr, trusted,
+                        _allowed_names(ctx) | {variable} | {n for n, v in constants})
         env = dict(ctx)
+        env.update(constants)
         env[variable] = points
         out = N.asarray(eval(code, env) + N.zeros(points.shape), dtype=N.float64)
         if out.ndim != 1:

@@ -93,6 +93,7 @@ public:
             return;
         }
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
+            type == QLatin1String("fit") ||
             type == QLatin1String("bar") || type == QLatin1String("vectorfield") ||
             type == QLatin1String("image")) {
             drawPlotter(w, parent);
@@ -498,7 +499,8 @@ private:
                     known = barAxisLabels(m_ctx, *p, axis->horizontal(), labels);
                 else if (p->typeName() == QLatin1String("xy"))
                     known = xyAxisLabels(m_ctx, *p, axis->horizontal(), labels);
-                else if (p->typeName() != QLatin1String("function"))
+                else if (p->typeName() != QLatin1String("function") &&
+                         p->typeName() != QLatin1String("fit"))
                     known = false;
                 if (!known) {
                     m_unknownLabels[axisWidget] = p->typeName();
@@ -558,7 +560,7 @@ private:
         m_ctx.setAutoColor(it == m_autoIndex.end() ? QStringLiteral("foreground")
                                                    : m_ctx.colors().indexName(it->second + 1));
         QString why;
-        if (w.typeName() == QLatin1String("function"))
+        if (w.typeName() == QLatin1String("function") || w.typeName() == QLatin1String("fit"))
             why = drawFunction(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("bar"))
             why = drawBar(m_ctx, m_out, w, *xa, *ya, posn,
@@ -630,7 +632,7 @@ private:
             m_ctx.setAutoColor(index < 0 ? QStringLiteral("foreground")
                                          : m_ctx.colors().indexName(index + 1));
             QString why;
-            if (p.typeName() == QLatin1String("function"))
+            if (p.typeName() == QLatin1String("function") || p.typeName() == QLatin1String("fit"))
                 drawFunctionKeySymbol(m_ctx, out, p, x, y, width, height);
             else if (p.typeName() == QLatin1String("vectorfield"))
                 drawVectorFieldKeySymbol(m_ctx, out, p, x, y, width, height);
