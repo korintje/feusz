@@ -33,6 +33,19 @@ bool xyAxisLabels(const Context& ctx, const Widget& xy, bool horizontalAxis,
 
 // Veusz PointPlotter.drawKeySymbol(): the symbol of `xy` in a key, in the
 // box (x, y, width, height). Returns why Feusz cannot draw it, or "".
+// Veusz PointPlotter.drawLabels(): `texts` beside the points, with the
+// Label settings of the point plotter `w`
+void drawPointLabels(const Context& ctx, DisplayList& out, const Widget& w,
+                     const std::vector<double>& x, const std::vector<double>& y,
+                     const QStringList& texts);
+// The markers of the point plotter `w` (its marker, MarkerLine and
+// MarkerFill settings) inside `clip`, coloured by `cvals` (Color
+// settings) and scaled by `sizes` if given; every `thin`th point
+void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w,
+                      const std::vector<double>& x, const std::vector<double>& y,
+                      const std::vector<double>* cvals, const std::vector<double>* sizes,
+                      const std::optional<QRectF>& clip, int thin = 1);
+
 QString drawXYKeySymbol(const Context& ctx, DisplayList& out, const Widget& xy, double x,
                         double y, double width, double height);
 

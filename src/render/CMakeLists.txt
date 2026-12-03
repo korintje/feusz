@@ -21,6 +21,7 @@ add_library(feusz_render STATIC
     boxplot.h boxplot.cpp
     functionplot.h functionplot.cpp
     histo.h histo.cpp
+    nonorth.h nonorth.cpp
     key.h key.cpp
     shapes.h shapes.cpp
     textlabel.h

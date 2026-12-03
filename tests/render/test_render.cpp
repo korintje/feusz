@@ -752,6 +752,68 @@ private slots:
         QVERIFY(std::abs(xs[1] - 0.7625 * w) < 1e-6);
     }
 
+    // polar and ternary graphs: points at their radius and angle, or
+    // their three fractions
+    void nonOrthGraphs() {
+        const double w = 100 * 72 / 25.4, c = w / 2;
+        auto markers = [](const RenderResult& page) {
+            std::vector<QPointF> out;
+            for (const Item& item : page.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item);
+                    p && p->fill && p->fill->color == QColor(Qt::red))
+                    out.push_back(p->path.boundingRect().center());
+            return out;
+        };
+        const QString start = QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '10cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n");
+        const QString margins = QStringLiteral(
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n");
+        const QString point = QStringLiteral(
+            "Add('nonorthpoint', name='p', autoadd=False)\nTo('p')\n"
+            "Set('data1', [%1])\nSet('data2', [%2])\nSet('marker', 'square')\n"
+            "Set('MarkerFill/color', 'red')\nSet('PlotLine/hide', True)\n");
+
+        // radius 1 of 2 at 90 degrees (anticlockwise from the right): up
+        Document polar;
+        QVERIFY(loadCommandScript(polar, start +
+                                             QStringLiteral("Add('polar', name='g', autoadd=False)\n"
+                                                            "To('g')\nSet('maxradius', 2.0)\n") +
+                                             margins + point.arg(QStringLiteral("1.0"), QStringLiteral("90.0")))
+                    .ok);
+        const RenderResult p = renderPage(polar, *pages(polar)[0]);
+        QCOMPARE(p.skippedTypes, QStringList{});
+        auto pm = markers(p);
+        QCOMPARE(pm.size(), size_t(1));
+        QVERIFY(std::abs(pm[0].x() - c) < 1e-6);
+        QVERIFY(std::abs(pm[0].y() - (c - c / 2)) < 1e-6);
+        // the spoke labels go anticlockwise too: 90° at the top
+        bool label = false;
+        for (const Item& item : p.list.items())
+            if (const auto* t = std::get_if<TextItem>(&item);
+                t && t->text == QStringLiteral("90°"))
+                label = t->origin.y() < c / 4;
+        QVERIFY(label);
+
+        // equal fractions: the centre of the triangle (as tall as it can
+        // be in the square)
+        Document ternary;
+        QVERIFY(loadCommandScript(ternary,
+                                  start +
+                                      QStringLiteral("Add('ternary', name='g', autoadd=False)\n"
+                                                     "To('g')\n") +
+                                      margins + point.arg(100. / 3, 0, 'g', 17).arg(100. / 3, 0, 'g', 17))
+                    .ok);
+        const RenderResult t = renderPage(ternary, *pages(ternary)[0]);
+        QCOMPARE(t.skippedTypes, QStringList{});
+        auto tm = markers(t);
+        QCOMPARE(tm.size(), size_t(1));
+        const double height = std::sqrt(3.) * c;
+        QVERIFY(std::abs(tm[0].x() - c) < 1e-6);
+        QVERIFY(std::abs(tm[0].y() - (c + height / 2 - height / 3)) < 1e-6);
+    }
+
     // function axes: values are a function of t, the value of a linked
     // axis or a free variable spread evenly over the axis (t**2 is
     // monotonic, as Veusz requires, only from t = 0)
