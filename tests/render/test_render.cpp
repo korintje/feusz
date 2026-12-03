@@ -33,6 +33,7 @@
 #endif
 
 #include <cmath>
+#include <map>
 #include <numbers>
 
 using namespace feusz;
@@ -516,6 +517,100 @@ private slots:
         QCOMPARE(pts.size(), size_t(3));
     }
 
+    // an image of a 2D dataset: small ones as a box per pixel (row 0 at
+    // the bottom), larger ones as a bitmap over the data's range
+    void images() {
+        const QString graph = QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 2.0)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 2.0)\nTo('..')\n"
+            "Add('image', name='image1', autoadd=False)\nTo('image1')\n"
+            "Set('data', 'img')\nSet('colorMap', 'grey')\n");
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData2D('img', [[0.0, 1.0], [2.0, 3.0]], "
+                                        "xrange=(0, 2), yrange=(0, 2))\n") + graph)
+                    .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        std::map<int, QRectF> boxes; // grey level -> box
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->fill && p->stroke &&
+                                                             p->stroke->color == p->fill->color)
+                boxes[p->fill->color.red()] = p->path.boundingRect();
+        QCOMPARE(boxes.size(), size_t(4));
+        QVERIFY(boxes.count(0) && boxes.count(85) && boxes.count(170) && boxes.count(255));
+        // 0 at the bottom left, 1 to its right, 2 above it
+        QVERIFY(std::abs(boxes[85].left() - boxes[0].right()) < 1e-9);
+        QVERIFY(std::abs(boxes[170].bottom() - boxes[0].top()) < 1e-9);
+        QVERIFY(std::abs(boxes[255].left() - boxes[170].right()) < 1e-9);
+
+        // 40 x 40 values: a bitmap
+        QStringList rows;
+        for (int y = 0; y < 40; ++y) {
+            QStringList row;
+            for (int x = 0; x < 40; ++x)
+                row << QString::number(x + y) + QStringLiteral(".0");
+            rows << QLatin1Char('[') + row.join(QStringLiteral(", ")) + QLatin1Char(']');
+        }
+        Document big;
+        QVERIFY(loadCommandScript(big, QStringLiteral("SetData2D('img', [") +
+                                           rows.join(QStringLiteral(", ")) +
+                                           QStringLiteral("], xrange=(0, 2), yrange=(0, 2))\n") +
+                                           graph)
+                    .ok);
+        const RenderResult page2 = renderPage(big, *pages(big)[0]);
+        QCOMPARE(page2.skippedTypes, QStringList{});
+        std::vector<const ImageItem*> images;
+        for (const Item& item : page2.list.items())
+            if (const auto* im = std::get_if<ImageItem>(&item))
+                images.push_back(im);
+        QCOMPARE(images.size(), size_t(1));
+        QCOMPARE(images[0]->image.size(), QSize(40, 40));
+        QCOMPARE(images[0]->image.pixelColor(0, 39), QColor(0, 0, 0));       // bottom left
+        QCOMPARE(images[0]->image.pixelColor(39, 0), QColor(255, 255, 255)); // top right
+        // over the whole graph (the axes are the data's range)
+        QVERIFY(images[0]->target.width() > 200 && images[0]->target.height() > 50);
+    }
+
+    // a colour bar: the colour map of the widget it names as a strip of
+    // 128 steps, with an axis of its values
+    void colorBars() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "SetData2D('img', [[0.0, 1.0], [2.0, 3.0]])\n"
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Add('axis', name='x', autoadd=False)\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nTo('..')\n"
+            "Add('image', name='image1', autoadd=False)\nTo('image1')\n"
+            "Set('data', 'img')\nSet('colorMap', 'grey')\nTo('..')\n"
+            "Add('colorbar', name='cb', autoadd=False)\nTo('cb')\n"
+            "Set('widgetName', 'image1')\nSet('label', 'level')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        std::vector<const ImageItem*> images;
+        QStringList texts;
+        for (const Item& item : page.list.items()) {
+            if (const auto* im = std::get_if<ImageItem>(&item))
+                images.push_back(im);
+            if (const auto* t = std::get_if<TextItem>(&item))
+                texts << t->text;
+        }
+        QCOMPARE(images.size(), size_t(1));
+        QCOMPARE(images[0]->image.size(), QSize(128, 1));
+        QCOMPARE(images[0]->image.pixelColor(0, 0), QColor(0, 0, 0));
+        QCOMPARE(images[0]->image.pixelColor(127, 0), QColor(255, 255, 255));
+        QVERIFY(texts.contains(QStringLiteral("level")));
+        QVERIFY(texts.contains(QStringLiteral("3")));
+    }
+
     // Veusz colour maps: interpolated, stepped, inverted, custom and
     // generated maps; scalings to 0..1
     void colorMaps() {
@@ -913,7 +1008,8 @@ private slots:
             QVERIFY2(error.isEmpty(), qPrintable(f + QStringLiteral(": ") + error));
             RenderOptions options;
             options.metrics = &selfTestMetrics();
-            const auto feusz = test::listUnits(renderPage(doc, *ps[0], options).list);
+            const RenderResult rendered = renderPage(doc, *ps[0], options);
+            const auto feusz = test::listUnits(rendered.list);
             const test::Comparison c = test::compareUnits(feusz, veusz);
             // FEUSZ_COMPARE_DUMP=<example>: every Feusz unit, all points
             if (qEnvironmentVariable("FEUSZ_COMPARE_DUMP") == name) {
@@ -939,6 +1035,8 @@ private slots:
             if (verbose) {
                 qInfo("%s: %d/%d Veusz units drawn, %d Feusz units unmatched", qPrintable(name),
                       c.matched, c.veuszUnits, int(c.unmatched.size()));
+                if (!rendered.skippedTypes.isEmpty())
+                    qInfo("  not drawn: %s", qPrintable(rendered.skippedTypes.join(QStringLiteral(", "))));
                 for (const QString& u : c.unmatched)
                     qInfo("  unmatched %s", qPrintable(u));
                 for (const QString& m : c.missing)

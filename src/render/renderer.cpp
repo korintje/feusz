@@ -3,7 +3,9 @@
 
 #include "render/axis.h"
 #include "render/barplot.h"
+#include "render/colorbar.h"
 #include "render/functionplot.h"
+#include "render/image.h"
 #include "render/key.h"
 #include "render/vectorfield.h"
 #include "render/plotters.h"
@@ -89,7 +91,8 @@ public:
             return;
         }
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
-            type == QLatin1String("bar") || type == QLatin1String("vectorfield")) {
+            type == QLatin1String("bar") || type == QLatin1String("vectorfield") ||
+            type == QLatin1String("image")) {
             drawPlotter(w, parent);
             return;
         }
@@ -99,6 +102,10 @@ public:
         }
         if (type == QLatin1String("key")) {
             drawKeyWidget(w, parent);
+            return;
+        }
+        if (type == QLatin1String("colorbar")) {
+            drawColorBarWidget(w, parent);
             return;
         }
         m_skipped.insert(type);
@@ -376,6 +383,8 @@ private:
                 known = barRange(m_ctx.document(), plotter, dep, it->second);
             } else if (plotter.typeName() == QLatin1String("vectorfield")) {
                 known = vectorFieldRange(m_ctx.document(), plotter, dep, it->second);
+            } else if (plotter.typeName() == QLatin1String("image")) {
+                known = imageRange(m_ctx.document(), plotter, dep, it->second);
             } else {
                 known = plotterRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(),
                                      it->second);
@@ -515,6 +524,8 @@ private:
                           it == m_autoIndex.end() ? -1 : it->second);
         else if (w.typeName() == QLatin1String("vectorfield"))
             why = drawVectorField(m_ctx, m_out, w, *xa, *ya, posn);
+        else if (w.typeName() == QLatin1String("image"))
+            why = drawImage(m_ctx, m_out, w, *xa, *ya, posn);
         else
             why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
@@ -548,6 +559,16 @@ private:
             ya->computePlottedRange();
         }
         const QString why = drawLabel(m_ctx, m_out, w, posn, xa, ya);
+        if (!why.isEmpty())
+            m_skipped.insert(why);
+    }
+
+    // Veusz ColorBar.draw()
+    void drawColorBarWidget(const Widget& w, const QRectF& parent) {
+        Axis* a = axisFor(w);
+        QString why = a->unsupported();
+        if (why.isEmpty())
+            why = drawColorBar(m_ctx, m_out, w, *a, parent);
         if (!why.isEmpty())
             m_skipped.insert(why);
     }
