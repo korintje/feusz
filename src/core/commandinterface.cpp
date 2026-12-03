@@ -11,6 +11,7 @@
 #include "core/importplugins.h"
 #include "core/linkedfile.h"
 #include "core/readfits.h"
+#include "core/readhdf5.h"
 #include "core/pyrepr.h"
 #include "core/simpleread.h"
 #include "core/widget.h"
@@ -934,6 +935,66 @@ QStringList CommandInterface::ImportFITSFile(const QString& dsname, const QStrin
         a.namemap = namemap;
     }
     return ImportFileFITS(filename, a);
+}
+
+// Veusz dataimport/defn_hdf5.py ImportFileHDF5()
+QStringList CommandInterface::ImportFileHDF5(const QString& filename, const Hdf5Import& a) {
+    const QString realname = findFileOnImportPath(filename);
+    Hdf5ImportParams p;
+    QVariantList items;
+    if (!pySequence(a.items, &items))
+        throw Error(QStringLiteral("ImportFileHDF5() needs a list of items"));
+    for (const QVariant& i : items)
+        p.items << i.toString();
+    p.array.namemap = a.namemap.toMap();
+    p.array.slices = a.slices.toMap();
+    p.array.twodranges = a.twodranges.toMap();
+    QVariantList oned;
+    if (pySequence(a.twodAsOned, &oned))
+        for (const QVariant& i : oned)
+            p.array.twodAsOned << i.toString();
+    p.array.dateTimes = true;
+    p.array.convertDatetime = a.convertDatetime.toMap();
+    std::map<QString, std::shared_ptr<const Dataset>> read;
+    for (auto& [name, ds] : importHdf5(realname, p))
+        read[a.prefix + name + a.suffix] = std::move(ds);
+
+    std::shared_ptr<const LinkedFile> link;
+    if (a.linked) {
+        // Veusz LinkedFileHDF5 and ImportParamsHDF5
+        QVariantMap defaults{{QStringLiteral("items"), QVariant()},
+                             {QStringLiteral("namemap"), QVariant()},
+                             {QStringLiteral("slices"), QVariant()},
+                             {QStringLiteral("twodranges"), QVariant()},
+                             {QStringLiteral("twod_as_oned"), QVariant()},
+                             {QStringLiteral("convert_datetime"), QVariant()},
+                             {QStringLiteral("filename"), QVariant()},
+                             {QStringLiteral("linked"), false},
+                             {QStringLiteral("encoding"), QStringLiteral("utf_8")},
+                             {QStringLiteral("prefix"), QString()},
+                             {QStringLiteral("suffix"), QString()},
+                             {QStringLiteral("tags"), QVariant()},
+                             {QStringLiteral("renames"), QVariant()}};
+        QVariantMap params{{QStringLiteral("items"), a.items},
+                           {QStringLiteral("namemap"), a.namemap},
+                           {QStringLiteral("slices"), a.slices},
+                           {QStringLiteral("twodranges"), a.twodranges},
+                           {QStringLiteral("twod_as_oned"), a.twodAsOned},
+                           {QStringLiteral("convert_datetime"), a.convertDatetime},
+                           {QStringLiteral("filename"), realname},
+                           {QStringLiteral("linked"), a.linked},
+                           {QStringLiteral("prefix"), a.prefix},
+                           {QStringLiteral("suffix"), a.suffix},
+                           {QStringLiteral("renames"), noneIfEmpty(a.renames)}};
+        link = std::make_shared<LinkedFile>(
+            QStringLiteral("ImportFileHDF5"),
+            QStringList{QStringLiteral("filename"), QStringLiteral("items")}, defaults, params);
+    }
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(
+            renamed(std::move(read), a.renames), QStringLiteral("import HDF5 file"),
+            QStringList{}, std::move(link)))
+        .toStringList();
 }
 
 void CommandInterface::TagDatasets(const QString& tag, const QVariant& datasets) {

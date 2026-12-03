@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -451,6 +452,22 @@ private:
                 return std::numeric_limits<double>::quiet_NaN();
             if (t.text == QLatin1String("inf") || t.text == QLatin1String("Inf"))
                 return std::numeric_limits<double>::infinity();
+            // set() and set([...]) or set((...)), as Veusz rrepr() writes sets
+            if (t.text == QLatin1String("set") && isOp("(")) {
+                ++m_i;
+                QVariantList items;
+                if (!isOp(")") && !pySequence(parseExpr(), &items))
+                    throw NotLiteral{QStringLiteral("set() of a value that is not a sequence")};
+                if (!isOp(")"))
+                    throw NotLiteral{QStringLiteral("unexpected '%1' in set()").arg(peek().text)};
+                ++m_i;
+                PySet set;
+                for (const QVariant& i : items)
+                    if (std::none_of(set.items.begin(), set.items.end(),
+                                     [&](const QVariant& x) { return pyEqual(x, i); }))
+                        set.items << i;
+                return QVariant::fromValue(set);
+            }
             throw NotLiteral{QStringLiteral("uses the name '%1'").arg(t.text)};
         case Tok::Op:
             if (t.text == QLatin1String("("))
@@ -547,7 +564,8 @@ CommandClass classify(const QString& f) {
         QStringLiteral("SetData2DExpression"), QStringLiteral("SetData2DExpressionXYZ"),
         QStringLiteral("CreateHistogram"), QStringLiteral("FilterDatasets"),
         QStringLiteral("DatasetPlugin"), QStringLiteral("ImportFilePlugin"),
-        QStringLiteral("ImportFileFITS"), QStringLiteral("ImportFITSFile")};
+        QStringLiteral("ImportFileFITS"), QStringLiteral("ImportFITSFile"),
+        QStringLiteral("ImportFileHDF5")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
@@ -988,6 +1006,26 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         m.renames = a.optionalDict(QStringLiteral("renames"));
         m.linked = a.optionalBool(QStringLiteral("linked"), false);
         ci.ImportFileFITS(a.requiredString(QStringLiteral("filename")), m);
+    } else if (f == QLatin1String("ImportFileHDF5")) {
+        Args a(st, {QStringLiteral("filename"), QStringLiteral("items"),
+                    QStringLiteral("namemap"), QStringLiteral("slices"),
+                    QStringLiteral("twodranges"), QStringLiteral("twod_as_oned"),
+                    QStringLiteral("convert_datetime"), QStringLiteral("prefix"),
+                    QStringLiteral("suffix"), QStringLiteral("renames"),
+                    QStringLiteral("linked")});
+        strict(a);
+        CommandInterface::Hdf5Import m;
+        m.items = a.required(QStringLiteral("items"));
+        m.namemap = a.optional(QStringLiteral("namemap"));
+        m.slices = a.optional(QStringLiteral("slices"));
+        m.twodranges = a.optional(QStringLiteral("twodranges"));
+        m.twodAsOned = a.optional(QStringLiteral("twod_as_oned"));
+        m.convertDatetime = a.optional(QStringLiteral("convert_datetime"));
+        m.prefix = a.optionalString(QStringLiteral("prefix"));
+        m.suffix = a.optionalString(QStringLiteral("suffix"));
+        m.renames = a.optionalDict(QStringLiteral("renames"));
+        m.linked = a.optionalBool(QStringLiteral("linked"), false);
+        ci.ImportFileHDF5(a.requiredString(QStringLiteral("filename")), m);
     } else if (f == QLatin1String("ImportFITSFile")) {
         const QStringList params{QStringLiteral("dsname"),    QStringLiteral("filename"),
                                  QStringLiteral("hdu"),       QStringLiteral("datacol"),

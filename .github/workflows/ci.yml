@@ -51,10 +51,36 @@ jobs:
       - name: Install numpy
         run: python -m pip install numpy
 
+      # HDF5 (Veusz' HDF5 import) comes from vcpkg at the baseline that
+      # vcpkg.json pins; CMake installs it when configuring, and the built
+      # packages are cached between runs.
+      - name: Set up vcpkg
+        shell: bash
+        run: |
+          baseline=$(python -c "import json; print(json.load(open('vcpkg.json'))['builtin-baseline'])")
+          temp=$(cd "$RUNNER_TEMP" && (pwd -W 2>/dev/null || pwd))
+          git clone --quiet https://github.com/microsoft/vcpkg.git "$temp/vcpkg"
+          git -C "$temp/vcpkg" checkout --quiet "$baseline"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cmd //c "$(cygpath -w "$temp/vcpkg/bootstrap-vcpkg.bat")" -disableMetrics
+          else
+            "$temp/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          mkdir -p "$temp/vcpkg-cache"
+          echo "VCPKG_ROOT=$temp/vcpkg" >> "$GITHUB_ENV"
+          echo "VCPKG_DEFAULT_BINARY_CACHE=$temp/vcpkg-cache" >> "$GITHUB_ENV"
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json') }}
+
       - name: Configure
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_TOOLCHAIN_FILE="${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake"
           -DFEUSZ_WARNINGS_AS_ERRORS=ON
           -DPython_EXECUTABLE="${{ steps.python.outputs.python-path }}"
 

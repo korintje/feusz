@@ -22,3 +22,9 @@ feusz_add_test(test_datasets)
 target_compile_definitions(test_datasets PRIVATE
     FEUSZ_DATA_CASES="${PROJECT_SOURCE_DIR}/tests/data/data_cases.txt"
     FEUSZ_SELFTEST_DIR="${PROJECT_SOURCE_DIR}/tests/data/selftests")
+if(FEUSZ_WITH_HDF5)
+    feusz_add_test(test_hdf5)
+    target_link_libraries(test_hdf5 PRIVATE Feusz::hdf5)
+    target_compile_definitions(test_hdf5 PRIVATE
+        FEUSZ_SELFTEST_DIR="${PROJECT_SOURCE_DIR}/tests/data/selftests")
+endif()

@@ -15,6 +15,7 @@ option(FEUSZ_BUILD_APP "Build the Qt Widgets application" ON)
 option(FEUSZ_BUILD_TESTS "Build the unit tests" ON)
 option(FEUSZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(FEUSZ_WITH_PYTHON "Embed CPython (needed for documents that are Python programs)" ON)
+option(FEUSZ_WITH_HDF5 "Read HDF5 files (Veusz ImportFileHDF5; needs the HDF5 C library)" ON)
 
 # Minimum supported Qt (D10: CI and releases track the latest stable Qt)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
