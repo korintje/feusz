@@ -388,6 +388,23 @@ bool drawnAsPath(const PathItem& item) {
     return true;
 }
 
+// A filled triangle drawn with QPainter::drawPolygon() (by a 3D scene,
+// recorded as one open straight subpath of three points): Veusz writes it
+// as an SVG <polygon>, with absolute coordinates and all its points, even
+// repeated ones. (Other open fills are drawn as paths.)
+bool drawnAsPolygon(const PathItem& item) {
+    if (!item.fill || item.path.elementCount() != 3)
+        return false;
+    for (int i = 0; i < item.path.elementCount(); ++i) {
+        const QPainterPath::Element e = item.path.elementAt(i);
+        if (i == 0 ? !e.isMoveTo() : !e.isLineTo())
+            return false;
+    }
+    const QPainterPath::Element first = item.path.elementAt(0);
+    const QPainterPath::Element last = item.path.elementAt(item.path.elementCount() - 1);
+    return first.x != last.x || first.y != last.y;
+}
+
 std::vector<Unit> listUnits(const DisplayList& list) {
     std::vector<Unit> out;
     std::vector<std::optional<QRectF>> clips{std::nullopt};
@@ -402,7 +419,7 @@ std::vector<Unit> listUnits(const DisplayList& list) {
         } else if (const auto* p = std::get_if<PathItem>(&item)) {
             const QColor fill = p->fill ? p->fill->color : QColor();
             const QColor stroke = p->stroke ? p->stroke->color : QColor();
-            const bool asPath = drawnAsPath(*p);
+            const bool asPath = drawnAsPath(*p) && !drawnAsPolygon(*p);
             QPainterPath path = asPath ? veuszEncoded(p->path) : p->path;
             // Veusz writes scaled markers in a transform, their coordinates
             // unscaled, so tiny ones do not collapse to a point as their
