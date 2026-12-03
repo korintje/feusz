@@ -10,7 +10,7 @@ runtime.
 > **Status: early development.** The document model, the Veusz-compatible
 > command interface, loading and saving of `.vsz`/`.fsz` documents, static
 > datasets (numbers with errors, text, dates, ranges, 2D and n-dimensional
-> data), data files linked from text, CSV, 2D, nD and FITS imports, Veusz' import
+> data), data files linked from text, CSV, 2D, nD, FITS and HDF5 imports, Veusz' import
 > plugins for QDP, Numpy, binary and Gnuplot 2D files, 1D and 2D
 > expression datasets, histograms, filtered datasets, Veusz' dataset plugins
 > and custom definitions, an embedded Python that runs documents written as
@@ -41,13 +41,21 @@ full plan (Japanese).
 ## Building
 
 Requirements: CMake ≥ 3.21, a C++20 compiler, Qt ≥ 6.8 (Core, Gui,
-Widgets, Test), and Python ≥ 3.12 with its development files and numpy
-(nanobind is downloaded at configure time). Use `-DFEUSZ_WITH_PYTHON=OFF`
-to build without Python; documents that are Python programs then cannot be
-opened. `-DPython_EXECUTABLE=...` selects the Python to embed.
+Widgets, Test), Python ≥ 3.12 with its development files and numpy
+(nanobind is downloaded at configure time), and the HDF5 C library.
+Use `-DFEUSZ_WITH_PYTHON=OFF` to build without Python; documents that are
+Python programs then cannot be opened. `-DPython_EXECUTABLE=...` selects
+the Python to embed.
+
+HDF5 is installed with [vcpkg](https://vcpkg.io) from `vcpkg.json`, which
+pins the vcpkg baseline: give CMake vcpkg's toolchain file and it builds
+HDF5 when configuring. A system HDF5 package (e.g. `libhdf5-dev`) is used
+when there is no vcpkg toolchain. Use `-DFEUSZ_WITH_HDF5=OFF` to build
+without HDF5; HDF5 imports in documents are then kept but not read.
 
 ```sh
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/<platform>
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/<platform> \
+      -DCMAKE_TOOLCHAIN_FILE=/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
