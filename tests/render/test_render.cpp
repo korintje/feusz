@@ -606,6 +606,36 @@ private slots:
         QCOMPARE(std::get<PathItem>(out.items()[1]).path.boundingRect(), QRectF(18, 18, 4, 4));
     }
 
+    // Veusz DateTicks: whole days across a few days, whole months across a
+    // year; dates formatted with %VD
+    void dateTicks() {
+        const double start = 0; // 2009-01-01
+        DateTicks days;
+        days.minval = start + 3600;
+        days.maxval = start + 5 * 86400 + 3600;
+        days.numticks = 5;
+        days.extendmin = days.extendmax = true;
+        QVERIFY(days.compute());
+        QCOMPARE(days.autoformat, QStringLiteral("%VDY-%VDm-%VDd"));
+        // extended a day beyond the rounded dates, as Veusz does: from the
+        // day before the start (rounded down) to the day after the end
+        QCOMPARE(days.minval, start - 86400);
+        QCOMPARE(days.maxval, start + 6 * 86400);
+        QCOMPARE(days.tickvals.size(), size_t(8));
+        // (the hyphens are the format's own, not minus signs)
+        QCOMPARE(formatNumber(days.tickvals[1], days.autoformat), QStringLiteral("2009-01-01"));
+
+        DateTicks months;
+        months.minval = 0;
+        months.maxval = 365 * 86400; // 2010-01-01
+        months.numticks = 6;
+        QVERIFY(months.compute());
+        QCOMPARE(months.autoformat, QStringLiteral("%VDY-%VDm"));
+        QCOMPARE(months.tickvals.size(), size_t(7)); // every two months
+        QCOMPARE(formatNumber(months.tickvals[1], QStringLiteral("%VDb")), QStringLiteral("Mar"));
+        QCOMPARE(formatNumber(1.5, QStringLiteral("%VDVS")), QStringLiteral("1.5"));
+    }
+
     // Veusz formatNumber()
     void numberFormat() {
         const QString minus = QString(QChar(0x2212));

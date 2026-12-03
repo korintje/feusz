@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/axisticks.h"
 
+#include "core/dates.h"
+
 #include <QMap>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
 
 namespace feusz::render {
 
@@ -186,6 +190,162 @@ void AxisTicks::compute() {
     minval = lo;
     maxval = hi;
     autoformat = QStringLiteral("%Vg");
+}
+
+namespace {
+
+struct DateInterval {
+    std::array<int, 7> tt; // years, months, days, hours, minutes, seconds, microseconds
+    const char* format;
+};
+
+// Veusz DateTicks.intervals
+const std::vector<DateInterval>& dateIntervals() {
+    static const std::vector<DateInterval> v{
+        {{200, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{100, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{50, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{20, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{10, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{5, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{2, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{1, 0, 0, 0, 0, 0, 0}, "%VDY"},
+        {{0, 6, 0, 0, 0, 0, 0}, "%VDY-%VDm"},
+        {{0, 4, 0, 0, 0, 0, 0}, "%VDY-%VDm"},
+        {{0, 3, 0, 0, 0, 0, 0}, "%VDY-%VDm"},
+        {{0, 2, 0, 0, 0, 0, 0}, "%VDY-%VDm"},
+        {{0, 1, 0, 0, 0, 0, 0}, "%VDY-%VDm"},
+        {{0, 0, 28, 0, 0, 0, 0}, "%VDY-%VDm-%VDd"},
+        {{0, 0, 14, 0, 0, 0, 0}, "%VDY-%VDm-%VDd"},
+        {{0, 0, 7, 0, 0, 0, 0}, "%VDY-%VDm-%VDd"},
+        {{0, 0, 2, 0, 0, 0, 0}, "%VDY-%VDm-%VDd"},
+        {{0, 0, 1, 0, 0, 0, 0}, "%VDY-%VDm-%VDd"},
+        {{0, 0, 0, 12, 0, 0, 0}, "%VDY-%VDm-%VDd\\\\%VDH:%VDM"},
+        {{0, 0, 0, 6, 0, 0, 0}, "%VDY-%VDm-%VDd\\\\%VDH:%VDM"},
+        {{0, 0, 0, 4, 0, 0, 0}, "%VDY-%VDm-%VDd\\\\%VDH:%VDM"},
+        {{0, 0, 0, 3, 0, 0, 0}, "%VDY-%VDm-%VDd\\\\%VDH:%VDM"},
+        {{0, 0, 0, 2, 0, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 1, 0, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 0, 30, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 0, 15, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 0, 10, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 0, 5, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 0, 2, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 0, 1, 0, 0}, "%VDH:%VDM"},
+        {{0, 0, 0, 0, 0, 30, 0}, "%VDH:%VDM:%VDS"},
+        {{0, 0, 0, 0, 0, 15, 0}, "%VDH:%VDM:%VDS"},
+        {{0, 0, 0, 0, 0, 10, 0}, "%VDH:%VDM:%VDS"},
+        {{0, 0, 0, 0, 0, 5, 0}, "%VDH:%VDM:%VDS"},
+        {{0, 0, 0, 0, 0, 2, 0}, "%VDH:%VDM:%VDS"},
+        {{0, 0, 0, 0, 0, 1, 0}, "%VDH:%VDM:%VDS"},
+        {{0, 0, 0, 0, 0, 0, 500000}, "%VDH:%VDM:%VDVS"},
+        {{0, 0, 0, 0, 0, 0, 200000}, "%VDVS"},
+        {{0, 0, 0, 0, 0, 0, 100000}, "%VDVS"},
+        {{0, 0, 0, 0, 0, 0, 50000}, "%VDVS"},
+        {{0, 0, 0, 0, 0, 0, 10000}, "%VDVS"},
+    };
+    return v;
+}
+
+// Veusz DateTicks.intervals_sec (summed in the same order)
+double intervalSeconds(const std::array<int, 7>& t) {
+    const auto [yr, mn, dy, hr, mi, s, ms] = t;
+    return ms * 1e-6 + s + mi * 60 + hr * 60 * 60 + dy * 24 * 60 * 60 +
+           mn * (365 / 12.) * 24 * 60 * 60 + double(yr * 365 * 24 * 60 * 60);
+}
+
+struct DateFound {
+    double minval, maxval, estimated;
+    std::vector<double> ticks;
+    QString format;
+};
+
+// Veusz DateTicks.bestTickFinder()
+std::optional<DateFound> bestTickFinder(double minval, double maxval, int numticks, bool extendmin,
+                                        bool extendmax, const std::vector<DateInterval>& intervals) {
+    const double delta = maxval - minval;
+    std::vector<double> estimated;
+    for (const DateInterval& i : intervals)
+        estimated.push_back(delta / intervalSeconds(i.tt));
+    const auto pos = size_t(std::lower_bound(estimated.begin(), estimated.end(), double(numticks)) -
+                            estimated.begin());
+    const size_t tick1 = pos == 0 ? 0 : pos - 1;
+    const size_t tick2 = std::min(tick1 + 1, estimated.size() - 1);
+    const double del1 = std::abs(estimated[tick1] - numticks);
+    const double del2 = std::abs(estimated[tick2] - numticks);
+    const size_t best = del1 < del2 ? tick1 : tick2;
+    const std::array<int, 7> tt = intervals[best].tt;
+    std::array<int, 7> neg;
+    for (size_t i = 0; i < 7; ++i)
+        neg[i] = -tt[i];
+
+    auto mindate = floatToDateParts(minval);
+    auto maxdate = floatToDateParts(maxval);
+    if (!mindate || !maxdate)
+        return std::nullopt;
+    const DateParts minround = roundDownToTimeTuple(*mindate, tt);
+    const DateParts maxround = roundDownToTimeTuple(*maxdate, tt);
+    DateParts mintick = minround;
+    if (!(minround == *mindate)) {
+        const auto n = addTimeTuple(minround, tt);
+        if (!n)
+            return std::nullopt;
+        mintick = *n;
+    }
+    DateParts maxtick = maxround;
+
+    const double deltamin = datePartsToFloat(*mindate) - datePartsToFloat(mintick);
+    if (extendmin && deltamin != 0. && deltamin < delta * 0.15) {
+        mindate = addTimeTuple(minround, neg);
+        if (!mindate)
+            return std::nullopt;
+        mintick = *mindate;
+    }
+    const double deltamax = datePartsToFloat(*maxdate) - datePartsToFloat(maxtick);
+    if (extendmax && deltamax != 0. && deltamax < delta * 0.15) {
+        maxdate = addTimeTuple(maxtick, tt);
+        if (!maxdate)
+            return std::nullopt;
+        maxtick = *maxdate;
+    }
+
+    DateFound f{datePartsToFloat(*mindate), datePartsToFloat(*maxdate),
+                intervalSeconds(tt), {}, QString::fromLatin1(intervals[best].format)};
+    DateParts dt = mintick;
+    while (dt <= maxtick) {
+        f.ticks.push_back(datePartsToFloat(dt));
+        const auto n = addTimeTuple(dt, tt);
+        if (!n || f.ticks.size() > 100000)
+            return std::nullopt;
+        dt = *n;
+    }
+    return f;
+}
+
+} // namespace
+
+bool DateTicks::compute() {
+    const auto major =
+        bestTickFinder(minval, maxval, numticks, extendmin, extendmax, dateIntervals());
+    if (!major)
+        return false;
+    // Veusz filterIntervals(): minor intervals dividing the major one
+    std::vector<DateInterval> filtered;
+    for (const DateInterval& i : dateIntervals()) {
+        const double ratio = major->estimated / intervalSeconds(i.tt);
+        if (std::abs(ratio - std::trunc(ratio)) < ratio * .01)
+            filtered.push_back(i);
+    }
+    const auto minor =
+        bestTickFinder(major->minval, major->maxval, numminorticks, false, false, filtered);
+    if (!minor)
+        return false;
+    minval = major->minval;
+    maxval = major->maxval;
+    tickvals = major->ticks;
+    minorticks = minor->ticks;
+    autoformat = major->format;
+    return true;
 }
 
 } // namespace feusz::render

@@ -217,6 +217,27 @@ private slots:
         QVERIFY(!isDateTime(QStringLiteral("")));
     }
 
+    // Veusz date arithmetic for axis ticks (utils/dates.py)
+    void dateArithmetic() {
+        const DateParts d = *floatToDateParts(dateStringToDate(QStringLiteral("2009-03-17T13:45:30")));
+        QCOMPARE(d, (DateParts{2009, 3, 17, 13, 45, 30, 0}));
+        QCOMPARE(datePartsToFloat(d), dateStringToDate(QStringLiteral("2009-03-17T13:45:30")));
+        QVERIFY(!floatToDateParts(NAN));
+        // rounding down keeps whole multiples of the last non-zero part
+        QCOMPARE(roundDownToTimeTuple(d, {0, 0, 7, 0, 0, 0, 0}), (DateParts{2009, 3, 15, 0, 0, 0, 0}));
+        QCOMPARE(roundDownToTimeTuple(d, {0, 4, 0, 0, 0, 0, 0}), (DateParts{2009, 1, 1, 0, 0, 0, 0}));
+        QCOMPARE(roundDownToTimeTuple(d, {0, 0, 0, 0, 15, 0, 0}),
+                 (DateParts{2009, 3, 17, 13, 45, 0, 0}));
+        // months roll over years; a missing day fails as in Python
+        QCOMPARE(*addTimeTuple({2009, 11, 1}, {0, 3, 0, 0, 0, 0, 0}), (DateParts{2010, 2, 1}));
+        QCOMPARE(*addTimeTuple({2009, 1, 1}, {0, -1, 0, 0, 0, 0, 0}), (DateParts{2008, 12, 1}));
+        QCOMPARE(*addTimeTuple({2009, 12, 31, 23}, {0, 0, 0, 2, 0, 0, 0}),
+                 (DateParts{2010, 1, 1, 1}));
+        QVERIFY(!addTimeTuple({2009, 1, 31}, {0, 1, 0, 0, 0, 0, 0}));
+        QCOMPARE(strftime(d, QStringLiteral("%Y-%m-%d %H:%M:%S %a %b %j %%")),
+                 QStringLiteral("2009-03-17 13:45:30 Tue Mar 076 %"));
+    }
+
     // Veusz DatasetHistoGenerator; the examples check counts and
     // fractions against Veusz, these the other options
     void histograms() {

@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QString>
 
+#include <array>
 #include <optional>
 
 namespace feusz {
@@ -22,6 +23,33 @@ double dateStringToDate(const QString& text);
 // Veusz dateFloatToString(): ISO 8601 text (Python datetime.isoformat),
 // or "nan"/"inf"/"-inf" for non-finite values.
 QString dateFloatToString(double value);
+
+// A naive Python datetime, broken down.
+struct DateParts {
+    int year = 2009, month = 1, day = 1, hour = 0, minute = 0, second = 0, microsecond = 0;
+    bool operator==(const DateParts&) const = default;
+    bool operator<=(const DateParts& o) const;
+};
+
+// Veusz floatToDateTime(): the date of a value (8000-01-01 where Python
+// overflows), or nullopt for a value that is not finite.
+std::optional<DateParts> floatToDateParts(double value);
+
+// Veusz datetimeToFloat()
+double datePartsToFloat(const DateParts& date);
+
+// Veusz addTimeTupleToDateTime(): `date` plus (or minus) the years,
+// months, days, hours, minutes, seconds and microseconds of `tt`.
+// nullopt where Python raises (a day missing from the month or year).
+std::optional<DateParts> addTimeTuple(const DateParts& date, const std::array<int, 7>& tt);
+
+// Veusz roundDownToTimeTuple(): `date` rounded down to a multiple of the
+// least significant non-zero part of `tt`
+DateParts roundDownToTimeTuple(const DateParts& date, const std::array<int, 7>& tt);
+
+// Python datetime.strftime() for the C locale (as glibc's strftime does,
+// with Python's %f); unknown directives are kept as they are.
+QString strftime(const DateParts& date, const QString& format);
 
 // A Veusz date from its parts, or nullopt where Python's datetime()
 // would raise (out of range values).

@@ -35,4 +35,18 @@ private:
                                          int logstep, const std::vector<double>& allowed) const;
 };
 
+// Veusz DateTicks: ticks at whole years, months, days, hours, ... for
+// date axes (values in seconds since 2009), with a date format to suit
+struct DateTicks {
+    double minval = 0, maxval = 1;
+    int numticks = 6, numminorticks = 20;
+    bool extendmin = false, extendmax = false;
+
+    std::vector<double> tickvals, minorticks;
+    QString autoformat;
+
+    // false where Veusz would fail (dates out of range)
+    bool compute();
+};
+
 } // namespace feusz::render
