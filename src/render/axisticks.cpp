@@ -66,9 +66,9 @@ std::vector<double> logMinorTicks(double minval, double maxval) {
 
 } // namespace
 
-AxisTicks::Selection AxisTicks::calcNoTicks(double interval, int logdelta) const {
+AxisTicks::Selection AxisTicks::calcNoTicks(double iv, int logdelta) const {
     double lo = minval, hi = maxval;
-    const double delta = interval * std::pow(10.0, logdelta);
+    const double delta = iv * std::pow(10.0, logdelta);
     const double maxextend = (hi - lo) * kMaxExtendFactor;
     if (extendmin && std::abs(fracPart(lo / delta)) > 1e-8) {
         const double d = lo - std::floor(lo / delta) * delta;
@@ -80,12 +80,12 @@ AxisTicks::Selection AxisTicks::calcNoTicks(double interval, int logdelta) const
         if (d <= maxextend)
             hi += d;
     }
-    return {tickNums(lo, hi, delta), interval, logdelta, lo, hi};
+    return {tickNums(lo, hi, delta), iv, logdelta, lo, hi};
 }
 
-std::vector<double> AxisTicks::linearMinorTicks(double lo, double hi, double interval, int logstep,
+std::vector<double> AxisTicks::linearMinorTicks(double lo, double hi, double iv, int logstep,
                                                 const std::vector<double>& allowed) const {
-    Q_UNUSED(interval);
+    Q_UNUSED(iv);
     double best = -1;
     int bestNum = -1;
     int bestDelta = 1000000;
@@ -123,41 +123,48 @@ void AxisTicks::compute() {
         }
     }
 
-    // Veusz _getBestTickSelection()
-    std::vector<Selection> selection;
-    const double range = maxval - minval;
-    int logstep = int(std::log10(range)) + 1; // int() truncates
-    int largest = 0;
-    for (int guard = 0; guard < 1000; ++guard) {
-        for (double interval : intervals) {
-            const Selection s = calcNoTicks(interval, logstep);
-            selection.push_back(s);
-            largest = std::max(largest, s.no);
+    // Veusz _tickSelector()
+    Selection best{};
+    if (forceInterval) {
+        best = calcNoTicks(forceInterval->first, forceInterval->second);
+    } else {
+        // Veusz _getBestTickSelection()
+        std::vector<Selection> selection;
+        const double range = maxval - minval;
+        int logstep = int(std::log10(range)) + 1; // int() truncates
+        int largest = 0;
+        for (int guard = 0; guard < 1000; ++guard) {
+            for (double iv : intervals) {
+                const Selection s = calcNoTicks(iv, logstep);
+                selection.push_back(s);
+                largest = std::max(largest, s.no);
+            }
+            if (largest > numticks * 2)
+                break;
+            --logstep;
+            if (logstep < 0 && logaxis)
+                break;
         }
-        if (largest > numticks * 2)
-            break;
-        --logstep;
-        if (logstep < 0 && logaxis)
-            break;
-    }
 
-    // Veusz _selectBestTickFromSelection() (prefermore)
-    int minabsdelta = 1 << 30, mindelta = 1 << 30;
-    Selection best = selection.front();
-    for (const Selection& s : selection) {
-        const int delta = s.no - numticks;
-        const int absdelta = std::abs(delta);
-        if (absdelta < minabsdelta) {
-            minabsdelta = absdelta;
-            mindelta = delta;
-            best = s;
-        }
-        if (absdelta == minabsdelta && delta > mindelta) {
-            minabsdelta = absdelta;
-            mindelta = delta;
-            best = s;
+        // Veusz _selectBestTickFromSelection() (prefermore)
+        int minabsdelta = 1 << 30, mindelta = 1 << 30;
+        best = selection.front();
+        for (const Selection& s : selection) {
+            const int delta = s.no - numticks;
+            const int absdelta = std::abs(delta);
+            if (absdelta < minabsdelta) {
+                minabsdelta = absdelta;
+                mindelta = delta;
+                best = s;
+            }
+            if (absdelta == minabsdelta && delta > mindelta) {
+                minabsdelta = absdelta;
+                mindelta = delta;
+                best = s;
+            }
         }
     }
+    interval = {best.interval, best.logstep};
 
     double lo = best.minval, hi = best.maxval;
     const double tickdelta = best.interval * std::pow(10.0, best.logstep);

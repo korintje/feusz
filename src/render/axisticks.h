@@ -6,6 +6,8 @@
 
 #include <QString>
 
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace feusz::render {
@@ -16,10 +18,14 @@ struct AxisTicks {
     int numticks = 6, numminorticks = 20;
     bool logaxis = false;
     bool extendmin = false, extendmax = false;
+    // Veusz forceinterval: the interval (and power of ten) to use, as
+    // `interval` of another AxisTicks
+    std::optional<std::pair<double, int>> forceInterval;
 
     // results of compute()
     std::vector<double> tickvals, minorticks;
     QString autoformat;
+    std::pair<double, int> interval{1, 0}; // Veusz interval
 
     void compute();
 
@@ -30,8 +36,8 @@ private:
         int logstep;
         double minval, maxval;
     };
-    Selection calcNoTicks(double interval, int logdelta) const;
-    std::vector<double> linearMinorTicks(double minval, double maxval, double interval,
+    Selection calcNoTicks(double iv, int logdelta) const;
+    std::vector<double> linearMinorTicks(double lo, double hi, double iv,
                                          int logstep, const std::vector<double>& allowed) const;
 };
 

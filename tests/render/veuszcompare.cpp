@@ -376,15 +376,29 @@ std::vector<Unit> listUnits(const DisplayList& list) {
         } else if (const auto* p = std::get_if<PathItem>(&item)) {
             const QColor fill = p->fill ? p->fill->color : QColor();
             const QColor stroke = p->stroke ? p->stroke->color : QColor();
-            QPainterPath path = drawnAsPath(*p) ? veuszEncoded(p->path) : p->path;
+            const bool asPath = drawnAsPath(*p);
+            QPainterPath path = asPath ? veuszEncoded(p->path) : p->path;
             // Veusz writes scaled markers in a transform, their coordinates
             // unscaled, so tiny ones do not collapse to a point as their
             // scaled coordinates would
             if (path.boundingRect().isNull() && !p->path.boundingRect().isNull())
                 path = p->path;
+            const size_t first = out.size();
             addPathUnits(out, path, QTransform(), p->fill ? &fill : nullptr,
                          p->stroke ? &stroke : nullptr, p->stroke ? p->stroke->width : 0,
                          clips.back());
+            // a closed line without a fill may be a polyline (Veusz
+            // plotClippedPolyline(), as for function plots coming back to
+            // their start), written absolute
+            if (asPath && !p->fill) {
+                std::vector<Unit> alt;
+                addPathUnits(alt, p->path, QTransform(), nullptr,
+                             p->stroke ? &stroke : nullptr, p->stroke ? p->stroke->width : 0,
+                             clips.back());
+                if (alt.size() == out.size() - first)
+                    for (size_t i = 0; i < alt.size(); ++i)
+                        out[first + i].altPoints = std::move(alt[i].points);
+            }
         } else if (const auto* t = std::get_if<TextItem>(&item)) {
             Unit u;
             u.kind = Unit::Text;
@@ -458,6 +472,19 @@ bool sameClippedLine(const Unit& f, const Unit& v, double tol) {
     return std::max(t0, 0.0) < std::min(t1, 1.0);
 }
 
+bool matches(const Unit& f, const Unit& v, double tol);
+
+// with the alternative points of `f`, if it has them
+bool matchesEither(const Unit& f, const Unit& v, double tol) {
+    if (matches(f, v, tol))
+        return true;
+    if (f.altPoints.empty())
+        return false;
+    Unit a = f;
+    a.points = f.altPoints;
+    return matches(a, v, tol);
+}
+
 bool matches(const Unit& f, const Unit& v, double tol) {
     if (f.kind != v.kind || f.points.size() != v.points.size())
         return false;
@@ -494,8 +521,12 @@ Comparison compareUnits(const std::vector<Unit>& feusz, const std::vector<Unit>&
         buckets[{int(veusz[i].kind), int(veusz[i].points.size())}].push_back(i);
     for (const Unit& f : feusz) {
         bool found = false;
-        for (size_t i : buckets.value({int(f.kind), int(f.points.size())})) {
-            if (!used[i] && matches(f, veusz[i], tolerance)) {
+        std::vector<size_t> candidates = buckets.value({int(f.kind), int(f.points.size())});
+        if (!f.altPoints.empty() && f.altPoints.size() != f.points.size())
+            for (size_t i : buckets.value({int(f.kind), int(f.altPoints.size())}))
+                candidates.push_back(i);
+        for (size_t i : candidates) {
+            if (!used[i] && matchesEither(f, veusz[i], tolerance)) {
                 used[i] = true;
                 found = true;
                 break;
