@@ -16,6 +16,20 @@ class TestVszIO : public QObject {
     Q_OBJECT
 
 private slots:
+    // sets, as Veusz rrepr() writes them: set([...]), without duplicates
+    void parsesSets() {
+        const auto st = parseCommandScript(
+            QStringLiteral("f(set(['b', 'a', 'b']), set(), set((1, 2.0, 1)))\nf(set(1))\n"));
+        QCOMPARE(st.size(), size_t(2));
+        QVERIFY2(st[0].isLiteralCall, qPrintable(st[0].problem));
+        QCOMPARE(pyRepr(st[0].args[0].value), QStringLiteral("set(['a', 'b'])"));
+        QCOMPARE(pyRepr(st[0].args[1].value), QStringLiteral("set([])"));
+        QCOMPARE(pyRepr(st[0].args[2].value), QStringLiteral("set([1, 2.0])"));
+        QVERIFY(pyEqual(st[0].args[0].value,
+                        QVariant::fromValue(PySet{{QStringLiteral("a"), QStringLiteral("b")}})));
+        QVERIFY(!st[1].isLiteralCall); // not a sequence
+    }
+
     void parsesLiterals() {
         const auto st = parseCommandScript(QStringLiteral(
             "# comment\n"

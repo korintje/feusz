@@ -191,6 +191,15 @@ bool pyEqual(const QVariant& a, const QVariant& b) {
         return false;
     if (a.metaType() == QMetaType::fromType<PyTuple>())
         return pyListEqual(a.value<PyTuple>().items, b.value<PyTuple>().items);
+    if (a.metaType() == QMetaType::fromType<PySet>()) {
+        const QVariantList ia = a.value<PySet>().items, ib = b.value<PySet>().items;
+        auto in = [](const QVariant& x, const QVariantList& l) {
+            return std::any_of(l.begin(), l.end(),
+                               [&](const QVariant& y) { return pyEqual(x, y); });
+        };
+        return std::all_of(ia.begin(), ia.end(), [&](const QVariant& x) { return in(x, ib); }) &&
+               std::all_of(ib.begin(), ib.end(), [&](const QVariant& x) { return in(x, ia); });
+    }
     switch (a.metaType().id()) {
     case QMetaType::QVariantList:
         return pyListEqual(a.toList(), b.toList());
@@ -216,6 +225,11 @@ bool pySequence(const QVariant& v, QVariantList* items) {
             *items = v.value<PyTuple>().items;
         return true;
     }
+    if (v.metaType() == QMetaType::fromType<PySet>()) {
+        if (items)
+            *items = v.value<PySet>().items;
+        return true;
+    }
     if (v.metaType().id() == QMetaType::QVariantList || v.metaType().id() == QMetaType::QStringList) {
         if (items)
             *items = v.toList();
@@ -239,6 +253,19 @@ QString pyRepr(const QVariant& v) {
         if (parts.size() == 1)
             return QStringLiteral("(%1,)").arg(parts.front());
         return QStringLiteral("(%1)").arg(parts.join(QStringLiteral(", ")));
+    }
+    if (v.metaType() == QMetaType::fromType<PySet>()) {
+        // rrepr(): "set([...])" with the items sorted (strings or numbers)
+        QVariantList items = v.value<PySet>().items;
+        std::sort(items.begin(), items.end(), [](const QVariant& a, const QVariant& b) {
+            if (a.metaType().id() == QMetaType::QString && b.metaType().id() == QMetaType::QString)
+                return a.toString() < b.toString();
+            return a.toDouble() < b.toDouble();
+        });
+        QStringList parts;
+        for (const QVariant& i : items)
+            parts << pyRepr(i);
+        return QStringLiteral("set([%1])").arg(parts.join(QStringLiteral(", ")));
     }
     switch (v.metaType().id()) {
     case QMetaType::Bool:

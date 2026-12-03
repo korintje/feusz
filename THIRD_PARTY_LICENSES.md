@@ -30,11 +30,12 @@ Veusz: Copyright © 2003-2025 Jeremy Sanders and contributors,
 | CPython ≥ 3.12 | Embedded interpreter for documents that are Python programs | PSF-2.0 |
 | nanobind 3.1.0 (fetched at build time) | C++/Python bindings | BSD-3-Clause |
 | NumPy (run time, in the embedded Python) | Names available to documents, as in Veusz | BSD-3-Clause |
+| HDF5 (via vcpkg, `vcpkg.json`) | Reading HDF5 files (Veusz `ImportFileHDF5`) | BSD-3-Clause |
+| zlib, libaec (HDF5's compression filters, via vcpkg) | Compressed HDF5 data | Zlib, BSD-2-Clause |
 
 The marker-name tuple `_MARKER_CODES` in `src/python/driver.py` is
 copied from Veusz `utils/points.py` (GPL-2.0-or-later).
 
-Planned (not yet used): HDF5 (BSD-3-Clause-like). Veusz assets with separate licenses that may be
-adopted later: `src/qtmml` (LGPL-2.1), `icons/kde_*.svg` (LGPL-2.1).
+Veusz assets with separate licenses that may be adopted later: `src/qtmml` (LGPL-2.1), `icons/kde_*.svg` (LGPL-2.1).
 Veusz' contour tracer `src/nc_cntr` (matplotlib license) is not used: Feusz traces contours
 with its own code (`src/render/contourtrace.cpp`).

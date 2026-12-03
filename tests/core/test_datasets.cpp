@@ -10,6 +10,7 @@
 #include "core/error.h"
 #include "core/operations.h"
 #include "core/pyrepr.h"
+#include "core/readhdf5.h"
 #include "core/simpleread.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
@@ -382,6 +383,22 @@ private slots:
         QVERIFY(r.ok);
         QCOMPARE(r.preservedCount, 1);
         QVERIFY(!r.warnings.isEmpty());
+    }
+
+    // Built without the HDF5 library (test_hdf5 tests it otherwise): HDF5
+    // imports are kept, with a warning, and saved again
+    void importHdf5Unsupported() {
+        if (hdf5Supported())
+            QSKIP("built with HDF5: see test_hdf5");
+        Document doc;
+        const LoadResult r = loadCommandScript(
+            doc, QStringLiteral("ImportFileHDF5('hdftest.hdf5', ['/nd'], linked=True)\n"),
+            QStringLiteral(FEUSZ_SELFTEST_DIR));
+        QVERIFY(r.ok);
+        QCOMPARE(r.preservedCount, 1);
+        QVERIFY(!r.warnings.isEmpty());
+        QVERIFY(dataSaveText(doc).contains(
+            QStringLiteral("ImportFileHDF5('hdftest.hdf5', ['/nd'], linked=True)")));
     }
 
     void importUndoRedo() {

@@ -205,6 +205,16 @@ public:
     QStringList ImportFITSFile(const QString& dsname, const QString& filename,
                                const QVariant& hdu, const QVariantMap& args);
 
+    // ImportFileHDF5(filename, items, namemap, slices, twodranges,
+    // twod_as_oned, convert_datetime, prefix, suffix, renames, linked)
+    struct Hdf5Import {
+        QVariant items, namemap, slices, twodranges, twodAsOned, convertDatetime; // as given
+        QString prefix, suffix;
+        QVariantMap renames;
+        bool linked = false;
+    };
+    QStringList ImportFileHDF5(const QString& filename, const Hdf5Import& args);
+
     void TagDatasets(const QString& tag, const QVariant& datasets);
 
     // Directories searched for files to import (Veusz importpath); the

@@ -72,6 +72,12 @@ private slots:
         QCOMPARE(pyRepr(QVariant::fromValue(PyTuple{{QStringLiteral("y")}})), QStringLiteral("('y',)"));
         QCOMPARE(pyRepr(QVariant::fromValue(PyTuple{{1LL, 2LL}})), QStringLiteral("(1, 2)"));
         QCOMPARE(pyRepr(QVariant::fromValue(PyTuple{})), QStringLiteral("()"));
+        // Veusz rrepr() of a set: sorted
+        QCOMPARE(pyRepr(QVariant::fromValue(
+                     feusz::PySet{{QStringLiteral("b"), QStringLiteral("a")}})),
+                 QStringLiteral("set(['a', 'b'])"));
+        QCOMPARE(pyRepr(QVariant::fromValue(feusz::PySet{{3LL, 1.5}})),
+                 QStringLiteral("set([1.5, 3])"));
         QVariantMap m{{QStringLiteral("b"), 1.0}, {QStringLiteral("a"), 0.0}};
         QCOMPARE(pyRepr(m), QStringLiteral("{'a': 0.0, 'b': 1.0}"));
     }

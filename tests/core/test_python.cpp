@@ -72,7 +72,8 @@ private slots:
             "SetDataText('t', ['a', 'b'])\n"
             "ImportString('n', '1\\n2\\n')\n"
             "ImportStringND('nd', '1 2\\n3 4\\n', shape=(4,))\n"
-            "SetData('big', [2**70])\n"));
+            "SetData('big', [2**70])\n"
+            "TagDatasets('s', {'x', 't'})\n"));
         QVERIFY2(r.ok, qPrintable(r.error + QLatin1Char('\n') + r.details));
         QVERIFY(r.warnings.isEmpty());
         QCOMPARE(dataSaveText(doc).section(QLatin1Char('\n'), 0, 0),
@@ -83,6 +84,9 @@ private slots:
         QCOMPARE(*x->serr(), (Column{0.5, 0.5, 0.5}));
         QCOMPARE(doc.dataset(QStringLiteral("m"))->veuszClass(), QStringLiteral("Dataset2D"));
         QCOMPARE(doc.dataset(QStringLiteral("nd"))->size(), 4);
+        // a Python set, as Veusz' set arguments are (e.g. twod_as_oned)
+        QCOMPARE(doc.datasets().at(QStringLiteral("t")).tags, QStringList{QStringLiteral("s")});
+        QCOMPARE(doc.datasets().at(QStringLiteral("x")).tags, QStringList{QStringLiteral("s")});
         QVERIFY(!doc.isModified());
         QVERIFY(!doc.canUndo());
     }

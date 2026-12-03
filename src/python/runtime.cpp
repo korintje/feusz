@@ -73,6 +73,12 @@ QVariant toVariant(nb::handle h, int depth = 0) {
             t.items << toVariant(item, depth + 1);
         return QVariant::fromValue(t);
     }
+    if (PyAnySet_Check(o)) {
+        PySet s;
+        for (nb::handle item : nb::borrow<nb::iterable>(h))
+            s.items << toVariant(item, depth + 1);
+        return QVariant::fromValue(s);
+    }
     if (PyList_Check(o)) {
         QVariantList l;
         for (nb::handle item : nb::borrow<nb::list>(h))
@@ -144,6 +150,12 @@ nb::object fromVariant(const QVariant& v) {
         for (const QVariant& x : v.value<PyTuple>().items)
             l.append(fromVariant(x));
         return nb::steal(PySequence_Tuple(l.ptr()));
+    }
+    if (v.metaType() == QMetaType::fromType<PySet>()) {
+        nb::list l;
+        for (const QVariant& x : v.value<PySet>().items)
+            l.append(fromVariant(x));
+        return nb::steal(PySet_New(l.ptr()));
     }
     return toPyStr(v.toString());
 }
