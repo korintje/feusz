@@ -142,6 +142,120 @@ private slots:
         QCOMPARE(dataAndContents(again, tmp.path()), expected);
     }
 
+    // Veusz' bundled import plugins, read natively (importplugins.h)
+    void importPlugins() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        auto write = [&](const QString& name, const QByteArray& bytes) {
+            QFile f(tmp.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(bytes);
+        };
+        // QDP: error columns (serr, then terr with the larger error
+        // positive), comments, continued lines and missing values
+        write(QStringLiteral("a.qdp"), "read serr 1\nread terr 2\n! comment\n"
+                                       "1 0.1 5 1 -2\n2 0.2 6-\n -3 2\nno no no no no\n");
+        // groups split by "no" lines, and 2D data with its axis
+        write(QStringLiteral("b.qdp"), "skip single\n1 2\nno no\n3 4\n");
+        write(QStringLiteral("c.qdp"), "xax lin 10 2\ndg 1 1 1 2 2\n1 2\n3 4\n");
+        // NPY: a Fortran-ordered 2x2 array, as data with errors
+        QByteArray npy("\x93NUMPY\x01\x00", 8);
+        QByteArray header = "{'descr': '<f8', 'fortran_order': True, 'shape': (2, 2), }";
+        header.append(QByteArray(63 - header.size(), ' ')).append('\n');
+        npy.append(char(header.size())).append('\0').append(header);
+        for (double v : {1.0, 2.0, 3.0, 4.0})
+            npy.append(reinterpret_cast<const char*>(&v), sizeof v); // (little-endian hosts)
+        write(QStringLiteral("d.npy"), npy);
+        // Gnuplot 2D: blocks of rows, sorted by y then x
+        write(QStringLiteral("e.dat"), "# z(x, y)\n0 0 1\n0 1 2\n\n1 0 3\n1 1 4\n");
+
+        Document doc;
+        const LoadResult r = loadCommandScript(doc, QStringLiteral(
+            "ImportFilePlugin('QDP import', 'a.qdp', linked=True)\n"
+            "ImportFilePlugin('QDP import', 'b.qdp', names=('a',), linked=True)\n"
+            "ImportFilePlugin('QDP import', 'c.qdp', names=('img',))\n"
+            "ImportFilePlugin('Numpy NPY import', 'd.npy', name='n', linked=True)\n"
+            "ImportFilePlugin('Gnuplot 2D data import plugin', 'e.dat', name='g', "
+            "subtract=1.0, mult=2, linked=True)\n"
+            "ImportFilePlugin('Some other plugin', 'e.dat')\n"), tmp.path());
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.preservedCount, 1); // the plugin Feusz does not have
+
+        const double nan = std::nan("");
+        auto same = [](const Column& a, const Column& b) {
+            if (a.size() != b.size())
+                return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (!(a[i] == b[i] || (std::isnan(a[i]) && std::isnan(b[i]))))
+                    return false;
+            return true;
+        };
+        const Dataset1D* v1 = oneD(doc, QStringLiteral("vec1"));
+        const Dataset1D* v2 = oneD(doc, QStringLiteral("vec2"));
+        QVERIFY(v1 && v2);
+        QVERIFY(same(v1->data(), {1, 2, nan}));
+        QVERIFY(same(*v1->serr(), {0.1, 0.2, nan}));
+        QVERIFY(same(v2->data(), {5, 6, nan}));
+        QVERIFY(same(*v2->perr(), {1, 2, nan}));
+        QVERIFY(same(*v2->nerr(), {-2, -3, nan}));
+        QVERIFY(same(oneD(doc, QStringLiteral("a_1"))->data(), {1}));
+        QVERIFY(same(oneD(doc, QStringLiteral("vec2_1"))->data(), {2}));
+        QVERIFY(same(oneD(doc, QStringLiteral("a_2"))->data(), {3}));
+        const auto* img = dynamic_cast<const Dataset2D*>(doc.dataset(QStringLiteral("img")).get());
+        QVERIFY(img);
+        QCOMPARE(img->rows(), (std::vector<Column>{{1, 3}, {2, 4}}));
+        QCOMPARE(img->xAxis().range, std::optional(Dataset2D::Range(9, 13)));
+        QCOMPARE(img->yAxis().range, std::optional(Dataset2D::Range(0, 2))); // (default)
+
+        const Dataset1D* n = oneD(doc, QStringLiteral("n"));
+        QVERIFY(n);
+        QVERIFY(same(n->data(), {1, 2}));
+        QVERIFY(same(*n->serr(), {3, 4}));
+
+        const auto* g = dynamic_cast<const Dataset2D*>(doc.dataset(QStringLiteral("g")).get());
+        QVERIFY(g);
+        QCOMPARE(g->rows(), (std::vector<Column>{{0, 4}, {2, 6}}));
+        QCOMPARE(g->xAxis().range, std::optional(Dataset2D::Range(0, 1)));
+        QCOMPARE(g->yAxis().range, std::optional(Dataset2D::Range(0, 1)));
+
+        // linked imports are saved as Veusz LinkedFilePlugin does: the
+        // plugin's fields as given, sorted with the other parameters
+        const QString saved = dataSaveText(doc, tmp.path());
+        QVERIFY2(saved.contains(QStringLiteral(
+                     "ImportFilePlugin('QDP import', 'b.qdp', linked=True, names=('a',))\n")),
+                 qPrintable(saved));
+        QVERIFY(saved.contains(QStringLiteral(
+            "ImportFilePlugin('Numpy NPY import', 'd.npy', linked=True, name='n')\n")));
+        QVERIFY(saved.contains(QStringLiteral("ImportFilePlugin('Gnuplot 2D data import plugin', "
+                                              "'e.dat', linked=True, mult=2, name='g', "
+                                              "subtract=1.0)\n")));
+        QVERIFY(saved.contains(QStringLiteral("ImportFilePlugin('Some other plugin', 'e.dat')")));
+
+        // NPZ (Veusz' self-test file): every array, named by its member
+        Document npz;
+        QVERIFY(loadCommandScript(npz,
+                                  QStringLiteral("ImportFilePlugin('Numpy NPZ import', "
+                                                 "'testdat.npz', errorsin2d=False)\n"),
+                                  QStringLiteral(FEUSZ_SELFTEST_DIR))
+                    .ok);
+        QCOMPARE(npz.datasets().size(), size_t(4));
+        QCOMPARE(oneD(npz, QStringLiteral("a"))->size(), qsizetype(10));
+        const auto* d =
+            dynamic_cast<const Dataset2D*>(npz.dataset(QStringLiteral("d")).get());
+        QVERIFY(d);
+        QCOMPARE(d->rows()[0], (Column{0.1, 1, -2}));
+
+        // a file that is not valid: the command is kept, with a warning
+        write(QStringLiteral("bad.npy"), "not numpy");
+        Document bad;
+        const LoadResult rb = loadCommandScript(
+            bad, QStringLiteral("ImportFilePlugin('Numpy NPY import', 'bad.npy', name='x')\n"),
+            tmp.path());
+        QVERIFY(rb.ok);
+        QCOMPARE(rb.preservedCount, 1);
+        QVERIFY(!rb.warnings.isEmpty());
+    }
+
     void importUndoRedo() {
         Document doc;
         CommandInterface ci(doc);
