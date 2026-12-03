@@ -17,6 +17,7 @@ add_library(feusz_render STATIC
     colorbar.h colorbar.cpp
     markers.h markers.cpp markershapes.inc
     barplot.h barplot.cpp
+    boxplot.h boxplot.cpp
     functionplot.h functionplot.cpp
     key.h key.cpp
     shapes.h shapes.cpp

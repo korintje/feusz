@@ -6,6 +6,7 @@
 #include "core/dataset.h"
 #include "core/document.h"
 #include "core/expression.h"
+#include "core/pyrepr.h"
 #include "core/setting.h"
 #include "core/widget.h"
 
@@ -266,6 +267,35 @@ bool plotterRange(const Document& doc, const Widget& p, const QString& dep, bool
         return !unknown;
     }
     return false;
+}
+
+std::optional<std::vector<PlotData>> namedDatasets(const Document& doc, const Widget& w,
+                                                   const QString& setting) {
+    const Setting* st = w.settings().setting(setting);
+    QStringList names;
+    if (st) {
+        const QVariant v = st->value();
+        QVariantList items;
+        if (v.typeId() == QMetaType::QString)
+            names << v.toString();
+        else if (pySequence(v, &items))
+            for (const QVariant& n : items)
+                names << n.toString();
+    }
+    std::vector<PlotData> out;
+    for (const QString& name : names) {
+        const auto d = doc.dataset(name);
+        if (!d)
+            continue;
+        if (!expressionEvaluator() && std::dynamic_pointer_cast<const DerivedDataset>(d))
+            return std::nullopt;
+        const auto e = doc.evaluated(name);
+        const auto* d1 = dynamic_cast<const Dataset1D*>(e.get());
+        if (!d1 || e->dataType() != QLatin1String("numeric") || e->dimensions() != 1)
+            continue;
+        out.push_back(PlotData{d1->data(), d1->serr(), d1->nerr(), d1->perr()});
+    }
+    return out;
 }
 
 } // namespace feusz::render
