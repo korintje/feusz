@@ -324,7 +324,7 @@ v2 では「保存コマンドとリテラルだけの文書なら、C++ の制�
 
 ## 12. ライセンス
 - 元の Veusz は GPL-2.0-or-later なので、Feusz は GPL-3.0-or-later として配布できる。Veusz から引き継いだ部分には、元の著作権表示を残す
-- 第三者の部品は、それぞれのライセンスを守る。qtmml と `kde_*.svg` は LGPL-2.1、nc_cntr は matplotlib（置き換える予定）、Qt は LGPL-3.0、nanobind は BSD-3、CPython は PSF
+- 第三者の部品は、それぞれのライセンスを守る。qtmml と `kde_*.svg` は LGPL-2.1、nc_cntr（matplotlib）は使わず、等高線は Feusz 独自の実装で描く（2026-12-03 決定）、Qt は LGPL-3.0、nanobind は BSD-3、CPython は PSF
 - `THIRD_PARTY_LICENSES` に記録し、CI でライセンスを確認する
 
 ---
