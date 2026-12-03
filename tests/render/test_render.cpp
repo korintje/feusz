@@ -894,16 +894,30 @@ private slots:
                               QStringLiteral("function3d (on an axis not drawn)")}));
 #endif
 
-        // plotters Feusz cannot draw yet: their axes are not drawn either
+        // Veusz Volume3D: a box around each point, coloured by its value
+        // (grey map, opaque); its points set the ranges of x and y
         Document volume;
-        QVERIFY(loadCommandScript(volume, script + QStringLiteral(
-                                                      "Add('volume3d', name='v', "
-                                                      "autoadd=False)\n"))
+        QVERIFY(loadCommandScript(
+                    volume, script + QStringLiteral(
+                                         "Add('volume3d', name='v', autoadd=False)\nTo('v')\n"
+                                         "Set('xData', [0.0, 4.0, 0.0, 4.0])\n"
+                                         "Set('yData', [0.0, 0.0, 3.0, 3.0])\n"
+                                         "Set('zData', [0.25, 0.25, 0.75, 0.75])\n"
+                                         "Set('DataColor/points', [0.0, 1.0, 2.0, 3.0])\n"
+                                         "Set('DataColor/max', 3.0)\n"
+                                         "Set('transparency', 0)\n"))
                     .ok);
         const RenderResult rv = renderPage(volume, *pages(volume)[0]);
-        QCOMPARE(rv.skippedTypes, (QStringList{QStringLiteral("axis3d (range from volume3d)"),
-                                               QStringLiteral("volume3d (on an axis not drawn)")}));
-        QVERIFY(!texts(rv).contains(QStringLiteral("Xlabel")));
+        QCOMPARE(rv.skippedTypes, QStringList{});
+        QVERIFY(texts(rv).contains(QStringLiteral("2.5")));
+        QVERIFY(texts(rv).contains(QStringLiteral("3")));
+        int grey = 0;
+        for (const Item& item : rv.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->fill) {
+                const QColor c = p->fill->color;
+                grey += c.red() == c.green() && c.green() == c.blue() && c.alpha() == 255;
+            }
+        QVERIFY(grey >= 4 * 2); // (at least two faces of each box)
 
         // Veusz Surface3D: a mesh of the 2D dataset's values over its
         // pixel edges (x 0 to 4, y 0 to 2); its values set z's range
