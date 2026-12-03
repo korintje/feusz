@@ -33,6 +33,8 @@ add_library(feusz_render STATIC
     renderer.h renderer.cpp
     export.h export.cpp
     recorder.h recorder.cpp
+    axis3d.h axis3d.cpp
+    plotters3d.h plotters3d.cpp
     scene3d.h scene3d.cpp
     # 3D scenes, ported from Veusz src/threed
     threed/mmaths.h threed/mmaths.cpp
