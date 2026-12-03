@@ -665,8 +665,19 @@ TextRenderer::TextRenderer(const Context& ctx, const Font& font, const QColor& c
                            bool useFullHeight)
     : m_ctx(ctx), m_font(font), m_color(color), m_alignH(alignH), m_alignV(alignV),
       m_angle(angle), m_fullHeight(useFullHeight), m_x(x), m_y(y), m_xi(x), m_yi(y) {
-    m_tree = std::make_unique<TextPart>(makePartTree(
-        makePartList(expandTextExpressions(ctx.document(), text)), ctx.metrics().selfTest()));
+    // MathML is not drawn yet (Veusz _MmlRenderer, with qtmml): nothing,
+    // rather than the markup
+    const QString shown =
+        isMathML(text) ? QString() : expandTextExpressions(ctx.document(), text);
+    m_tree = std::make_unique<TextPart>(
+        makePartTree(makePartList(shown), ctx.metrics().selfTest()));
+}
+
+bool isMathML(const QString& text) {
+    // Veusz mml_re
+    static const QRegularExpression re(QStringLiteral("^\\s*<math.*</math\\s*>\\s*$"),
+                                       QRegularExpression::DotMatchesEverythingOption);
+    return re.match(text).hasMatch();
 }
 
 QString expandTextExpressions(const Document& doc, const QString& text) {
