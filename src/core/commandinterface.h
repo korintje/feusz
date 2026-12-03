@@ -179,6 +179,18 @@ public:
     QStringList ImportFileND(const QString& filename, const QString& dataset,
                              const FileMatrixImport& args);
 
+    // ImportFilePlugin(plugin, filename, linked, encoding, prefix, suffix,
+    // renames, **fields) for the plugins Feusz reads (importplugins.h)
+    struct FilePluginImport {
+        QString prefix, suffix;
+        QString encoding = QStringLiteral("utf_8");
+        bool linked = false;
+        QVariantMap renames;
+        QVariantMap fields; // the plugin's own, as given
+    };
+    QStringList ImportFilePlugin(const QString& plugin, const QString& filename,
+                                 const FilePluginImport& args);
+
     void TagDatasets(const QString& tag, const QVariant& datasets);
 
     // Directories searched for files to import (Veusz importpath); the

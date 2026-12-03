@@ -5,6 +5,7 @@
 #include "core/document.h"
 #include "core/error.h"
 #include "core/expression.h"
+#include "core/importplugins.h"
 #include "core/pyrepr.h"
 #include "core/widget.h"
 
@@ -545,7 +546,7 @@ CommandClass classify(const QString& f) {
         QStringLiteral("SetDataExpression"), QStringLiteral("SetData2DXYFunc"),
         QStringLiteral("SetData2DExpression"), QStringLiteral("SetData2DExpressionXYZ"),
         QStringLiteral("CreateHistogram"), QStringLiteral("FilterDatasets"),
-        QStringLiteral("DatasetPlugin")};
+        QStringLiteral("DatasetPlugin"), QStringLiteral("ImportFilePlugin")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
@@ -948,6 +949,24 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         } else {
             ci.ImportFileND(filename, a.requiredString(QStringLiteral("dataset")), m);
         }
+    } else if (f == QLatin1String("ImportFilePlugin")) {
+        const QStringList params{QStringLiteral("plugin"),   QStringLiteral("filename"),
+                                 QStringLiteral("linked"),   QStringLiteral("encoding"),
+                                 QStringLiteral("prefix"),   QStringLiteral("suffix"),
+                                 QStringLiteral("renames"),  QStringLiteral("tags")};
+        Args a(st, params);
+        CommandInterface::FilePluginImport m;
+        m.linked = a.optionalBool(QStringLiteral("linked"), false);
+        m.encoding = a.optionalString(QStringLiteral("encoding"), QStringLiteral("utf_8"));
+        m.prefix = a.optionalString(QStringLiteral("prefix"));
+        m.suffix = a.optionalString(QStringLiteral("suffix"));
+        m.renames = a.optionalDict(QStringLiteral("renames"));
+        // the other keywords are the plugin's fields
+        for (const auto& [k, v] : a.extra())
+            if (!params.contains(k))
+                m.fields.insert(k, v);
+        ci.ImportFilePlugin(a.requiredString(QStringLiteral("plugin")),
+                            a.requiredString(QStringLiteral("filename")), m);
     } else if (f == QLatin1String("AddImportPath")) {
         Args a(st, {QStringLiteral("directory")});
         strict(a);
@@ -1174,6 +1193,19 @@ QVariant ScriptRunner::run(const ScriptStatement& st) {
                 }
             ExpressionEvaluator* evaluator = expressionEvaluator();
             if (!evaluator || !evaluator->hasDatasetPlugin(plugin)) {
+                d->preserve(st);
+                return {};
+            }
+        }
+        // an import plugin Feusz does not read: keep the call
+        if (st.function == QLatin1String("ImportFilePlugin")) {
+            QString plugin;
+            for (const ScriptArg& arg : st.args)
+                if (arg.keyword.isEmpty() || arg.keyword == QLatin1String("plugin")) {
+                    plugin = arg.value.toString();
+                    break;
+                }
+            if (!hasImportPlugin(plugin)) {
                 d->preserve(st);
                 return {};
             }
