@@ -11,6 +11,7 @@
 
 #include <array>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace feusz {
@@ -20,6 +21,11 @@ class Widget;
 namespace feusz::render {
 
 class Context;
+
+// Veusz AutoRange.autoRangeToFracs(): the fractions of the range an
+// autoRange setting ("+5%", "2-98%", "<10%", ...) extends the range by, or
+// nullopt for "exact", "next-tick" and anything else
+std::optional<std::pair<double, double>> autoRangeFracs(const QString& rng);
 
 class Axis {
 public:

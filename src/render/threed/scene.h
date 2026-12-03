@@ -52,6 +52,9 @@ public:
 public:
     // last screen matrix
     Mat3 screenM;
+    // Feusz: the width of a one-pixel pen of the output device (Veusz
+    // draws surfaces with QPen(colour), one device pixel wide)
+    double devicepixel = 1;
 
 private:
     // calculate lighting norms for triangles

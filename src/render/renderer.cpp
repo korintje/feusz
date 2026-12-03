@@ -11,6 +11,7 @@
 #include "render/image.h"
 #include "render/key.h"
 #include "render/nonorth.h"
+#include "render/scene3d.h"
 #include "render/vectorfield.h"
 #include "render/plotters.h"
 #include "render/style.h"
@@ -89,6 +90,12 @@ public:
         }
         if (type == QLatin1String("graph")) {
             drawGraph(w, parent, outer);
+            return;
+        }
+        if (type == QLatin1String("scene3d")) {
+            for (const QString& why :
+                 drawScene3D(m_ctx, m_out, w, withMargins(w.settings(), parent)))
+                m_skipped.insert(why);
             return;
         }
         if (isNonOrthGraph(w)) {

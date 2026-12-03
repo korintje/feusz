@@ -148,7 +148,7 @@ QPen Scene::surfaceProp2QPen(const Fragment& frag) const {
     if (frag.surfaceprop == 0 || frag.surfaceprop->hide)
         return QPen(Qt::NoPen);
     else
-        return QPen(surfaceProp2QColor(frag));
+        return QPen(QBrush(surfaceProp2QColor(frag)), devicepixel);
 }
 
 void Scene::drawPath(QPainter* painter, const Fragment& frag, QPointF pt1, QPointF pt2, QPointF pt3,

@@ -32,6 +32,8 @@ add_library(feusz_render STATIC
     xyplot.h xyplot.cpp
     renderer.h renderer.cpp
     export.h export.cpp
+    recorder.h recorder.cpp
+    scene3d.h scene3d.cpp
     # 3D scenes, ported from Veusz src/threed
     threed/mmaths.h threed/mmaths.cpp
     threed/properties.h
