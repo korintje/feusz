@@ -62,6 +62,7 @@ ctest --test-dir build --output-on-failure
 | `tools/spec_extract` | Extracts the spec from a Veusz source checkout |
 | `tests/` | Unit and GUI smoke tests |
 | `tests/data/golden` | Veusz example documents with Veusz' own save output and setting values |
+| `tests/data/selftests` | Documents of Veusz' self test with Veusz' renderings of them |
 | `docs/plan` | Project plan |
 
 ### The compatibility spec
@@ -81,6 +82,9 @@ QT_QPA_PLATFORM=offscreen python tools/spec_extract/extract_veusz_spec.py \
 `tools/spec_extract/make_golden.py` likewise loads every example bundled
 with Veusz in Veusz itself and records what it saves and the resolved value
 of every setting; `test_golden` checks that Feusz reproduces both exactly.
+`tools/spec_extract/copy_selftests.py` copies the documents of Veusz' self
+test; `test_render` compares Feusz' rendering of them and of the examples
+with Veusz' own.
 
 ## License
 

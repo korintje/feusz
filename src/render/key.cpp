@@ -198,7 +198,7 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
         for (int i = 0; i < num; ++i) {
             int lines = 1;
             const QString t = keyText(*c, i);
-            if (t.contains(QLatin1String("%{{")))
+            if (t.contains(QLatin1String("%{{")) && !canExpandTextExpressions())
                 return QStringLiteral("key (with an expression)");
             if (showtext) {
                 const QSizeF d = TextRenderer(ctx, font, textColor, 0, 0, t).dimensions();

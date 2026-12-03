@@ -1309,6 +1309,7 @@ LoadResult loadDocumentFile(Document& doc, const QString& filename,
     // Python 3 source files are UTF-8 unless declared otherwise.
     const QString text = QString::fromUtf8(f.readAll());
     const QString dir = QFileInfo(filename).absolutePath();
+    doc.setFileName(QFileInfo(filename).absoluteFilePath());
     LoadResult r = loadCommandScript(doc, text, dir);
     if (!r.ok && r.needsTrustedPython && options.runPython)
         return options.runPython(doc, text, QFileInfo(filename).absoluteFilePath(), dir);

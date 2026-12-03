@@ -1,7 +1,8 @@
 qt_add_executable(test_render test_render.cpp veuszcompare.h veuszcompare.cpp)
 target_link_libraries(test_render PRIVATE Feusz::render Qt6::Test)
 target_compile_definitions(test_render PRIVATE
-    FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")
+    FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden"
+    FEUSZ_SELFTEST_DIR="${PROJECT_SOURCE_DIR}/tests/data/selftests")
 # Qt SVG only reads Feusz's SVG back in tests (plan §5.6)
 find_package(Qt6 6.8 QUIET OPTIONAL_COMPONENTS Svg)
 if(TARGET Qt6::Svg)

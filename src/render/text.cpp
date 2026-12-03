@@ -3,6 +3,8 @@
 
 #include "render/style.h"
 
+#include "core/expression.h"
+
 #include <QFontMetricsF>
 #include <QHash>
 #include <QImage>
@@ -663,7 +665,29 @@ TextRenderer::TextRenderer(const Context& ctx, const Font& font, const QColor& c
                            bool useFullHeight)
     : m_ctx(ctx), m_font(font), m_color(color), m_alignH(alignH), m_alignV(alignV),
       m_angle(angle), m_fullHeight(useFullHeight), m_x(x), m_y(y), m_xi(x), m_yi(y) {
-    m_tree = std::make_unique<TextPart>(makePartTree(makePartList(text), ctx.metrics().selfTest()));
+    m_tree = std::make_unique<TextPart>(makePartTree(
+        makePartList(expandTextExpressions(ctx.document(), text)), ctx.metrics().selfTest()));
+}
+
+QString expandTextExpressions(const Document& doc, const QString& text) {
+    if (!text.contains(QLatin1String("%{{")))
+        return text;
+    static const QRegularExpression expr(QStringLiteral("%\\{\\{(.+?)\\}\\}%"));
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    QString out;
+    qsizetype last = 0;
+    for (auto it = expr.globalMatch(text); it.hasNext();) {
+        const auto m = it.next();
+        out += text.mid(last, m.capturedStart() - last);
+        out += evaluator ? evaluator->evaluateText(doc, m.captured(1))
+                         : QStringLiteral("* Evaluation not supported here *");
+        last = m.capturedEnd();
+    }
+    return out + text.mid(last);
+}
+
+bool canExpandTextExpressions() {
+    return expressionEvaluator() != nullptr;
 }
 
 TextRenderer::~TextRenderer() = default;

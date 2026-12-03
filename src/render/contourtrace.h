@@ -23,7 +23,8 @@ public:
 
     // The lines where z is `level`: open lines end at the edges of the
     // grid or its missing cells; closed ones end at their start. Values
-    // of at least `level` are on the left of each line.
+    // above `level` are on the left of each line (so that, as in Veusz,
+    // a level that values only touch is drawn along them).
     std::vector<ContourLine> lines(double level) const;
 
     // The outlines of the regions where lower <= z < upper (holes are

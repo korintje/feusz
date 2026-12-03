@@ -191,7 +191,31 @@ QPainterPath parsePathData(const QString& d) {
 
 } // namespace
 
-std::vector<Unit> veuszUnits(const QByteArray& svg, QString* error) {
+// Veusz' self-test output does not escape the contents of its text
+// elements (e.g. "<<file>>" in label_functions): escapes them as XML
+static QByteArray escapeTextContents(const QByteArray& svg) {
+    static const QRegularExpression text(QStringLiteral("(<text[^>]*>)(.*?)(</text>)"));
+    QString s = QString::fromUtf8(svg);
+    QString out;
+    qsizetype last = 0;
+    for (auto it = text.globalMatch(s); it.hasNext();) {
+        const auto m = it.next();
+        QString body = m.captured(2);
+        if (!body.contains(QLatin1Char('<')) && !body.contains(QLatin1Char('>')))
+            continue;
+        body.replace(QLatin1Char('<'), QStringLiteral("&lt;"))
+            .replace(QLatin1Char('>'), QStringLiteral("&gt;"));
+        out += s.mid(last, m.capturedStart(2) - last) + body;
+        last = m.capturedEnd(2);
+    }
+    if (last == 0)
+        return svg;
+    out += s.mid(last);
+    return out.toUtf8();
+}
+
+std::vector<Unit> veuszUnits(const QByteArray& rawSvg, QString* error) {
+    const QByteArray svg = escapeTextContents(rawSvg);
     std::vector<Unit> out;
     QHash<QString, QPainterPath> ids, clips;
     QString clipId;
@@ -484,7 +508,7 @@ bool matchesLine(const Unit& f, const std::vector<QPointF>& points, const Unit& 
     a.points = points;
     if (matches(a, v, tol))
         return true;
-    if (f.kind != Unit::Stroke || points.size() < 3 || points.size() != v.points.size())
+    if (f.kind != Unit::Stroke || points.size() < 2 || points.size() != v.points.size())
         return false;
     std::vector<QPointF> rev(points.rbegin(), points.rend());
     a.points = rev;

@@ -44,7 +44,7 @@ QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const Q
     if (!texts)
         return QStringLiteral("label (of dates)");
     for (const QString& t : *texts)
-        if (t.contains(QLatin1String("%{{")))
+        if (t.contains(QLatin1String("%{{")) && !canExpandTextExpressions())
             return QStringLiteral("label (with an expression)");
 
     // Veusz FreePlotter._getPlotterCoords()
