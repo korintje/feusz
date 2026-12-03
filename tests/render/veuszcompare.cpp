@@ -425,6 +425,15 @@ std::vector<Unit> listUnits(const DisplayList& list) {
                     for (size_t i = 0; i < alt.size(); ++i)
                         out[first + i].altPoints = std::move(alt[i].points);
             }
+            // lines about as short as the precision of Veusz' output
+            // (0.1px) may round away in it
+            for (size_t i = first; i < out.size(); ++i) {
+                const Unit& u = out[i];
+                out[i].optional = u.kind == Unit::Stroke && u.points.size() == 2 &&
+                                  std::hypot(u.points[0].x() - u.points[1].x(),
+                                             u.points[0].y() - u.points[1].y()) <=
+                                      0.1 * kPxToPt;
+            }
         } else if (const auto* t = std::get_if<TextItem>(&item)) {
             Unit u;
             u.kind = Unit::Text;
@@ -601,7 +610,7 @@ Comparison compareUnits(const std::vector<Unit>& feusz, const std::vector<Unit>&
                 return m->kind == f.kind && m->color == f.color && m->width == f.width &&
                        m->points == f.points;
             });
-        if (repeat)
+        if (repeat || f.optional)
             --c.feuszUnits;
         else
             c.unmatched << f.describe();

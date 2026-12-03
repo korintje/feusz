@@ -30,6 +30,8 @@ struct Unit {
     // lines: ends cut by the clip region, which may be anywhere on the
     // line (clip regions are only known approximately)
     bool openEnd[2] = {false, false};
+    // not reported if Veusz' output does not have it
+    bool optional = false;
     QString describe() const;
 };
 

@@ -8,6 +8,7 @@
 #include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/importplugins.h"
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/simpleread.h"
@@ -789,6 +790,48 @@ QStringList CommandInterface::ImportFileND(const QString& filename, const QStrin
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
             std::move(sets), QStringLiteral("import nD data"), QStringList{}, std::move(link)))
+        .toStringList();
+}
+
+// Veusz dataimport/defn_plugin.py ImportFilePlugin()
+QStringList CommandInterface::ImportFilePlugin(const QString& plugin, const QString& filename,
+                                               const FilePluginImport& a) {
+    const QString realname = findFileOnImportPath(filename);
+    std::map<QString, std::shared_ptr<const Dataset>> read;
+    for (auto& [name, ds] : importWithPlugin(plugin, realname, a.encoding, a.fields))
+        read[a.prefix + name + a.suffix] = std::move(ds);
+
+    std::shared_ptr<const LinkedFile> link;
+    if (a.linked) {
+        // Veusz LinkedFilePlugin: ImportParamsBase's parameters, then the
+        // plugin's fields as given
+        QVariantMap defaults{{QStringLiteral("plugin"), QVariant()},
+                             {QStringLiteral("filename"), QVariant()},
+                             {QStringLiteral("linked"), false},
+                             {QStringLiteral("encoding"), QStringLiteral("utf_8")},
+                             {QStringLiteral("prefix"), QString()},
+                             {QStringLiteral("suffix"), QString()},
+                             {QStringLiteral("tags"), QVariant()},
+                             {QStringLiteral("renames"), QVariant()}};
+        QVariantMap params{{QStringLiteral("plugin"), plugin},
+                           {QStringLiteral("filename"), realname},
+                           {QStringLiteral("linked"), a.linked},
+                           {QStringLiteral("encoding"), a.encoding},
+                           {QStringLiteral("prefix"), a.prefix},
+                           {QStringLiteral("suffix"), a.suffix},
+                           {QStringLiteral("renames"), noneIfEmpty(a.renames)}};
+        for (auto it = a.fields.constBegin(); it != a.fields.constEnd(); ++it) {
+            defaults.insert(it.key(), QVariant());
+            params.insert(it.key(), it.value());
+        }
+        link = std::make_shared<LinkedFile>(
+            QStringLiteral("ImportFilePlugin"),
+            QStringList{QStringLiteral("plugin"), QStringLiteral("filename")}, defaults, params);
+    }
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(
+            renamed(std::move(read), a.renames), QStringLiteral("import using plugin"),
+            QStringList{}, std::move(link)))
         .toStringList();
 }
 
