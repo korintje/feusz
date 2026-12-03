@@ -719,6 +719,39 @@ private slots:
             QVERIFY(std::abs(line[i].y() - (h - double(i / 2 + 1) / 4 * h)) < 1e-6);
     }
 
+    // a broken axis: each part of its range in its own place along the
+    // axis, with a gap of 0.05 of its length; plotters are drawn in each
+    void brokenAxes() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis-broken', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 10.0)\nSet('breakPoints', [2.0, 8.0])\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 2.0)\nTo('..')\n"
+            "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+            "Set('xData', [1.0, 5.0, 9.0])\nSet('yData', [1.0, 1.0, 1.0])\n"
+            "Set('marker', 'square')\nSet('MarkerFill/color', 'red')\n"
+            "Set('PlotLine/hide', True)\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const double w = 100 * 72 / 25.4;
+        std::vector<double> xs;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && p->fill && p->fill->color == QColor(Qt::red))
+                xs.push_back(p->path.boundingRect().center().x());
+        // 0-2 over 0-0.475 of the width, 8-10 over 0.525-1; 5 is in the gap
+        QCOMPARE(xs.size(), size_t(2));
+        std::sort(xs.begin(), xs.end());
+        QVERIFY(std::abs(xs[0] - 0.2375 * w) < 1e-6);
+        QVERIFY(std::abs(xs[1] - 0.7625 * w) < 1e-6);
+    }
+
     // function axes: values are a function of t, the value of a linked
     // axis or a free variable spread evenly over the axis (t**2 is
     // monotonic, as Veusz requires, only from t = 0)

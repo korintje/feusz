@@ -34,6 +34,14 @@ public:
     // Veusz isLinear(): not log, not a function axis
     bool isLinear() const { return !m_log && !m_function; }
 
+    // Broken axes (Veusz AxisBroken): the range in parts, with gaps
+    bool isBroken() const { return m_broken; }
+    // (after computePlottedRange())
+    size_t breakCount() const { return m_breakStarts.size(); }
+    // Veusz switchBreak(): to part `num` (its range and place), or the
+    // whole axis
+    void switchBreak(std::optional<size_t> num, const QRectF& bounds,
+                     std::optional<double> otherPosition = {});
     // Function axes (Veusz AxisFunction): values are a monotonic function
     // of t, a free variable or the value of a linked axis (set by the
     // page)
@@ -80,7 +88,15 @@ public:
     void setLabels(std::vector<std::pair<double, QString>> labels) { m_labels = std::move(labels); }
 
 private:
-    void computeTicks();
+    void computeTicks(bool allowAuto = true);
+    // Veusz _graphToPlotter() and _plotterToGraph() for a range placed
+    // between page coordinates p1 and p2
+    double toPlotterIn(double v, double r0, double r1, double p1, double p2) const;
+    double toGraphIn(double c, double r0, double r1, double p1, double p2) const;
+    // broken axes (Veusz AxisBroken)
+    void computeBreakPositions();
+    void computeBreaks();
+    double breakParr(double frac) const;
     void drawLine(DisplayList& out);
     void drawTicks(DisplayList& out, const QString& group, const std::vector<double>& coords,
                    bool major);
@@ -124,6 +140,15 @@ private:
     bool m_haveTable = false;
     std::vector<double> m_graphc, m_pixc, m_graphInv, m_pixInv;
     std::optional<QRectF> m_tableBounds;
+
+    // broken axes: where the parts are along the axis (fractions of the
+    // bounds), their ranges and ticks, and the part switched to (if any)
+    bool m_broken = false;
+    std::vector<double> m_posStarts, m_posStops;
+    std::vector<double> m_breakStarts, m_breakStops;
+    std::vector<std::vector<double>> m_breakMajor, m_breakMinor;
+    std::array<double, 2> m_origRange{0, 1};
+    std::optional<size_t> m_switch;
 
     // location
     bool m_located = false;

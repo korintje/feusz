@@ -19,8 +19,8 @@ runtime.
 > axes, xy plots (markers, lines, fills, error bars, coloured and sized
 > points), functions, fits, bar charts, box plots, histograms, text
 > labels, keys, vector fields, images, colour bars, shapes (rectangles,
-> ellipses, lines and arrows, polygons), and label, date and function
-> axes are drawn, checked against Veusz' own self-test output (other
+> ellipses, lines and arrows, polygons), and label, date, function and
+> broken axes are drawn, checked against Veusz' own self-test output (other
 > plotters are next).
 > Feusz is not usable for real work yet.
 
