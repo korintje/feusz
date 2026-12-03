@@ -224,7 +224,8 @@ void MainWindow::updateTitle() {
 namespace {
 
 const QString& documentFilter() {
-    static const QString f = QObject::tr("Feusz and Veusz documents (*.fsz *.vsz);;All files (*)");
+    static const QString f =
+        QObject::tr("Feusz and Veusz documents (*.fsz *.vsz *.vszh5);;All files (*)");
     return f;
 }
 
@@ -303,16 +304,27 @@ bool MainWindow::saveFile(const QString& filename) {
     return true;
 }
 
+bool MainWindow::savesInPlace(const QString& filename) {
+    return !filename.isEmpty() && QFileInfo(filename).suffix().toLower() == QLatin1String("fsz");
+}
+
+QString MainWindow::suggestedSaveName(const QString& filename) {
+    if (filename.isEmpty())
+        return tr("untitled.fsz");
+    if (savesInPlace(filename))
+        return filename;
+    const QFileInfo fi(filename);
+    return fi.dir().filePath(fi.completeBaseName() + QStringLiteral(".fsz"));
+}
+
 bool MainWindow::save() {
-    if (m_filename.isEmpty())
+    if (!savesInPlace(m_filename))
         return saveAs();
     return saveFile(m_filename);
 }
 
 bool MainWindow::saveAs() {
-    QString suggested = m_filename;
-    if (suggested.isEmpty())
-        suggested = tr("untitled.fsz");
+    const QString suggested = suggestedSaveName(m_filename);
     QString fn = QFileDialog::getSaveFileName(this, tr("Save document"), suggested,
                                               documentFilter());
     if (fn.isEmpty())

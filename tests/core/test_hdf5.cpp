@@ -9,9 +9,12 @@
 #include "core/readhdf5.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
+#include "core/widget.h"
 
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
 
 #include <hdf5.h>
 
@@ -284,6 +287,123 @@ private slots:
         QVERIFY(r.ok);
         QCOMPARE(r.preservedCount, 1);
         QVERIFY(!r.warnings.isEmpty());
+    }
+
+    // Veusz' self-test document saved as HDF5 (Veusz 1.20.1)
+    void veuszHdf5Document() {
+        const QString path = QStringLiteral(FEUSZ_SELFTEST_DIR "/hdf5_doc.vszh5");
+        QVERIFY(isHdf5File(path));
+        QVERIFY(!isHdf5File(QStringLiteral(FEUSZ_SELFTEST_DIR "/hdf5_nd.vsz")));
+        Document doc;
+        const LoadResult r = loadDocumentFile(doc, path);
+        QVERIFY2(r.ok && r.warnings.isEmpty(),
+                 qPrintable(r.error + r.warnings.join(QLatin1Char(' '))));
+        QVERIFY(doc.root()->child(QStringLiteral("page1")));
+        QCOMPARE(oneD(doc, QStringLiteral("x"))->size(), qsizetype(16));
+        QCOMPARE(oneD(doc, QStringLiteral("y"))->data()[0], 0.0);
+        const auto* twod = data<Dataset2D>(doc, QStringLiteral("2d"));
+        QVERIFY(twod);
+        QCOMPARE(twod->rows()[4][4], 10.0);
+        QCOMPARE(twod->xAxis().range, std::optional(Dataset2D::Range(0.5, 5.5)));
+        QCOMPARE(data<DatasetDateTime>(doc, QStringLiteral("date"))->data()[1], 41904000.0);
+        QCOMPARE(data<DatasetText>(doc, QStringLiteral("text"))->data()[4], QStringLiteral("é"));
+        QVERIFY(!doc.isModified());
+        QVERIFY(!doc.canUndo());
+    }
+
+    // A document written here: escaped names, errors, nD data (which
+    // Veusz writes but cannot read), tags, and data replacing what the
+    // script defines
+    void writtenHdf5Document() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        auto fixedText = [](qsizetype size) {
+            const hid_t t = H5Tcopy(H5T_C_S1);
+            H5Tset_size(t, size_t(size));
+            return t;
+        };
+        // a dataset of fixed length strings
+        auto writeTexts = [&](hid_t loc, const char* name, const QList<QByteArray>& texts) {
+            qsizetype size = 1;
+            for (const QByteArray& t : texts)
+                size = std::max(size, t.size());
+            QByteArray buf;
+            for (const QByteArray& t : texts)
+                buf += t.leftJustified(size, '\0');
+            const hid_t type = fixedText(size);
+            write1d(loc, name, type, buf.constData(), hsize_t(texts.size()));
+            H5Tclose(type);
+        };
+        auto writeFile = [&](const QString& name, qint64 format, const QByteArray& script) {
+            const QByteArray path = tmp.filePath(name).toUtf8();
+            const hid_t f = H5Fcreate(path.constData(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+            const hid_t veusz = H5Gcreate2(f, "Veusz", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+            writeAttr(veusz, "vsz_format", H5T_NATIVE_INT64, &format);
+            const hid_t version = fixedText(5);
+            writeAttr(veusz, "vsz_version", version, "4.2.1");
+            H5Tclose(version);
+            const hid_t docgrp =
+                H5Gcreate2(veusz, "Document", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+            writeTexts(docgrp, "document", {script});
+            const hid_t tags = H5Gcreate2(docgrp, "Tags", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+            writeTexts(tags, "t", {"a/b", "n"});
+            H5Gclose(tags);
+            H5Gclose(docgrp);
+
+            const hid_t data = H5Gcreate2(veusz, "Data", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+            const hid_t type = fixedText(2);
+            // "a/b" escaped (Veusz escapeHDFDataName())
+            const hid_t one = H5Gcreate2(data, "a`SLb", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+            writeAttr(one, "vsz_datatype", type, "1d");
+            const double values[] = {1, 2}, errors[] = {0.1, 0.2};
+            write1d(one, "data", H5T_NATIVE_DOUBLE, values, 2);
+            write1d(one, "serr", H5T_NATIVE_DOUBLE, errors, 2);
+            H5Gclose(one);
+            const hsize_t dims[] = {2, 2};
+            const double nd[] = {1, 2, 3, 4};
+            const hid_t space = H5Screate_simple(2, dims, nullptr);
+            const hid_t n = H5Dcreate2(data, "n", H5T_NATIVE_DOUBLE, space, H5P_DEFAULT,
+                                       H5P_DEFAULT, H5P_DEFAULT);
+            H5Dwrite(n, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, nd);
+            writeAttr(n, "vsz_datatype", type, "nd");
+            H5Dclose(n);
+            H5Sclose(space);
+            H5Tclose(type);
+            H5Gclose(data);
+            H5Gclose(veusz);
+            H5Fclose(f);
+        };
+
+        writeFile(QStringLiteral("d.vszh5"), 1,
+                  "Add('page', name='p')\nSetData('a/b', [9])\nSetData('c', [5])\n");
+        Document doc;
+        LoadResult r = loadDocumentFile(doc, tmp.filePath(QStringLiteral("d.vszh5")));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(doc.root()->child(QStringLiteral("p")));
+        QCOMPARE(oneD(doc, QStringLiteral("a/b"))->data(), (Column{1, 2}));
+        QCOMPARE(*oneD(doc, QStringLiteral("a/b"))->serr(), (Column{0.1, 0.2}));
+        QCOMPARE(oneD(doc, QStringLiteral("c"))->data(), (Column{5}));
+        const auto* n = data<DatasetND>(doc, QStringLiteral("n"));
+        QVERIFY(n);
+        QCOMPARE(n->shape(), (std::vector<qsizetype>{2, 2}));
+        QCOMPARE(doc.datasets().at(QStringLiteral("a/b")).tags, QStringList{QStringLiteral("t")});
+        QCOMPARE(doc.datasets().at(QStringLiteral("n")).tags, QStringList{QStringLiteral("t")});
+        QVERIFY(!doc.isModified());
+        QVERIFY(!doc.canUndo());
+
+        // a newer format, and an HDF5 file that is not a Veusz document
+        writeFile(QStringLiteral("new.vszh5"), 2, "Add('page')\n");
+        Document newer;
+        r = loadDocumentFile(newer, tmp.filePath(QStringLiteral("new.vszh5")));
+        QVERIFY(!r.ok);
+        QVERIFY2(r.error.contains(QLatin1String("version (2)")), qPrintable(r.error));
+        const QByteArray other = tmp.filePath(QStringLiteral("other.h5")).toUtf8();
+        H5Fclose(H5Fcreate(other.constData(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT));
+        Document plain;
+        r = loadDocumentFile(plain, QString::fromUtf8(other));
+        QVERIFY(!r.ok);
+        QVERIFY2(r.error.contains(QLatin1String("not a Veusz saved document")),
+                 qPrintable(r.error));
     }
 };
 

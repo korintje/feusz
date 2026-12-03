@@ -39,7 +39,7 @@ def main():
     for fname in sorted(glob.glob(os.path.join(veuszdir, 'tests', 'selftests', '*'))):
         base = os.path.basename(fname)
         name, ext = os.path.splitext(base)
-        if ext == '.vsz':
+        if ext in ('.vsz', '.vszh5'):  # documents (.vszh5: saved as HDF5)
             selftest = os.path.join(veuszdir, 'tests', 'comparison', base + '.selftest')
             if (not os.path.isfile(selftest) or
                     os.path.getsize(selftest) > MAX_SELFTEST_SIZE):
@@ -48,7 +48,7 @@ def main():
             shutil.copyfile(fname, os.path.join(outdir, base))
             shutil.copyfile(selftest, os.path.join(outdir, name + '.selftest'))
             done.append(name)
-        elif ext not in ('.py', '.vszh5') and os.path.getsize(fname) <= MAX_DATA_FILE_SIZE:
+        elif ext != '.py' and os.path.getsize(fname) <= MAX_DATA_FILE_SIZE:
             shutil.copyfile(fname, os.path.join(outdir, base))
     print('self-test data for %d documents, skipped %d: %s' % (
         len(done), len(skipped), ', '.join(skipped)))
