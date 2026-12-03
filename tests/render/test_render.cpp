@@ -517,6 +517,51 @@ private slots:
         QCOMPARE(pts.size(), size_t(3));
     }
 
+    // function axes: values are a function of t, the value of a linked
+    // axis or a free variable spread evenly over the axis (t**2 is
+    // monotonic, as Veusz requires, only from t = 0)
+    void functionAxes() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 2.0)\nTo('..')\n"
+            "Add('axis-function', name='f', autoadd=False)\nTo('f')\n"
+            "Set('linked', True)\nSet('linkedaxis', 'x')\nSet('function', 't**2')\n"
+            "Set('mint', 0.0)\nSet('otherPosition', 1.0)\nTo('..')\n"
+            "Add('axis-function', name='g', autoadd=False)\nTo('g')\n"
+            "Set('direction', 'vertical')\nSet('function', 't**2')\nSet('mint', 0.0)\n"
+            "Set('min', 0.0)\nSet('max', 4.0)\nTo('..')\n"
+            "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+            "Set('xAxis', 'f')\nSet('yAxis', 'g')\n"
+            "Set('xData', [0.25, 1.0])\nSet('yData', [0.25, 1.0])\n"
+            "Set('marker', 'square')\nSet('PlotLine/hide', True)\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+#ifdef FEUSZ_WITH_PYTHON
+        QCOMPARE(page.skippedTypes, QStringList{});
+        std::vector<QPointF> centres;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && p->fill && p->path.boundingRect().width() < 20)
+                centres.push_back(p->path.boundingRect().center());
+        QCOMPARE(centres.size(), size_t(2));
+        // f = t**2 of x: 0.25 at x = 0.5, 1 at x = 1; g: t from 0 to 2
+        // over the height
+        const double cm = 720.0 / 25.4;
+        auto near = [](double a, double b) { return std::abs(a - b) < 0.05; };
+        QVERIFY(near(centres[0].x(), 2.5 * cm));
+        QVERIFY(near(centres[0].y(), 3.75 * cm));
+        QVERIFY(near(centres[1].x(), 5 * cm));
+        QVERIFY(near(centres[1].y(), 2.5 * cm));
+#else
+        QVERIFY(page.skippedTypes.contains(QStringLiteral("axis-function (needs Python)")));
+#endif
+    }
+
     // an image of a 2D dataset: small ones as a box per pixel (row 0 at
     // the bottom), larger ones as a bitmap over the data's range
     void images() {

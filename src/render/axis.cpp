@@ -6,13 +6,18 @@
 #include "render/style.h"
 #include "render/text.h"
 
+#include "core/document.h"
+#include "core/error.h"
+#include "core/expression.h"
 #include "core/setting.h"
 #include "core/widget.h"
 
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <cmath>
 #include <deque>
+#include <functional>
 
 namespace feusz::render {
 
@@ -53,7 +58,342 @@ std::optional<std::pair<double, double>> autoRangeFracs(const QString& rng) {
     return std::nullopt;
 }
 
+using Vec = std::vector<double>;
+
+// numpy interp() of an increasing `xp`
+double interp(double x, const Vec& xp, const Vec& fp) {
+    if (xp.empty())
+        return std::nan("");
+    if (std::isnan(x))
+        return x;
+    if (x <= xp.front())
+        return fp.front();
+    if (x >= xp.back())
+        return fp.back();
+    const size_t j = size_t(std::upper_bound(xp.begin(), xp.end(), x) - xp.begin()) - 1;
+    if (xp[j + 1] == xp[j])
+        return fp[j];
+    const double slope = (fp[j + 1] - fp[j]) / (xp[j + 1] - xp[j]);
+    return slope * (x - xp[j]) + fp[j];
+}
+
+// numpy linspace(start, stop, num, endpoint=False)
+void linspaceOpen(Vec& out, double start, double stop, int num) {
+    const double step = (stop - start) / num;
+    for (int i = 0; i < num; ++i)
+        out.push_back(i * step + start);
+}
+
+// Veusz FunctionError (the function is unusable) and AxisError (no
+// solution for a value)
+enum class SolveError { None, Function, Axis };
+
+// Veusz solveFunction(): t giving each of `vals`, searched for over a
+// wide range of t, then by bisection
+Vec solveFunction(const std::function<Vec(const Vec&)>& fn, const Vec& vals,
+                  std::optional<double> mint, std::optional<double> maxt, SolveError& err) {
+    static const Vec all{
+        -1e90, -1e70, -1e50, -1e40, -1e30, -1e20, -1e10, -1e8,  -1e6,  -1e5,  -1e4,  -1e3,
+        -1e2,  -1e1,  -4e0,  -2e0,  -1e0,  -1e-1, -1e-2, -1e-3, -1e-4, -1e-6, -1e-8, -1e-10,
+        -1e-12, -1e-14, -1e-18, -1e-22, -1e-26, -1e-30, -1e-34, -1e-40, -1e-50, -1e-70, -1e-90, 0,
+        1e-90, 1e-70, 1e-50, 1e-40, 1e-34, 1e-30, 1e-26, 1e-22, 1e-18, 1e-14, 1e-12, 1e-10,
+        1e-8,  1e-6,  1e-4,  1e-3,  1e-2,  1e-1,  1e0,   2e0,   4e0,   1e1,   1e2,   1e3,
+        1e4,   1e5,   1e6,   1e8,   1e10,  1e20,  1e30,  1e40,  1e50,  1e70,  1e90};
+    err = SolveError::None;
+    Vec xvals;
+    if (mint)
+        xvals.push_back(*mint);
+    for (double x : all)
+        if ((!mint || x > *mint) && (!maxt || x < *maxt))
+            xvals.push_back(x);
+    if (maxt)
+        xvals.push_back(*maxt);
+    Vec yvals = fn(xvals);
+    if (yvals.size() == 1 && xvals.size() != 1)
+        yvals.assign(xvals.size(), yvals[0]); // (a constant broadcast)
+    if (yvals.size() != xvals.size()) {
+        err = SolveError::Function;
+        return {};
+    }
+    Vec xf, yf;
+    for (size_t i = 0; i < yvals.size(); ++i) {
+        if (std::isnan(yvals[i])) {
+            err = SolveError::Function; // invalid regions
+            return {};
+        }
+        if (std::isfinite(yvals[i])) {
+            xf.push_back(xvals[i]);
+            yf.push_back(yvals[i]);
+        }
+    }
+    if (yf.size() < 2) {
+        err = SolveError::Function;
+        return {};
+    }
+    bool pos = true, neg = true;
+    for (size_t i = 0; i + 1 < yf.size(); ++i) {
+        const double d = yf[i + 1] - yf[i];
+        pos = pos && d >= 0;
+        neg = neg && d <= 0;
+    }
+    if (pos == neg) {
+        err = SolveError::Function; // not monotonic, or constant
+        return {};
+    }
+    if (neg) {
+        std::reverse(xf.begin(), xf.end());
+        std::reverse(yf.begin(), yf.end());
+    }
+    Vec out;
+    for (double thisval : vals) {
+        // numpy searchsorted(ydelta, 0.)
+        size_t idx = size_t(std::lower_bound(yf.begin(), yf.end(), thisval,
+                                             [&](double y, double v) { return y - v < 0.; }) -
+                            yf.begin());
+        if (idx == 0) {
+            if (yf[0] - thisval == 0.) {
+                idx = 1;
+            } else {
+                err = SolveError::Axis;
+                return {};
+            }
+        } else if (idx == yf.size()) {
+            err = SolveError::Axis;
+            return {};
+        }
+        double x1 = xf[idx - 1], x2 = xf[idx];
+        double y1 = yf[idx - 1] - thisval, y2 = yf[idx] - thisval;
+        const double tol = std::abs(1e-6 * thisval);
+        for (int i = 0; i < 30; ++i) {
+            if (std::abs(y1) <= tol && std::abs(y1) < std::abs(y2)) {
+                x2 = x1;
+                y2 = y1;
+                break;
+            }
+            if (std::abs(y2) <= tol) {
+                x1 = x2;
+                y1 = y2;
+                break;
+            }
+            if (y1 == y2 || (y1 < 0 && y2 < 0) || (y1 > 0 && y2 > 0)) {
+                err = SolveError::Axis;
+                return {};
+            }
+            const double x3 = 0.5 * (x1 + x2);
+            const Vec f3 = fn({x3});
+            const double y3 = (f3.empty() ? std::nan("") : f3[0]) - thisval;
+            if (!std::isfinite(y3)) {
+                err = SolveError::Axis;
+                return {};
+            }
+            if (y3 < 0) {
+                x1 = x3;
+                y1 = y3;
+            } else {
+                x2 = x3;
+                y2 = y3;
+            }
+        }
+        out.push_back(0.5 * (x1 + x2));
+    }
+    return out;
+}
+
+// Veusz' test that values go one way: all deltas >= 0 or all <= 0, not
+// both (NaNs fail)
+bool monotonic(const Vec& v) {
+    bool pos = true, neg = true;
+    for (size_t i = 0; i + 1 < v.size(); ++i) {
+        const double d = v[i + 1] - v[i];
+        pos = pos && d >= 0.;
+        neg = neg && d <= 0.;
+    }
+    return pos != neg;
+}
+
 } // namespace
+
+// ---- function axes (Veusz AxisFunction)
+
+Vec Axis::function(const Vec& t) const {
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    if (!evaluator)
+        return Vec(t.size(), std::nan(""));
+    QStringList log;
+    try {
+        Vec out = evaluator->evaluateFunction(m_ctx.document(), m_expr, QStringLiteral("t"), t, log);
+        if (out.size() == 1 && t.size() != 1)
+            out.assign(t.size(), out[0]);
+        return out;
+    } catch (const Error&) {
+        return Vec(t.size(), std::nan("")); // (Veusz: N.nan + t)
+    }
+}
+
+// Veusz getFunction() is not None: the function can be solved
+bool Axis::functionValid() const {
+    if (!m_functionValid) {
+        SolveError err;
+        solveFunction([this](const Vec& t) { return function(t); }, {0.}, m_mint, m_maxt, err);
+        m_functionValid = err != SolveError::Function;
+    }
+    return *m_functionValid;
+}
+
+std::optional<Vec> Axis::invertFunctionVals(const Vec& vals) const {
+    if (!m_function || !functionValid())
+        return std::nullopt;
+    SolveError err;
+    Vec out = solveFunction([this](const Vec& t) { return function(t); }, vals, m_mint, m_maxt, err);
+    if (err != SolveError::None)
+        return std::nullopt;
+    return out;
+}
+
+// Veusz _orderCoordinates()
+void Axis::setTable(const Vec& graph, const Vec& pix) {
+    if (graph.empty())
+        return;
+    m_haveTable = true;
+    m_graphc = m_graphInv = graph;
+    m_pixc = m_pixInv = pix;
+    if (m_graphc.front() > m_graphc.back()) {
+        std::reverse(m_graphc.begin(), m_graphc.end());
+        std::reverse(m_pixc.begin(), m_pixc.end());
+    }
+    if (m_pixInv.front() > m_pixInv.back()) {
+        std::reverse(m_pixInv.begin(), m_pixInv.end());
+        std::reverse(m_graphInv.begin(), m_graphInv.end());
+    }
+}
+
+// Veusz AxisFunction.updateAxisLocation(): the lookup for these bounds
+void Axis::updateFunctionTable(const QRectF& bounds) {
+    if (m_tableBounds && *m_tableBounds == bounds)
+        return;
+    m_tableBounds = bounds;
+    m_haveTable = false;
+    Vec frac;
+    linspaceOpen(frac, -10., -2.0, 5);
+    linspaceOpen(frac, -2.0, -0.2, 25);
+    linspaceOpen(frac, -0.2, +1.2, 250);
+    linspaceOpen(frac, +1.2, +3.0, 25);
+    linspaceOpen(frac, +3.0, +11., 5);
+    if (m_linked)
+        updateLinkedTable(bounds, std::move(frac));
+    else
+        updateFreeTable(std::move(frac));
+}
+
+// Veusz _updateLinkedAxis()
+void Axis::updateLinkedTable(const QRectF& bounds, Vec frac) {
+    Axis* link = m_link;
+    if (!link || !link->m_located || !functionValid())
+        return;
+    link->computePlottedRange();
+    const double linkwidth = link->m_parr2 - link->m_parr1;
+    const double linkorigin = link->m_parr1;
+    Vec linkpix, linkgraph;
+    for (double f : frac)
+        linkpix.push_back(f * linkwidth + linkorigin);
+    for (double p : linkpix)
+        linkgraph.push_back(link->toGraph(p));
+    if (linkgraph.front() > linkgraph.back()) {
+        std::reverse(linkgraph.begin(), linkgraph.end());
+        std::reverse(linkpix.begin(), linkpix.end());
+        std::reverse(frac.begin(), frac.end());
+    }
+    if (m_mint && *m_mint > linkgraph.front()) {
+        const double mintpix = link->toPlotter(*m_mint);
+        Vec g{*m_mint}, p{mintpix}, f{(mintpix - linkorigin) / linkwidth};
+        for (size_t i = 0; i < linkgraph.size(); ++i)
+            if (linkgraph[i] > *m_mint) {
+                g.push_back(linkgraph[i]);
+                p.push_back(linkpix[i]);
+                f.push_back(frac[i]);
+            }
+        linkgraph = std::move(g);
+        linkpix = std::move(p);
+        frac = std::move(f);
+    }
+    if (m_maxt && *m_maxt < linkgraph.back()) {
+        const double maxtpix = link->toPlotter(*m_maxt);
+        Vec g, p, f;
+        for (size_t i = 0; i < linkgraph.size(); ++i)
+            if (linkgraph[i] < *m_maxt) {
+                g.push_back(linkgraph[i]);
+                p.push_back(linkpix[i]);
+                f.push_back(frac[i]);
+            }
+        g.push_back(*m_maxt);
+        p.push_back(maxtpix);
+        f.push_back((maxtpix - linkorigin) / linkwidth);
+        linkgraph = std::move(g);
+        linkpix = std::move(p);
+        frac = std::move(f);
+    }
+    const Vec ours = function(linkgraph);
+    if (ours.size() != linkgraph.size() || !monotonic(ours))
+        return;
+    const bool samePlace = link->m_horizontal == m_horizontal && link->m_bounds == bounds;
+    Vec graph, pix;
+    for (size_t i = 0; i < ours.size(); ++i) {
+        if (!std::isfinite(linkgraph[i] + ours[i]))
+            continue;
+        graph.push_back(ours[i]);
+        pix.push_back(samePlace ? linkpix[i] : frac[i] * (m_parr2 - m_parr1) + m_parr1);
+    }
+    setTable(graph, pix);
+}
+
+// Veusz _updateFreeAxis()
+void Axis::updateFreeTable(Vec frac) {
+    computePlottedRange();
+    const auto trange = invertFunctionVals({m_range[0], m_range[1]});
+    if (!trange)
+        return;
+    const double t0 = (*trange)[0], t1 = (*trange)[1];
+    Vec tvals;
+    for (double f : frac)
+        tvals.push_back(f * (t1 - t0) + t0);
+    if (tvals.front() > tvals.back()) {
+        std::reverse(tvals.begin(), tvals.end());
+        std::reverse(frac.begin(), frac.end());
+    }
+    if (m_mint && *m_mint > tvals.front()) {
+        Vec t{*m_mint}, f{(*m_mint - t0) / (t1 - t0)};
+        for (size_t i = 0; i < tvals.size(); ++i)
+            if (tvals[i] > *m_mint) {
+                t.push_back(tvals[i]);
+                f.push_back(frac[i]);
+            }
+        tvals = std::move(t);
+        frac = std::move(f);
+    }
+    if (m_maxt && *m_maxt < tvals.back()) {
+        Vec t, f;
+        for (size_t i = 0; i < tvals.size(); ++i)
+            if (tvals[i] < *m_maxt) {
+                t.push_back(tvals[i]);
+                f.push_back(frac[i]);
+            }
+        t.push_back(*m_maxt);
+        f.push_back((*m_maxt - t0) / (t1 - t0));
+        tvals = std::move(t);
+        frac = std::move(f);
+    }
+    const Vec ours = function(tvals);
+    if (ours.size() != tvals.size() || !monotonic(ours))
+        return;
+    Vec graph, pix;
+    for (size_t i = 0; i < ours.size(); ++i) {
+        if (!std::isfinite(ours[i]))
+            continue;
+        graph.push_back(ours[i]);
+        pix.push_back(frac[i] * (m_parr2 - m_parr1) + m_parr1);
+    }
+    setTable(graph, pix);
+}
 
 Axis::Axis(const Context& ctx, const Widget& widget) : m_ctx(ctx), m_w(widget) {
     const SettingsGroup& s = widget.settings();
@@ -68,6 +408,13 @@ Axis::Axis(const Context& ctx, const Widget& widget) : m_ctx(ctx), m_w(widget) {
     m_maxAuto = !mx;
     m_min = mn.value_or(0);
     m_max = mx.value_or(1);
+    if (widget.typeName() == QLatin1String("axis-function")) {
+        m_function = true;
+        m_linked = settingBool(s, QStringLiteral("linked"));
+        m_expr = settingString(s, QStringLiteral("function"), QStringLiteral("t")).trimmed();
+        m_mint = floatOrAuto(s, QStringLiteral("mint"));
+        m_maxt = floatOrAuto(s, QStringLiteral("maxt"));
+    }
     setAutoRange(std::nullopt);
 }
 
@@ -75,8 +422,11 @@ bool Axis::hidden() const { return settingBool(m_w.settings(), QStringLiteral("h
 
 QString Axis::unsupported() const {
     const SettingsGroup& s = m_w.settings();
-    if (m_w.typeName() != QLatin1String("axis") && m_w.typeName() != QLatin1String("colorbar"))
+    if (m_w.typeName() != QLatin1String("axis") && m_w.typeName() != QLatin1String("colorbar") &&
+        m_w.typeName() != QLatin1String("axis-function"))
         return m_w.typeName();
+    if (m_function && !expressionEvaluator())
+        return QStringLiteral("axis-function (needs Python)");
     const QString mode = settingString(s, QStringLiteral("mode"), QStringLiteral("numeric"));
     if (mode != QLatin1String("numeric") && mode != QLatin1String("labels") &&
         mode != QLatin1String("datetime"))
@@ -108,6 +458,14 @@ void Axis::computePlottedRange() {
     m_computed = true;
     const SettingsGroup& s = m_w.settings();
     m_range = {m_minAuto ? m_autorange[0] : m_min, m_maxAuto ? m_autorange[1] : m_max};
+    // Veusz AxisFunction.computePlottedRange(): a linked axis shows the
+    // function of the linked axis' range
+    if (m_function && m_linked && m_link && functionValid()) {
+        m_link->computePlottedRange();
+        const Vec r = function({m_link->m_range[0], m_link->m_range[1]});
+        if (r.size() == 2 && std::isfinite(r[0]) && std::isfinite(r[1]))
+            m_range = {r[0], r[1]};
+    }
 
     if (std::abs(m_range[0] - m_range[1]) < (std::abs(m_range[0]) + std::abs(m_range[1])) * 1e-12)
         m_range[1] = m_range[0] + std::max(1.0, m_range[0] * 0.1);
@@ -222,9 +580,15 @@ void Axis::updateLocation(const QRectF& b, std::optional<double> otherPosition) 
     }
     const bool reflect = settingBool(s, QStringLiteral("reflect"));
     m_reflected = other > 0.5 ? !reflect : reflect;
+    m_located = true;
+    m_bounds = b;
+    if (m_function)
+        updateFunctionTable(b);
 }
 
 double Axis::toPlotter(double v) const {
+    if (m_haveTable)
+        return interp(v, m_graphc, m_pixc);
     double frac;
     if (m_log) {
         const double l1 = std::log(m_range[0]), l2 = std::log(m_range[1]);
@@ -240,13 +604,17 @@ std::vector<double> Axis::plotterToData(const std::vector<double>& coords) const
     const double scale = datascale == 0 ? 0 : 1 / datascale;
     std::vector<double> out;
     out.reserve(coords.size());
-    for (double c : coords) {
-        const double frac = (c - m_parr1) / (m_parr2 - m_parr1);
-        const double v = m_log ? m_range[0] * std::pow(m_range[1] / m_range[0], frac)
-                               : m_range[0] + frac * (m_range[1] - m_range[0]);
-        out.push_back(scale * v);
-    }
+    for (double c : coords)
+        out.push_back(scale * toGraph(c));
     return out;
+}
+
+double Axis::toGraph(double c) const {
+    if (m_haveTable)
+        return interp(c, m_pixInv, m_graphInv);
+    const double frac = (c - m_parr1) / (m_parr2 - m_parr1);
+    return m_log ? m_range[0] * std::pow(m_range[1] / m_range[0], frac)
+                 : m_range[0] + frac * (m_range[1] - m_range[0]);
 }
 
 std::vector<double> Axis::dataToPlotter(const std::vector<double>& values) const {
@@ -319,7 +687,10 @@ void Axis::drawGrid(DisplayList& out, const QRectF& bounds, bool onTop) {
     out.beginClip(clip);
     auto gridLines = [&](const SettingsGroup& g, const std::vector<double>& vals) {
         std::vector<double> coords;
-        // leave out lines on the graph's border, if it has one
+        // leave out lines on the graph's border, if it has one (Veusz:
+        // within 1e-3 of it in device units, here those of its 90 dpi
+        // SVG and self-test output)
+        constexpr double near = 1e-3 * 72. / 90.;
         const Widget* parent = m_w.parent();
         const bool border = parent && parent->typeName() == QLatin1String("graph") &&
                             !settingBool(parent->settings(), QStringLiteral("Border/hide"));
@@ -328,7 +699,7 @@ void Axis::drawGrid(DisplayList& out, const QRectF& bounds, bool onTop) {
             if (border) {
                 const double lo = m_horizontal ? bounds.left() : bounds.top();
                 const double hi = m_horizontal ? bounds.right() : bounds.bottom();
-                if (std::abs(c - lo) <= 1e-3 || std::abs(c - hi) <= 1e-3)
+                if (std::abs(c - lo) <= near || std::abs(c - hi) <= near)
                     continue;
             }
             coords.push_back(c);

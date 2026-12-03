@@ -18,7 +18,8 @@ runtime.
 > SVG and bitmaps; so far pages, grids, graph frames, text, numeric
 > axes, xy plots (markers, lines, fills, error bars, coloured and sized
 > points), functions, bar charts, text labels, keys, vector fields,
-> images, colour bars, and label and date axes are drawn, checked
+> images, colour bars, and label, date and function axes are drawn,
+> checked
 > against Veusz' own self-test output (other plotters are next).
 > Feusz is not usable for real work yet.
 
