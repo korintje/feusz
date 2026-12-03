@@ -94,7 +94,10 @@ with Veusz in Veusz itself and records what it saves and the resolved value
 of every setting; `test_golden` checks that Feusz reproduces both exactly.
 `tools/spec_extract/copy_selftests.py` copies the documents of Veusz' self
 test; `test_render` compares Feusz' rendering of them and of the examples
-with Veusz' own.
+with Veusz' own. Veusz' self test leaves out its 3D examples and
+`mathml.vsz`; `tools/spec_extract/make_selftests.py` renders them with a
+Veusz build whose C++ helpers are built, with the self test's settings
+(`--check` first confirms that build reproduces Veusz' shipped references).
 
 ## License
 
