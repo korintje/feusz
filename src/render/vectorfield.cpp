@@ -2,6 +2,7 @@
 #include "render/vectorfield.h"
 
 #include "render/axis.h"
+#include "render/data2d.h"
 #include "render/markers.h"
 #include "render/style.h"
 
@@ -31,57 +32,6 @@ const SettingsGroup& group(const Widget& w, const QString& name) {
     return g ? *g : w.settings();
 }
 
-// Veusz DatasetExtended.getData() with dimensions=2, for dataset names;
-// `unknown` is set where Feusz cannot know the data (computed by Python
-// without it, or an expression)
-std::shared_ptr<const Dataset2D> data2D(const Document& doc, const Setting* st, bool& unknown) {
-    const QString name = st ? st->value().toString() : QString();
-    if (name.isEmpty())
-        return nullptr;
-    const auto d = doc.dataset(name);
-    if (!d) {
-        if (!isIdentifier(name))
-            unknown = true; // an expression
-        return nullptr;
-    }
-    if (!expressionEvaluator() && std::dynamic_pointer_cast<const DerivedDataset>(d)) {
-        unknown = true;
-        return nullptr;
-    }
-    return std::dynamic_pointer_cast<const Dataset2D>(doc.evaluated(name));
-}
-
-// Veusz getPixelEdges() without scaling: the first and last edges
-std::pair<double, double> edgeRange(const Dataset2D::Axis& a) {
-    if (a.edge && !a.edge->empty())
-        return {a.edge->front(), a.edge->back()};
-    if (a.cent) {
-        const Column& c = *a.cent;
-        if (c.empty())
-            return {std::nan(""), std::nan("")};
-        if (c.size() == 1)
-            return c[0] != 0 ? std::pair{0.0, c[0] * 2} : std::pair{0.0, 1.0};
-        return {c[0] - 0.5 * (c[1] - c[0]), c.back() + 0.5 * (c.back() - c[c.size() - 2])};
-    }
-    return a.range ? *a.range : std::pair{0.0, 1.0};
-}
-
-// Veusz getPixelCentres()
-Vec pixelCentres(const Dataset2D::Axis& a, qsizetype n) {
-    if (a.cent)
-        return *a.cent;
-    Vec out;
-    if (a.edge) {
-        for (size_t i = 0; i + 1 < a.edge->size(); ++i)
-            out.push_back(0.5 * ((*a.edge)[i] + (*a.edge)[i + 1]));
-        return out;
-    }
-    const auto [r0, r1] = a.range ? *a.range : std::pair{0.0, 1.0};
-    for (qsizetype i = 0; i < n; ++i)
-        out.push_back((double(i) + 0.5) * ((r1 - r0) / double(n)) + r0);
-    return out;
-}
-
 // Veusz Brush.makeQBrushWHide() for solid brushes; `ok` is false for
 // patterns, which Feusz does not draw for arrows yet
 std::optional<Fill> solidFill(const Context& ctx, const SettingsGroup& g, bool& ok) {
@@ -107,8 +57,9 @@ bool vectorFieldRange(const Document& doc, const Widget& field, const QString& d
         const auto d = data2D(doc, field.settings().setting(QLatin1String(name)), unknown);
         if (!d)
             continue;
-        const auto [lo, hi] =
-            edgeRange(dep == QLatin1String("sx") ? d->xAxis() : d->yAxis());
+        const auto [lo, hi] = dep == QLatin1String("sx")
+                                  ? edgeRange(d->xAxis(), d->columnCount())
+                                  : edgeRange(d->yAxis(), d->rowCount());
         if (dep == QLatin1String("sx") || dep == QLatin1String("sy")) {
             range[0] = std::min(range[0], lo);
             range[1] = std::max(range[1], hi);
