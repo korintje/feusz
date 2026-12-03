@@ -15,6 +15,7 @@
 #include "render/contourtrace.h"
 #include "render/histo.h"
 #include "render/painter.h"
+#include "render/recorder.h"
 #include "render/renderer.h"
 #include "render/style.h"
 #include "render/svgwriter.h"
@@ -758,6 +759,96 @@ private slots:
 
     // polar and ternary graphs: points at their radius and angle, or
     // their three fractions
+    // QPainter drawing recorded into a display list (as Veusz' SVG export
+    // keeps it): transform, pen and brush; width 0 is a device pixel
+    void recorder() {
+        DisplayList list(QSizeF(100, 100));
+        {
+            DisplayListDevice device(list, QSizeF(100, 100), 0.8);
+            QPainter p(&device);
+            p.translate(10, 20);
+            p.scale(2, 2);
+            p.setPen(QPen(QColor(Qt::red), 1.5, Qt::DashLine));
+            p.setBrush(QColor(Qt::blue));
+            const QPointF tri[3] = {{0, 0}, {10, 0}, {0, 10}};
+            p.drawPolygon(tri, 3);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(Qt::green), 0));
+            p.drawLine(QPointF(0, 0), QPointF(5, 5));
+            p.setPen(Qt::NoPen);
+            p.drawLine(QPointF(0, 0), QPointF(5, 5)); // nothing to draw
+        }
+        QCOMPARE(list.items().size(), size_t(2));
+        const auto& poly = std::get<PathItem>(list.items()[0]);
+        QVERIFY(poly.fill && poly.fill->color == QColor(Qt::blue));
+        QVERIFY(poly.stroke && poly.stroke->color == QColor(Qt::red));
+        QVERIFY(qFuzzyCompare(poly.stroke->width, 3.0));
+        QCOMPARE(poly.stroke->dashes, (std::vector<double>{12, 6})); // Qt's 4, 2 widths
+        QCOMPARE(poly.path.boundingRect(), QRectF(10, 20, 20, 20));
+        QCOMPARE(poly.path.elementCount(), 3);
+        const auto& line = std::get<PathItem>(list.items()[1]);
+        QVERIFY(!line.fill && line.stroke);
+        QVERIFY(qFuzzyCompare(line.stroke->width, 0.8)); // (cosmetic: not scaled)
+        QCOMPARE(line.path.pointAtPercent(1), QPointF(20, 30));
+
+        // items moved into place (text keeps its size, turns with the
+        // transform)
+        DisplayList local, out;
+        TextItem t;
+        t.text = QStringLiteral("a");
+        t.origin = QPointF(1, 0);
+        local.drawText(t);
+        QTransform tr;
+        tr.translate(10, 10);
+        tr.rotate(90);
+        appendTransformed(out, local, tr);
+        const auto& moved = std::get<TextItem>(out.items()[0]);
+        QVERIFY(std::abs(moved.origin.x() - 10) < 1e-9 && std::abs(moved.origin.y() - 11) < 1e-9);
+        QVERIFY(std::abs(moved.angle - 90) < 1e-9);
+    }
+
+    // Veusz Scene3D, Graph3D, Axis3D: the graph's box and axes with their
+    // labels; axes whose range a plotter sets are not drawn while the
+    // plotter is not
+    void scene3D() {
+        const QString script = QStringLiteral(
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('scene3d', name='s', autoadd=False)\nTo('s')\n"
+            "Add('graph3d', name='g', autoadd=False)\nTo('g')\n"
+            "Add('axis3d', name='x', autoadd=False)\nTo('x')\nSet('label', 'Xlabel')\nTo('..')\n"
+            "Add('axis3d', name='y', autoadd=False)\nTo('y')\nSet('direction', 'y')\nTo('..')\n"
+            "Add('axis3d', name='z', autoadd=False)\nTo('z')\nSet('direction', 'z')\n"
+            "Set('min', 0.0)\nSet('max', 1.0)\nTo('..')\n");
+        auto texts = [](const RenderResult& r) {
+            QStringList out;
+            for (const Item& item : r.list.items())
+                if (const auto* t = std::get_if<TextItem>(&item))
+                    out << t->text;
+            return out;
+        };
+        Document doc;
+        QVERIFY(loadCommandScript(doc, script).ok);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(r.skippedTypes, QStringList{});
+        QVERIFY(texts(r).contains(QStringLiteral("Xlabel")));
+        QVERIFY(texts(r).contains(QStringLiteral("0.4")));
+        int strokes = 0;
+        for (const Item& item : r.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->stroke)
+                ++strokes;
+        QVERIFY(strokes >= 12); // (at least the border's edges)
+
+        Document withPlotter;
+        QVERIFY(loadCommandScript(withPlotter,
+                                  script + QStringLiteral("Add('point3d', name='p', autoadd=False)\n"))
+                    .ok);
+        const RenderResult rp = renderPage(withPlotter, *pages(withPlotter)[0]);
+        QCOMPARE(rp.skippedTypes,
+                 (QStringList{QStringLiteral("axis3d (range from point3d)"),
+                              QStringLiteral("point3d")}));
+        QVERIFY(!texts(rp).contains(QStringLiteral("Xlabel")));
+    }
+
     void nonOrthGraphs() {
         const double w = 100 * 72 / 25.4, c = w / 2;
         auto markers = [](const RenderResult& page) {

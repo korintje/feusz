@@ -32,7 +32,8 @@ const SettingsGroup& group(const Widget& w, const QString& name) {
     return *g;
 }
 
-// Veusz AutoRange.autoRangeToFracs()
+} // namespace
+
 std::optional<std::pair<double, double>> autoRangeFracs(const QString& rng) {
     static const QRegularExpression plusminus(QStringLiteral(R"(^\s*([+-][0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
     static const QRegularExpression percrange(
@@ -51,6 +52,8 @@ std::optional<std::pair<double, double>> autoRangeFracs(const QString& rng) {
         return std::pair{-(m.captured(1).toDouble() * 0.01), 0.0};
     return std::nullopt;
 }
+
+namespace {
 
 using Vec = std::vector<double>;
 

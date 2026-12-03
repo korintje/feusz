@@ -44,6 +44,8 @@ public:
     virtual double advance(const Font& f, const QString& text) const = 0;
     // QFontMetricsF.boundingRectChar(c).height()
     virtual double charHeight(const Font& f, QChar c) const = 0;
+    // QFontMetricsF.lineSpacing()
+    virtual double lineSpacing(const Font& f) const { return leading(f) + height(f); }
     // Veusz' self test removes \underline from the markup
     virtual bool selfTest() const { return false; }
 };

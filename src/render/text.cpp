@@ -85,6 +85,7 @@ public:
     double ascent(const Font& f) const override { return 0.1 * f.size; }
     double descent(const Font& f) const override { return 0.1 * f.size; }
     double leading(const Font& f) const override { return 0.1 * f.size; }
+    double lineSpacing(const Font& f) const override { return 0.1 * f.size; }
     double capHeight(const Font& f) const override { return 0.1 * f.size; }
     double advance(const Font& f, const QString& text) const override {
         return double(asciiRefLength(text)) * f.size * 0.5;
