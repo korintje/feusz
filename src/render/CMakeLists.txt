@@ -32,6 +32,16 @@ add_library(feusz_render STATIC
     xyplot.h xyplot.cpp
     renderer.h renderer.cpp
     export.h export.cpp
+    # 3D scenes, ported from Veusz src/threed
+    threed/mmaths.h threed/mmaths.cpp
+    threed/properties.h
+    threed/fragment.h threed/fragment.cpp
+    threed/camera.h threed/camera.cpp
+    threed/twod.h threed/twod.cpp
+    threed/objects.h threed/objects.cpp
+    threed/clipcontainer.h threed/clipcontainer.cpp
+    threed/bsp.h threed/bsp.cpp
+    threed/scene.h threed/scene.cpp
 )
 add_library(Feusz::render ALIAS feusz_render)
 target_include_directories(feusz_render PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

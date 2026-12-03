@@ -906,6 +906,13 @@ private slots:
         QVERIFY(std::abs(xs[2] - w * 2 / 3) < 1e-6);
     }
 
+    // Veusz mml_re: MathML text (not drawn yet, rather than as markup)
+    void mathML() {
+        QVERIFY(isMathML(QStringLiteral(" <math display='block'>\n<mi>x</mi></math >\n")));
+        QVERIFY(!isMathML(QStringLiteral("x <math><mi>x</mi></math>")));
+        QVERIFY(!isMathML(QStringLiteral("<math><mi>x</mi>")));
+    }
+
     // Veusz _StdRenderer: "%{{ expr }}%" in text is replaced by the value
     // of expr, with Veusz' text functions; untrusted documents' expressions
     // must pass the allow-list
