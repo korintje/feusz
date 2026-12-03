@@ -2,6 +2,7 @@
 #include "render/axis.h"
 
 #include "render/axisticks.h"
+#include "render/clip.h"
 #include "render/numberformat.h"
 #include "render/style.h"
 #include "render/text.h"
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <deque>
 #include <functional>
+#include <limits>
 
 namespace feusz::render {
 
@@ -415,6 +417,7 @@ Axis::Axis(const Context& ctx, const Widget& widget) : m_ctx(ctx), m_w(widget) {
         m_mint = floatOrAuto(s, QStringLiteral("mint"));
         m_maxt = floatOrAuto(s, QStringLiteral("maxt"));
     }
+    m_broken = widget.typeName() == QLatin1String("axis-broken");
     setAutoRange(std::nullopt);
 }
 
@@ -423,8 +426,11 @@ bool Axis::hidden() const { return settingBool(m_w.settings(), QStringLiteral("h
 QString Axis::unsupported() const {
     const SettingsGroup& s = m_w.settings();
     if (m_w.typeName() != QLatin1String("axis") && m_w.typeName() != QLatin1String("colorbar") &&
-        m_w.typeName() != QLatin1String("axis-function"))
+        m_w.typeName() != QLatin1String("axis-function") &&
+        m_w.typeName() != QLatin1String("axis-broken"))
         return m_w.typeName();
+    if (m_broken && m_dateMode)
+        return QStringLiteral("axis-broken (dates)");
     if (m_function && !expressionEvaluator())
         return QStringLiteral("axis-function (needs Python)");
     const QString mode = settingString(s, QStringLiteral("mode"), QStringLiteral("numeric"));
@@ -506,9 +512,92 @@ void Axis::computePlottedRange() {
     computeTicks();
     if (invert)
         std::swap(m_range[0], m_range[1]);
+    if (m_broken)
+        computeBreaks();
 }
 
-void Axis::computeTicks() {
+// Veusz AxisBroken.computePlottedRange(): the breaks within the range,
+// and ticks for each part
+void Axis::computeBreaks() {
+    const std::array<double, 2> r = m_origRange = m_range;
+    std::vector<double> points = floatList(m_w.settings(), QStringLiteral("breakPoints"));
+    std::sort(points.begin(), points.end());
+    if (r[1] < r[0])
+        std::reverse(points.begin(), points.end());
+    std::vector<double> list{r[0]};
+    for (size_t i = 0; i + 1 < points.size(); i += 2)
+        if (points[i] >= std::min(r[0], r[1]) && points[i + 1] <= std::max(r[0], r[1])) {
+            list.push_back(points[i]);
+            list.push_back(points[i + 1]);
+        }
+    list.push_back(r[1]);
+    const size_t num = list.size() / 2;
+    m_breakStarts.clear();
+    m_breakStops.clear();
+    m_breakMajor.clear();
+    m_breakMinor.clear();
+    for (size_t i = 0; i < num; ++i) {
+        m_breakStarts.push_back(list[i * 2]);
+        m_breakStops.push_back(list[i * 2 + 1]);
+    }
+    for (size_t i = 0; i < num; ++i) {
+        m_range = {m_breakStarts[i], m_breakStops[i]};
+        const bool reverse = m_range[0] > m_range[1];
+        if (reverse)
+            std::swap(m_range[0], m_range[1]);
+        computeTicks(false);
+        m_breakMajor.push_back(m_major);
+        m_breakMinor.push_back(m_minor);
+    }
+    m_range = m_origRange;
+}
+
+// Veusz AxisBroken.updateAxisLocation(): the fractions of the axis where
+// each part starts and stops, with gaps of 0.05 between
+void Axis::computeBreakPositions() {
+    const SettingsGroup& s = m_w.settings();
+    const size_t num = floatList(s, QStringLiteral("breakPoints")).size() / 2;
+    std::vector<double> posns = floatList(s, QStringLiteral("breakPosns"));
+    std::sort(posns.begin(), posns.end());
+    if (posns.size() < num) {
+        const double start = posns.empty() ? 0. : posns.back();
+        const size_t k = num - posns.size();
+        // (as Veusz, start is added to the step)
+        for (size_t j = 1; j <= k; ++j)
+            posns.push_back(double(j) * ((1. - start) / double(k + 1) + start));
+    }
+    constexpr double breakgap = 0.05;
+    std::vector<double> starts{0.}, stops;
+    for (double pos : posns) {
+        stops.push_back(pos - breakgap / 2.);
+        starts.push_back(pos + breakgap / 2.);
+    }
+    stops.push_back(1.);
+    const double lower = settingNumber(s, QStringLiteral("lowerPosition"), 0);
+    const double d = settingNumber(s, QStringLiteral("upperPosition"), 1) - lower;
+    m_posStarts.clear();
+    m_posStops.clear();
+    for (double v : starts)
+        m_posStarts.push_back(v * d + lower);
+    for (double v : stops)
+        m_posStops.push_back(v * d + lower);
+}
+
+// Veusz AxisBroken.switchBreak(): to part `num`, or the whole axis
+void Axis::switchBreak(std::optional<size_t> num, const QRectF& bounds,
+                       std::optional<double> otherPosition) {
+    m_switch = num;
+    m_range = num ? std::array<double, 2>{m_breakStarts[*num], m_breakStops[*num]} : m_origRange;
+    updateLocation(bounds, otherPosition);
+}
+
+// a fraction along the bounds as a page coordinate
+double Axis::breakParr(double frac) const {
+    return m_horizontal ? m_bounds.left() + m_bounds.width() * frac
+                        : m_bounds.bottom() - m_bounds.height() * frac;
+}
+
+void Axis::computeTicks(bool allowAuto) {
     const SettingsGroup& s = m_w.settings();
     const SettingsGroup& major = group(m_w, QStringLiteral("MajorTicks"));
     const SettingsGroup& minor = group(m_w, QStringLiteral("MinorTicks"));
@@ -535,8 +624,8 @@ void Axis::computeTicks() {
     t.maxval = m_range[1];
     t.numticks = int(settingNumber(major, QStringLiteral("number"), 6));
     t.numminorticks = int(settingNumber(minor, QStringLiteral("number"), 20));
-    t.extendmin = nexttick && m_minAuto;
-    t.extendmax = nexttick && m_maxAuto;
+    t.extendmin = nexttick && m_minAuto && allowAuto;
+    t.extendmax = nexttick && m_maxAuto && allowAuto;
     t.logaxis = m_log;
     t.compute();
     m_range = {t.minval, t.maxval};
@@ -560,8 +649,15 @@ void Axis::computeTicks() {
 
 void Axis::updateLocation(const QRectF& b, std::optional<double> otherPosition) {
     const SettingsGroup& s = m_w.settings();
-    const double p1 = settingNumber(s, QStringLiteral("lowerPosition"), 0);
-    const double p2 = settingNumber(s, QStringLiteral("upperPosition"), 1);
+    double p1 = settingNumber(s, QStringLiteral("lowerPosition"), 0);
+    double p2 = settingNumber(s, QStringLiteral("upperPosition"), 1);
+    if (m_broken) {
+        computeBreakPositions();
+        if (m_switch) {
+            p1 = m_posStarts[*m_switch];
+            p2 = m_posStops[*m_switch];
+        }
+    }
     const double other = otherPosition.value_or(settingNumber(s, QStringLiteral("otherPosition"), 0));
     const double x1 = b.left(), y1 = b.top(), x2 = b.right(), y2 = b.bottom();
     const double dx = x2 - x1, dy = y2 - y1;
@@ -586,17 +682,56 @@ void Axis::updateLocation(const QRectF& b, std::optional<double> otherPosition) 
         updateFunctionTable(b);
 }
 
+double Axis::toPlotterIn(double v, double r0, double r1, double p1, double p2) const {
+    double frac;
+    if (m_log) {
+        const double l1 = std::log(r0), l2 = std::log(r1);
+        frac = (std::log(std::clamp(v, 1e-99, 1e99)) - l1) / (l2 - l1);
+    } else {
+        frac = (v - r0) / (r1 - r0);
+    }
+    return p1 + frac * (p2 - p1);
+}
+
+double Axis::toGraphIn(double c, double r0, double r1, double p1, double p2) const {
+    const double frac = (c - p1) / (p2 - p1);
+    return m_log ? r0 * std::pow(r1 / r0, frac) : r0 + frac * (r1 - r0);
+}
+
+// Python bisect_left()
+static size_t bisectLeft(const std::vector<double>& a, double x) {
+    size_t lo = 0, hi = a.size();
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (a[mid] < x)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
 double Axis::toPlotter(double v) const {
     if (m_haveTable)
         return interp(v, m_graphc, m_pixc);
-    double frac;
-    if (m_log) {
-        const double l1 = std::log(m_range[0]), l2 = std::log(m_range[1]);
-        frac = (std::log(std::clamp(v, 1e-99, 1e99)) - l1) / (l2 - l1);
-    } else {
-        frac = (v - m_range[0]) / (m_range[1] - m_range[0]);
+    if (m_broken && !m_switch && !m_breakStarts.empty()) {
+        // Veusz AxisBroken._graphToPlotter(): in the part the value is
+        // in, or the middle of the gap it falls in
+        const auto i = std::ptrdiff_t(bisectLeft(m_breakStarts, v)) - 1;
+        const auto num = std::ptrdiff_t(m_breakStarts.size());
+        if (i < 0 || i >= num || size_t(i) >= m_posStarts.size())
+            return std::numeric_limits<double>::quiet_NaN();
+        const size_t k = size_t(i);
+        if (v > m_breakStops[k] && i < num - 1) {
+            const double c = 0.5 * (m_posStops[k] + m_posStarts[k + 1]);
+            // (as Veusz, from the top of a vertical axis)
+            return m_horizontal ? c * m_bounds.width() + m_bounds.left()
+                                : c * m_bounds.height() + m_bounds.top();
+        }
+        return toPlotterIn(v, m_breakStarts[k], m_breakStops[k], breakParr(m_posStarts[k]),
+                           breakParr(m_posStops[k]));
     }
-    return m_parr1 + frac * (m_parr2 - m_parr1);
+    return toPlotterIn(v, m_range[0], m_range[1], m_parr1, m_parr2);
 }
 
 std::vector<double> Axis::plotterToData(const std::vector<double>& coords) const {
@@ -612,9 +747,20 @@ std::vector<double> Axis::plotterToData(const std::vector<double>& coords) const
 double Axis::toGraph(double c) const {
     if (m_haveTable)
         return interp(c, m_pixInv, m_graphInv);
-    const double frac = (c - m_parr1) / (m_parr2 - m_parr1);
-    return m_log ? m_range[0] * std::pow(m_range[1] / m_range[0], frac)
-                 : m_range[0] + frac * (m_range[1] - m_range[0]);
+    if (m_broken && !m_switch && !m_breakStarts.empty()) {
+        // Veusz AxisBroken.plotterToGraphCoords(): in the part the
+        // coordinate is in (nan in gaps)
+        const double sval = m_horizontal
+                                ? (c - m_bounds.left()) / (m_bounds.right() - m_bounds.left())
+                                : (c - m_bounds.bottom()) / (m_bounds.top() - m_bounds.bottom());
+        const auto i = std::ptrdiff_t(bisectLeft(m_posStarts, sval)) - 1;
+        if (i < 0 || i >= std::ptrdiff_t(m_breakStarts.size()) || sval > m_posStops[size_t(i)])
+            return std::numeric_limits<double>::quiet_NaN();
+        const size_t k = size_t(i);
+        return toGraphIn(c, m_breakStarts[k], m_breakStops[k], breakParr(m_posStarts[k]),
+                         breakParr(m_posStops[k]));
+    }
+    return toGraphIn(c, m_range[0], m_range[1], m_parr1, m_parr2);
 }
 
 std::vector<double> Axis::dataToPlotter(const std::vector<double>& values) const {
@@ -650,7 +796,31 @@ void Axis::drawLine(DisplayList& out) {
     if (!pen)
         return;
     pen->cap = Cap::Flat;
-    lines(out, {m_parr1}, {m_perp}, {m_parr2}, {m_perp}, *pen);
+    if (!m_broken) {
+        lines(out, {m_parr1}, {m_perp}, {m_parr2}, {m_perp}, *pen);
+        return;
+    }
+    // Veusz AxisBroken._drawAxisLine(): a triangle marks each break
+    std::vector<double> p1{m_posStarts[0]}, p2{0.};
+    const double markdirn = m_reflected ? 1 : -1;
+    for (size_t i = 1; i < m_posStarts.size() && i - 1 < m_posStops.size(); ++i) {
+        const double start = m_posStarts[i], stop = m_posStops[i - 1];
+        p1.insert(p1.end(), {stop, (start + stop) * 0.5, start});
+        p2.insert(p2.end(), {0, markdirn * (start - stop) * 0.5, 0});
+    }
+    p1.push_back(m_posStops.back());
+    p2.push_back(0.);
+    const double delta = m_horizontal ? m_bounds.right() - m_bounds.left()
+                                      : m_bounds.top() - m_bounds.bottom();
+    const double minv = m_horizontal ? m_bounds.left() : m_bounds.bottom();
+    for (double& v : p1)
+        v = v * delta + minv;
+    for (double& v : p2)
+        v = v * delta + m_perp;
+    const QPolygonF poly = m_horizontal ? polygonFrom({&p1, &p2}) : polygonFrom({&p2, &p1});
+    QPainterPath path;
+    path.addPolygon(poly);
+    out.strokePath(path, *pen);
 }
 
 void Axis::drawTicks(DisplayList& out, const QString& name, const std::vector<double>& coords,
@@ -709,10 +879,22 @@ void Axis::drawGrid(DisplayList& out, const QRectF& bounds, bool onTop) {
                   std::vector<double>(coords.size(), m_perp2), *pen);
         }
     };
-    if (!minorHide)
-        gridLines(minor, m_minor);
-    if (!majorHide)
-        gridLines(major, m_major);
+    if (!m_broken) {
+        if (!minorHide)
+            gridLines(minor, m_minor);
+        if (!majorHide)
+            gridLines(major, m_major);
+    } else {
+        // Veusz AxisBroken.drawGrid(): those of each part
+        for (size_t i = 0; i < m_breakStarts.size(); ++i) {
+            switchBreak(i, bounds);
+            if (!minorHide)
+                gridLines(minor, m_breakMinor[i]);
+            if (!majorHide)
+                gridLines(major, m_breakMajor[i]);
+        }
+        switchBreak(std::nullopt, bounds);
+    }
     out.endClip();
 }
 
@@ -734,11 +916,6 @@ void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRec
         return;
     computePlottedRange();
     const SettingsGroup& s = m_w.settings();
-    std::vector<double> coords, minorCoords;
-    for (double v : m_major)
-        coords.push_back(toPlotter(v));
-    for (double v : m_minor)
-        minorCoords.push_back(toPlotter(v));
 
     double sign = 1;
     if (!m_horizontal)
@@ -748,14 +925,23 @@ void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRec
 
     if (!settingBool(s, QStringLiteral("Line/hide")))
         drawLine(out);
-    if (!settingBool(s, QStringLiteral("MinorTicks/hide")))
-        drawTicks(out, QStringLiteral("MinorTicks"), minorCoords, false);
-    m_deltaAxis = 0;
-    if (!settingBool(s, QStringLiteral("MajorTicks/hide")))
-        drawTicks(out, QStringLiteral("MajorTicks"), coords, true);
 
     std::deque<TextRenderer> texts; // the label first
-    const bool suppress = suppressText(bounds, outer);
+    bool suppress = false;
+    // the ticks and their labels (of each part of a broken axis, Veusz
+    // AxisBroken._axisDraw())
+    auto ticks = [&](const std::vector<double>& majorVals, const std::vector<double>& minorVals) {
+    std::vector<double> coords, minorCoords;
+    for (double v : majorVals)
+        coords.push_back(toPlotter(v));
+    for (double v : minorVals)
+        minorCoords.push_back(toPlotter(v));
+    m_deltaAxis = 0;
+    if (!settingBool(s, QStringLiteral("MinorTicks/hide")))
+        drawTicks(out, QStringLiteral("MinorTicks"), minorCoords, false);
+    if (!settingBool(s, QStringLiteral("MajorTicks/hide")))
+        drawTicks(out, QStringLiteral("MajorTicks"), coords, true);
+    suppress = suppressText(bounds, outer);
 
     // Veusz _drawTickLabels()
     const SettingsGroup& tl = group(m_w, QStringLiteral("TickLabels"));
@@ -787,7 +973,7 @@ void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRec
         } else {
             for (size_t i = 0; i < coords.size(); ++i)
                 ticklabels.emplace_back(
-                    coords[i], formatNumber(m_major[i] * scale, format, m_ctx.decimalPoint()));
+                    coords[i], formatNumber(majorVals[i] * scale, format, m_ctx.decimalPoint()));
         }
         for (const auto& [parlposn, text] : ticklabels) {
             const double x = m_horizontal ? parlposn : perpposn;
@@ -804,6 +990,21 @@ void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRec
             texts.push_back(std::move(r));
         }
         m_deltaAxis += 2 * spacing + maxdim;
+    }
+    };
+    if (!m_broken) {
+        ticks(m_major, m_minor);
+    } else {
+        double maxDelta = 0;
+        for (size_t i = 0; i < m_breakStarts.size(); ++i) {
+            switchBreak(i, bounds);
+            if (m_range[0] == m_range[1])
+                continue;
+            ticks(m_breakMajor[i], m_breakMinor[i]);
+            maxDelta = std::max(maxDelta, m_deltaAxis);
+        }
+        switchBreak(std::nullopt, bounds);
+        m_deltaAxis = maxDelta;
     }
 
     // Veusz _drawAxisLabel()
@@ -892,13 +1093,34 @@ void Axis::drawAutoMirror(DisplayList& out, const QRectF& bounds, const std::vec
         return;
     updateLocation(bounds);
     computePlottedRange();
+    const double other = settingNumber(s, QStringLiteral("otherPosition"), 0);
+    const double otheredge = other < 0.5 ? 1.0 : 0.0;
+    if (m_broken) {
+        // Veusz AxisBroken._drawAutoMirrorTicks(): the ticks of each part
+        updateLocation(bounds, otheredge);
+        if (!settingBool(s, QStringLiteral("Line/hide")))
+            drawLine(out);
+        for (size_t i = 0; i < m_breakStarts.size(); ++i) {
+            switchBreak(i, bounds, otheredge);
+            std::vector<double> coords, minorCoords;
+            for (double v : m_breakMajor[i])
+                coords.push_back(toPlotter(v));
+            for (double v : m_breakMinor[i])
+                minorCoords.push_back(toPlotter(v));
+            if (!settingBool(s, QStringLiteral("MinorTicks/hide")))
+                drawTicks(out, QStringLiteral("MinorTicks"), minorCoords, false);
+            if (!settingBool(s, QStringLiteral("MajorTicks/hide")))
+                drawTicks(out, QStringLiteral("MajorTicks"), coords, true);
+        }
+        switchBreak(std::nullopt, bounds);
+        return;
+    }
     std::vector<double> coords, minorCoords;
     for (double v : m_major)
         coords.push_back(toPlotter(v));
     for (double v : m_minor)
         minorCoords.push_back(toPlotter(v));
-    const double other = settingNumber(s, QStringLiteral("otherPosition"), 0);
-    updateLocation(bounds, other < 0.5 ? 1.0 : 0.0);
+    updateLocation(bounds, otheredge);
     if (!settingBool(s, QStringLiteral("Line/hide")))
         drawLine(out);
     if (!settingBool(s, QStringLiteral("MinorTicks/hide")))

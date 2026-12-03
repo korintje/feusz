@@ -724,7 +724,7 @@ private:
                     a->drawAutoMirror(m_out, b, allAxes);
                 }
             } else {
-                draw(c, b, outer);
+                drawOnBrokenAxes(c, b, outer);
             }
         }
         for (Axis* a : axes)
@@ -735,6 +735,34 @@ private:
                 a->drawAutoMirror(m_out, b, allAxes);
             }
         }
+    }
+
+    // Veusz Graph.draw(): a plotter on broken axes is drawn for each part
+    // of them in turn (by name), the axes switched to it
+    void drawOnBrokenAxes(const Widget& c, const Bounds& b, const Bounds& outer) {
+        std::map<QString, Axis*> broken;
+        if (isPlotter(c))
+            for (const QString& name : plotterAxes(c))
+                if (const Widget* aw = lookupAxis(c, name))
+                    if (Axis* a = axisFor(*aw); a->isBroken() && drawableAxis(*aw)) {
+                        a->computePlottedRange();
+                        broken[aw->name()] = a;
+                    }
+        std::vector<Axis*> axes;
+        for (const auto& [name, a] : broken)
+            axes.push_back(a);
+        std::function<void(size_t)> iterate = [&](size_t k) {
+            if (k == axes.size()) {
+                draw(c, b, outer);
+                return;
+            }
+            for (size_t i = 0; i < axes[k]->breakCount(); ++i) {
+                axes[k]->switchBreak(i, b);
+                iterate(k + 1);
+            }
+            axes[k]->switchBreak(std::nullopt, b);
+        };
+        iterate(0);
     }
 
     void drawGraphFrame(const SettingsGroup& s, const Bounds& b) {
