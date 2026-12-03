@@ -3,9 +3,11 @@
 
 #include "render/clip.h"
 
+#include <QHash>
 #include <QPolygonF>
 #include <QTransform>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 
@@ -194,6 +196,85 @@ void plotMarkers(DisplayList& out, const std::vector<double>& x, const std::vect
         out.drawPath(p.translated(pt), fill, s);
         last = pt;
     }
+}
+
+void plotLines(DisplayList& out, const std::vector<double>& x1, const std::vector<double>& y1,
+               const std::vector<double>& x2, const std::vector<double>& y2, const Stroke& stroke,
+               const QRectF& clip) {
+    const double lw = stroke.width;
+    const QRectF c = clip.adjusted(-lw, -lw, lw, lw);
+    const size_t n = std::min({x1.size(), y1.size(), x2.size(), y2.size()});
+    QPainterPath p;
+    for (size_t i = 0; i < n; ++i) {
+        QPointF a(x1[i], y1[i]), b(x2[i], y2[i]);
+        if (clipLine(c, a, b)) {
+            p.moveTo(a);
+            p.lineTo(b);
+        }
+    }
+    if (!p.isEmpty())
+        out.strokePath(p, stroke);
+}
+
+namespace {
+
+// Veusz arrow_translate: the marker drawn for each arrow code
+QString arrowMarker(const QString& arrow) {
+    static const QHash<QString, QString> t{
+        {QStringLiteral("none"), QStringLiteral("none")},
+        {QStringLiteral("arrow"), QStringLiteral("_arrow")},
+        {QStringLiteral("arrownarrow"), QStringLiteral("_arrownarrow")},
+        {QStringLiteral("arrowtriangle"), QStringLiteral("_arrowtriangle")},
+        {QStringLiteral("arrowreverse"), QStringLiteral("_arrowreverse")},
+        {QStringLiteral("linearrow"), QStringLiteral("_linearrow")},
+        {QStringLiteral("linearrowreverse"), QStringLiteral("_linearrowreverse")},
+        {QStringLiteral("bar"), QStringLiteral("linevert")},
+        {QStringLiteral("linecross"), QStringLiteral("linecross")},
+        {QStringLiteral("asterisk"), QStringLiteral("asterisk")},
+        {QStringLiteral("circle"), QStringLiteral("circle")},
+        {QStringLiteral("square"), QStringLiteral("square")},
+        {QStringLiteral("diamond"), QStringLiteral("diamond")},
+        {QStringLiteral("lineup"), QStringLiteral("lineup")},
+        {QStringLiteral("linedown"), QStringLiteral("linedown")},
+        {QStringLiteral("lineextend"), QStringLiteral("lineright")},
+    };
+    return t.value(arrow, QStringLiteral("none"));
+}
+
+// Veusz plotMarker() under the painter transform `t`
+void arrowMarker(DisplayList& out, const QTransform& t, const QString& name, double size,
+                 double px, const Stroke& pen, const std::optional<Fill>& fill) {
+    if (name == QLatin1String("none"))
+        return;
+    const auto shape = markerShape(name, size, pen.width);
+    if (!shape)
+        return;
+    Stroke s = pen;
+    s.join = Join::Miter;
+    out.drawPath(t.map(shape->path.translated(px, 0)), shape->fill ? fill : std::nullopt, s);
+}
+
+} // namespace
+
+void plotLineArrow(DisplayList& out, double x, double y, double length, double angle,
+                   double arrowSize, const QString& left, const QString& right,
+                   const Stroke& line, const std::optional<Fill>& fill) {
+    QTransform t;
+    t.translate(x, y);
+    t.rotate(angle);
+    Stroke arrowPen = line; // solid
+    arrowPen.dashes.clear();
+    arrowPen.dashOffset = 0;
+    arrowMarker(out, t, arrowMarker(right), arrowSize, length, arrowPen, fill);
+    QTransform mirrored = t;
+    mirrored.scale(-1, 1);
+    arrowMarker(out, mirrored, arrowMarker(left), arrowSize, 0, arrowPen, fill);
+    Stroke linePen = line;
+    linePen.cap = Cap::Flat;
+    QPainterPath p;
+    p.moveTo(0, 0);
+    p.lineTo(length, 0);
+    out.strokePath(t.map(p), linePen);
 }
 
 } // namespace feusz::render

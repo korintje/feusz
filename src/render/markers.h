@@ -47,4 +47,17 @@ void plotMarkers(DisplayList& out, const std::vector<double>& x, const std::vect
                  const MarkerStyle& style, const std::optional<QRectF>& clip = std::nullopt,
                  const std::vector<double>* scaling = nullptr, bool scaleLine = true);
 
+// Veusz qtloops plotLinesToPainter(): the lines (x1, y1)-(x2, y2) within
+// `clip` grown by the line width
+void plotLines(DisplayList& out, const std::vector<double>& x1, const std::vector<double>& y1,
+               const std::vector<double>& x2, const std::vector<double>& y2, const Stroke& stroke,
+               const QRectF& clip);
+
+// Veusz plotLineArrow(): a line from (x, y) of `length` at `angle`
+// degrees (clockwise) with the arrow (Veusz ArrowCodes) `right` at its far
+// end and `left` reversed at its start, `arrowSize` large
+void plotLineArrow(DisplayList& out, double x, double y, double length, double angle,
+                   double arrowSize, const QString& left, const QString& right,
+                   const Stroke& line, const std::optional<Fill>& fill);
+
 } // namespace feusz::render
