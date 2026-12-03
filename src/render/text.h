@@ -15,6 +15,10 @@
 #include <memory>
 #include <optional>
 
+namespace feusz {
+class Document;
+} // namespace feusz
+
 namespace feusz::render {
 
 class Context;
@@ -73,6 +77,13 @@ private:
 };
 
 struct TextPart; // the parsed markup
+
+// Veusz _StdRenderer._initText(): "%{{ expr }}%" in `text` replaced by the
+// value of expr, evaluated in the document's context
+QString expandTextExpressions(const Document& doc, const QString& text);
+// Whether text expressions can be evaluated (not without Python): callers
+// that cannot draw them report it instead
+bool canExpandTextExpressions();
 
 // Veusz utils.Renderer (_StdRenderer): text at (x, y) aligned by
 // alignH/alignV (-1 left/bottom, 0 centre, 1 right/top) and rotated by

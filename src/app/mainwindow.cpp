@@ -297,6 +297,7 @@ bool MainWindow::saveFile(const QString& filename) {
     }
     m_doc->setModified(false);
     m_filename = QFileInfo(filename).absoluteFilePath();
+    m_doc->setFileName(m_filename);
     updateTitle();
     statusBar()->showMessage(tr("Saved %1").arg(QFileInfo(filename).fileName()), 4000);
     return true;

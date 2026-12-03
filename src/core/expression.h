@@ -94,6 +94,12 @@ public:
     virtual Grid evaluate2D(const Document& doc, const QString& kind, const QVariantList& args,
                             QStringList& log) = 0;
 
+    // Veusz _StdRenderer._expandExpr(): the text of `expr` (from
+    // "%{{ expr }}%" in a label) evaluated in the document's context with
+    // Veusz' text functions (DATA, SETTING, BASENAME, ...), or Veusz'
+    // "* Evaluation error ... *" text.
+    virtual QString evaluateText(const Document& doc, const QString& expr) = 0;
+
     // Dataset plugins (Veusz DatasetPlugin and DatasetPluginManager).
     virtual bool hasDatasetPlugin(const QString& name) = 0;
     struct PluginOutput {

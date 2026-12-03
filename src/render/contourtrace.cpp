@@ -85,7 +85,7 @@ std::vector<ContourLine> ContourTracer::lines(double level) const {
             for (int k = 0; k < 4; ++k) {
                 const auto& c = kCorner[size_t(k)];
                 const double v = z(i + size_t(c[0]), j + size_t(c[1]));
-                above[size_t(k)] = v >= level;
+                above[size_t(k)] = v > level;
                 sum += v;
             }
             // exits (above to below going anticlockwise) and entries
