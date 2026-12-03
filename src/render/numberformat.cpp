@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/numberformat.h"
 
+#include "core/dates.h"
+
 #include "core/pyrepr.h"
 
 #include <QRegularExpression>
@@ -179,8 +181,18 @@ QString formatNumber(double num, const QString& format, QChar dp) {
                 item = formatGeneral(num, farg, dp);
             else if (ftype == QLatin1String("VE"))
                 item = formatEngineering(num, farg, dp);
-            else
-                item = kFormatError; // dates: not yet
+            else if (ftype.startsWith(QLatin1String("VD"))) {
+                // dates (Veusz floatToDateTime(), then strftime)
+                const auto d = floatToDateParts(num);
+                if (!d)
+                    item = kFormatError;
+                else if (ftype == QLatin1String("VDVS"))
+                    item = standardFormat(d->second + d->microsecond * 1e-6, QString(),
+                                          QLatin1Char('g'), QLatin1Char('.'));
+                else
+                    item = strftime(*d, QLatin1Char('%') + ftype.mid(2));
+            } else
+                item = kFormatError;
             item.replace(QLatin1Char('-'), kMinus);
         } else if (ftype == QLatin1String("%")) {
             item = QStringLiteral("%");

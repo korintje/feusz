@@ -16,7 +16,7 @@ runtime.
 > Python programs, and a GUI shell exist. Rendering has begun: pages
 > are drawn into display lists, shown in the GUI and exported to PDF,
 > SVG and bitmaps; so far pages, grids, graph frames, text, numeric
-> axes, xy plots (markers, lines, fills, error bars), functions, bar charts, text labels, keys and label axes are drawn, checked
+> axes, xy plots (markers, lines, fills, error bars), functions, bar charts, text labels, keys, and label and date axes are drawn, checked
 > against Veusz' own self-test output (other plotters are next).
 > Feusz is not usable for real work yet.
 
