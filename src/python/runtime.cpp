@@ -493,7 +493,8 @@ public:
     }
 
     Column evaluateFunction(const Document& doc, const QString& expr, const QString& variable,
-                            const Column& values, QStringList& log) override {
+                            const Column& values, QStringList& log,
+                            const std::vector<std::pair<QString, double>>& constants) override {
         QString error;
         if (!initialize(&error))
             throw Error(QStringLiteral("Python is not available: %1").arg(error));
@@ -501,10 +502,13 @@ public:
         nb::tuple r;
         try {
             const nb::bytes in(values.data(), values.size() * sizeof(double));
+            nb::list consts;
+            for (const auto& [name, value] : constants)
+                consts.append(nb::make_tuple(toPyStr(name), value));
             r = nb::borrow<nb::tuple>(driverFunction("evaluate_function")(
                 toPyStr(expr), toPyStr(variable), in,
                 customList(doc, Document::CustomKind::Import),
-                customList(doc, Document::CustomKind::Definition), doc.isTrusted()));
+                customList(doc, Document::CustomKind::Definition), doc.isTrusted(), consts));
         } catch (const nb::python_error& e) {
             throw Error(QString::fromUtf8(e.what()));
         }
