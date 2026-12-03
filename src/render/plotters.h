@@ -59,6 +59,12 @@ struct PlotData {
 std::optional<PlotData> plotData(const Document& doc, const Setting* setting, bool& unknown);
 bool settingEmpty(const Setting* setting);
 
+// Veusz Datasets.getData(): the numeric 1D datasets named by the setting
+// `name` of `plotter`. nullopt if Feusz cannot know them (computed by
+// Python, which this build lacks).
+std::optional<std::vector<PlotData>> namedDatasets(const Document& doc, const Widget& plotter,
+                                                   const QString& name);
+
 // Veusz page.defaultrange: no data yet
 constexpr std::array<double, 2> kDefaultRange{1e99, -1e99};
 

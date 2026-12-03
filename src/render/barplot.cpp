@@ -36,37 +36,6 @@ QString direction(const Widget& bar) {
     return settingString(bar.settings(), QStringLiteral("direction"), QStringLiteral("vertical"));
 }
 
-// Veusz Datasets.getData() for `lengths`: the numeric 1D datasets named.
-// nullopt if Feusz cannot know them (computed by Python, which this build
-// does not have).
-std::optional<std::vector<PlotData>> lengths(const Document& doc, const Widget& bar) {
-    const Setting* st = bar.settings().setting(QStringLiteral("lengths"));
-    QStringList names;
-    if (st) {
-        const QVariant v = st->value();
-        QVariantList items;
-        if (v.typeId() == QMetaType::QString)
-            names << v.toString();
-        else if (pySequence(v, &items))
-            for (const QVariant& n : items)
-                names << n.toString();
-    }
-    std::vector<PlotData> out;
-    for (const QString& name : names) {
-        const auto d = doc.dataset(name);
-        if (!d)
-            continue;
-        if (!expressionEvaluator() && std::dynamic_pointer_cast<const DerivedDataset>(d))
-            return std::nullopt;
-        const auto e = doc.evaluated(name);
-        const auto* d1 = dynamic_cast<const Dataset1D*>(e.get());
-        if (!d1 || e->dataType() != QLatin1String("numeric") || e->dimensions() != 1)
-            continue;
-        out.push_back(PlotData{d1->data(), d1->serr(), d1->nerr(), d1->perr()});
-    }
-    return out;
-}
-
 // numpy.nan_to_num()
 Vec nanToNum(const Vec& v) {
     Vec out(v);
@@ -145,7 +114,7 @@ public:
         bool unknown = false;
         if (!settingEmpty(posnSetting))
             positions = plotData(doc, posnSetting, unknown);
-        const auto lens = lengths(doc, m_w);
+        const auto lens = namedDatasets(doc, m_w, QStringLiteral("lengths"));
         if (unknown || !lens)
             return QStringLiteral("bar (data needs Python)");
         if (lens->empty())
@@ -495,7 +464,7 @@ bool barRange(const Document& doc, const Widget& bar, const QString& dep,
     const SettingsGroup& s = bar.settings();
     const bool horz = direction(bar) == QLatin1String("horizontal");
     if ((horz && dep == QLatin1String("sx")) || (!horz && dep == QLatin1String("sy"))) {
-        const auto data = lengths(doc, bar);
+        const auto data = namedDatasets(doc, bar, QStringLiteral("lengths"));
         if (!data)
             return false;
         if (settingString(s, QStringLiteral("mode"), QStringLiteral("grouped")) ==
@@ -533,7 +502,7 @@ bool barRange(const Document& doc, const Widget& bar, const QString& dep,
                 widen(range, (*r)[0], (*r)[1]);
         return !unknown;
     }
-    const auto data = lengths(doc, bar);
+    const auto data = namedDatasets(doc, bar, QStringLiteral("lengths"));
     if (!data)
         return false;
     if (!data->empty()) {
@@ -546,7 +515,7 @@ bool barRange(const Document& doc, const Widget& bar, const QString& dep,
 }
 
 int barAutoColors(const Document& doc, const Widget& bar) {
-    const auto data = lengths(doc, bar);
+    const auto data = namedDatasets(doc, bar, QStringLiteral("lengths"));
     return data ? int(data->size()) : 0;
 }
 
@@ -580,7 +549,7 @@ bool barAxisLabels(const Context& ctx, const Widget& bar, bool horizontalAxis,
     if (positions && !positions->data.empty()) {
         p = positions->data;
     } else {
-        const auto lens = lengths(doc, bar);
+        const auto lens = namedDatasets(doc, bar, QStringLiteral("lengths"));
         if (!lens)
             return false;
         if (lens->empty())
@@ -597,7 +566,7 @@ bool barAxisLabels(const Context& ctx, const Widget& bar, bool horizontalAxis,
 }
 
 int barKeyCount(const Document& doc, const Widget& bar) {
-    const auto data = lengths(doc, bar);
+    const auto data = namedDatasets(doc, bar, QStringLiteral("lengths"));
     if (!data || data->empty())
         return 0;
     return std::min(int(barKeyTexts(bar).size()), int(data->size()));
