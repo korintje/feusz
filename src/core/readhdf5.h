@@ -28,4 +28,21 @@ bool hdf5Supported();
 // was built without HDF5.
 ImportedDatasets importHdf5(const QString& filename, const Hdf5ImportParams& params);
 
+// Does the file start with the HDF5 signature? (Needs no HDF5 library.)
+bool isHdf5File(const QString& filename);
+
+// A document Veusz saved as HDF5 (.vszh5, Veusz Document.saveToHDF5File()):
+// its script, then the data of the datasets it does not define, and tags.
+struct Vszh5Document {
+    QString script;
+    QString veuszVersion;
+    std::map<QString, std::shared_ptr<const Dataset>> datasets;
+    std::map<QString, QStringList> tags; // tag -> dataset names
+};
+
+// Veusz loadHDF5Doc() without running the script. Throws feusz::Error if
+// the file is not a Veusz document, is of a newer format, cannot be read,
+// or Feusz was built without HDF5.
+Vszh5Document readVszh5Document(const QString& filename);
+
 } // namespace feusz

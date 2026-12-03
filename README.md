@@ -8,7 +8,8 @@ from scratch as a **C++20 / Qt 6** application with an **embedded Python**
 runtime.
 
 > **Status: early development.** The document model, the Veusz-compatible
-> command interface, loading and saving of `.vsz`/`.fsz` documents, static
+> command interface, loading and saving of `.vsz`/`.fsz` documents (and
+> loading of Veusz' HDF5 documents, `.vszh5`), static
 > datasets (numbers with errors, text, dates, ranges, 2D and n-dimensional
 > data), data files linked from text, CSV, 2D, nD, FITS and HDF5 imports, Veusz' import
 > plugins for QDP, Numpy, binary and Gnuplot 2D files, 1D and 2D

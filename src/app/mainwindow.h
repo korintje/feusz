@@ -34,6 +34,10 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
+    // Plan §7.1: Save writes only .fsz files in place; for other files
+    // (Veusz' .vsz and .vszh5) it asks, suggesting this .fsz name.
+    static bool savesInPlace(const QString& filename);
+    static QString suggestedSaveName(const QString& filename);
     // Exports the page shown to `filename` (format by extension); returns
     // an empty string on success, otherwise the problem.
     QString exportPage(const QString& filename);

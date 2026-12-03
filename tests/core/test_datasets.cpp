@@ -399,6 +399,12 @@ private slots:
         QVERIFY(!r.warnings.isEmpty());
         QVERIFY(dataSaveText(doc).contains(
             QStringLiteral("ImportFileHDF5('hdftest.hdf5', ['/nd'], linked=True)")));
+        // a document saved as HDF5 cannot be opened, and says why
+        Document h5;
+        const LoadResult r2 =
+            loadDocumentFile(h5, QStringLiteral(FEUSZ_SELFTEST_DIR "/hdf5_doc.vszh5"));
+        QVERIFY(!r2.ok);
+        QVERIFY2(r2.error.contains(QLatin1String("without HDF5")), qPrintable(r2.error));
     }
 
     void importUndoRedo() {
