@@ -18,6 +18,7 @@
 #include "core/widget.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
@@ -358,38 +359,74 @@ private:
                                              : std::optional<std::array<double, 2>>(r));
             ranges.erase(axis);
         };
+        // Veusz plotter.getRange(): false if Feusz cannot know it
+        auto plotterRangeOf = [&](const Widget* axis, const Widget& plotter, const QString& dep,
+                                  std::array<double, 2>& range) {
+            bool known = true;
+            if (plotter.typeName() == QLatin1String("function")) {
+                const auto req = requiredAxes(plotter);
+                const Widget* var = lookupAxis(plotter, req.front().second);
+                if (var && (!isAxisWidget(*var) || m_unknownRange.count(var) ||
+                            !axisFor(*var)->unsupported().isEmpty()))
+                    known = false;
+                else if (var)
+                    known = functionRange(m_ctx.document(), plotter, *axisFor(*var),
+                                          axisFor(*axis)->log(), range);
+            } else if (plotter.typeName() == QLatin1String("bar")) {
+                known = barRange(m_ctx.document(), plotter, dep, range);
+            } else if (plotter.typeName() == QLatin1String("vectorfield")) {
+                known = vectorFieldRange(m_ctx.document(), plotter, dep, range);
+            } else if (plotter.typeName() == QLatin1String("image")) {
+                known = imageRange(m_ctx.document(), plotter, dep, range);
+            } else {
+                known = plotterRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(), range);
+            }
+            return known;
+        };
         // Veusz _updateRangeFromPlotter()
         auto rangeFromPlotter = [&](const Widget* axis, const Widget& plotter, const QString& dep) {
             if (isLinkedAxis(*axis)) {
-                // the range would go through the inverse of the function
-                if (const Widget* real = resolveLinkedAxis(axis))
-                    m_unknownRange[real] = QStringLiteral("axis-function");
+                // the range through the inverse of the function(s), to the
+                // real axis
+                const Widget* real = resolveLinkedAxis(axis);
+                if (!real)
+                    return;
+                std::array<double, 2> therange = kDefaultRange;
+                if (!plotterRangeOf(axis, plotter, dep, therange) ||
+                    !axisFor(*axis)->unsupported().isEmpty()) {
+                    m_unknownRange[real] = plotter.typeName();
+                    return;
+                }
+                if (therange == kDefaultRange)
+                    return;
+                std::optional<std::vector<double>> r = std::vector<double>{therange[0], therange[1]};
+                std::set<const Widget*> loopcheck;
+                const Widget* a = axis;
+                while (a && isLinkedAxis(*a)) {
+                    loopcheck.insert(a);
+                    if (r)
+                        r = axisFor(*a)->invertFunctionVals(*r);
+                    a = linkedAxis(*a);
+                    if (loopcheck.count(a))
+                        a = nullptr;
+                }
+                const auto it = a ? ranges.find(a) : ranges.end();
+                if (it != ranges.end() && r) {
+                    // numpy nanmin(), nanmax()
+                    auto nanmin = [](double x, double y) {
+                        return std::isnan(x) ? y : std::isnan(y) ? x : std::min(x, y);
+                    };
+                    auto nanmax = [](double x, double y) {
+                        return std::isnan(x) ? y : std::isnan(y) ? x : std::max(x, y);
+                    };
+                    it->second = {nanmin(it->second[0], (*r)[0]), nanmax(it->second[1], (*r)[1])};
+                }
                 return;
             }
             const auto it = ranges.find(axis);
             if (it == ranges.end())
                 return;
-            bool known = true;
-            if (plotter.typeName() == QLatin1String("function")) {
-                const auto req = requiredAxes(plotter);
-                const Widget* var = lookupAxis(plotter, req.front().second);
-                if (var && (var->typeName() != QLatin1String("axis") || m_unknownRange.count(var) ||
-                            !axisFor(*var)->unsupported().isEmpty()))
-                    known = false;
-                else if (var)
-                    known = functionRange(m_ctx.document(), plotter, *axisFor(*var),
-                                          axisFor(*axis)->log(), it->second);
-            } else if (plotter.typeName() == QLatin1String("bar")) {
-                known = barRange(m_ctx.document(), plotter, dep, it->second);
-            } else if (plotter.typeName() == QLatin1String("vectorfield")) {
-                known = vectorFieldRange(m_ctx.document(), plotter, dep, it->second);
-            } else if (plotter.typeName() == QLatin1String("image")) {
-                known = imageRange(m_ctx.document(), plotter, dep, it->second);
-            } else {
-                known = plotterRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(),
-                                     it->second);
-            }
-            if (!known)
+            if (!plotterRangeOf(axis, plotter, dep, it->second))
                 m_unknownRange[axis] = plotter.typeName();
         };
         // Veusz processWidgetDeps()
@@ -473,8 +510,11 @@ private:
 
     Axis* axisFor(const Widget& w) {
         auto it = m_axes.find(&w);
-        if (it == m_axes.end())
+        if (it == m_axes.end()) {
             it = m_axes.emplace(&w, std::make_unique<Axis>(m_ctx, w)).first;
+            if (const Widget* l = linkedAxis(w))
+                it->second->setLink(axisFor(*l));
+        }
         return it->second.get();
     }
 
@@ -642,8 +682,14 @@ private:
             if (Axis* a = drawableAxis(*it->second))
                 axes.push_back(a);
         }
-        for (Axis* a : axes)
-            a->drawGrid(m_out, b, false);
+        // (Veusz places all of them first, in that order: a linked
+        // function axis uses its link's place)
+        for (Axis* a : allAxes) {
+            a->updateLocation(b);
+            a->computePlottedRange();
+            if (std::find(axes.begin(), axes.end(), a) != axes.end())
+                a->drawGrid(m_out, b, false);
+        }
 
         numberAutoColors(graph);
         std::set<const Axis*> drawn;
