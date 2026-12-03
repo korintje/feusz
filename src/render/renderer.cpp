@@ -306,8 +306,12 @@ private:
         std::map<const Widget*, const Widget*> toLinked; // axis -> axis-function linked to it
 
         // Veusz recursivePlotterSearch()
+        std::map<const Widget*, std::vector<const Widget*>> axisPlotters;
         std::function<void(const Widget&)> search = [&](const Widget& w) {
             if (isPlotter(w)) {
+                for (const QString& name : plotterAxes(w))
+                    if (const Widget* axis = lookupAxis(w, name))
+                        axisPlotters[axis].push_back(&w);
                 for (const auto& [axname, dep] : affectedAxes(w)) {
                     const Widget* axis = lookupAxis(w, axname);
                     const Widget* resolved = axis ? resolveLinkedAxis(axis) : nullptr;
@@ -429,6 +433,30 @@ private:
         for (const Widget* axis : rangeOrder)
             if (ranges.count(axis))
                 updateAxisAutoRange(axis);
+
+        // Veusz generateLabelLabels()
+        for (const auto& [axisWidget, plotters] : axisPlotters) {
+            if (axisWidget->typeName() != QLatin1String("axis"))
+                continue;
+            Axis* axis = axisFor(*axisWidget);
+            if (!axis->labelMode())
+                continue;
+            std::vector<std::pair<double, QString>> labels;
+            for (const Widget* p : plotters) {
+                bool known = true;
+                if (p->typeName() == QLatin1String("bar"))
+                    known = barAxisLabels(m_ctx, *p, axis->horizontal(), labels);
+                else if (p->typeName() == QLatin1String("xy"))
+                    known = xyAxisLabels(m_ctx, *p, axis->horizontal(), labels);
+                else if (p->typeName() != QLatin1String("function"))
+                    known = false;
+                if (!known) {
+                    m_unknownLabels[axisWidget] = p->typeName();
+                    break;
+                }
+            }
+            axis->setLabels(std::move(labels));
+        }
     }
 
     Axis* axisFor(const Widget& w) {
@@ -444,6 +472,8 @@ private:
         QString why = a->unsupported();
         if (why.isEmpty() && m_unknownRange.count(&w))
             why = QStringLiteral("axis (range from %1)").arg(m_unknownRange.at(&w));
+        if (why.isEmpty() && m_unknownLabels.count(&w))
+            why = QStringLiteral("axis (labels from %1)").arg(m_unknownLabels.at(&w));
         if (!why.isEmpty()) {
             m_skipped.insert(why);
             return nullptr;
@@ -647,6 +677,7 @@ private:
     std::set<QString> m_skipped;
     std::map<const Widget*, std::unique_ptr<Axis>> m_axes;
     std::map<const Widget*, QString> m_unknownRange;
+    std::map<const Widget*, QString> m_unknownLabels; // label-mode axis -> plotter
     std::map<const Widget*, int> m_autoIndex;
 };
 

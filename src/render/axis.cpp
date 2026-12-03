@@ -59,6 +59,7 @@ Axis::Axis(const Context& ctx, const Widget& widget) : m_ctx(ctx), m_w(widget) {
     const SettingsGroup& s = widget.settings();
     m_horizontal = settingString(s, QStringLiteral("direction"), QStringLiteral("horizontal")) ==
                    QLatin1String("horizontal");
+    m_labelMode = settingString(s, QStringLiteral("mode")) == QLatin1String("labels");
     m_log = settingBool(s, QStringLiteral("log"));
     const auto mn = floatOrAuto(s, QStringLiteral("min"));
     const auto mx = floatOrAuto(s, QStringLiteral("max"));
@@ -76,7 +77,7 @@ QString Axis::unsupported() const {
     if (m_w.typeName() != QLatin1String("axis"))
         return m_w.typeName();
     const QString mode = settingString(s, QStringLiteral("mode"), QStringLiteral("numeric"));
-    if (mode != QLatin1String("numeric"))
+    if (mode != QLatin1String("numeric") && mode != QLatin1String("labels"))
         return QStringLiteral("axis (%1 mode)").arg(mode);
     if (!settingString(s, QStringLiteral("match")).isEmpty())
         return QStringLiteral("axis (matched)");
@@ -384,10 +385,19 @@ void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRec
             format = m_autoformat;
         const double perpposn = m_perp + sign * (m_deltaAxis + spacing);
         double maxdim = 0;
-        for (size_t i = 0; i < coords.size(); ++i) {
-            const QString text = formatNumber(m_major[i] * scale, format, m_ctx.decimalPoint());
-            const double x = m_horizontal ? coords[i] : perpposn;
-            const double y = m_horizontal ? perpposn : coords[i];
+        std::vector<std::pair<double, QString>> ticklabels;
+        if (m_labelMode) {
+            for (const auto& [coord, text] : m_labels)
+                if (std::isfinite(coord) && m_range[0] <= coord && coord <= m_range[1])
+                    ticklabels.emplace_back(toPlotter(coord), text);
+        } else {
+            for (size_t i = 0; i < coords.size(); ++i)
+                ticklabels.emplace_back(
+                    coords[i], formatNumber(m_major[i] * scale, format, m_ctx.decimalPoint()));
+        }
+        for (const auto& [parlposn, text] : ticklabels) {
+            const double x = m_horizontal ? parlposn : perpposn;
+            const double y = m_horizontal ? perpposn : parlposn;
             TextRenderer r(m_ctx, font, color, x, y, text, ax, ay, angle);
             if (outer) {
                 if (!m_horizontal)

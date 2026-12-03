@@ -467,6 +467,54 @@ private slots:
         QVERIFY(texts[0]->origin.x() > 2.5 * cm + margin - 1e-9);
     }
 
+    // a "labels" axis shows the bars' labels at their positions in place
+    // of numbers; an xy plotter's labels are drawn beside its points
+    void labelAxes() {
+        const QString graph = QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('mode', 'labels')\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 10.0)\nTo('..')\n");
+        auto textsOf = [](const RenderResult& page, const QStringList& wanted) {
+            std::vector<const TextItem*> out;
+            for (const Item& item : page.list.items())
+                if (const auto* t = std::get_if<TextItem>(&item); t && wanted.contains(t->text))
+                    out.push_back(t);
+            return out;
+        };
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('l', [1, 2, 3])\n"
+                                        "SetDataText('names', ['one', 'two', 'three'])\n") +
+                             graph +
+                             QStringLiteral("Add('bar', name='b', autoadd=False)\nTo('b')\n"
+                                            "Set('lengths', ('l',))\nSet('labels', 'names')\n"))
+                    .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const auto ticks = textsOf(page, {"one", "two", "three"});
+        QCOMPARE(ticks.size(), size_t(3));
+        QVERIFY(ticks[0]->origin.x() < ticks[1]->origin.x());
+        QVERIFY(ticks[1]->origin.x() < ticks[2]->origin.x());
+        QCOMPARE(ticks[0]->origin.y(), ticks[2]->origin.y());
+        QVERIFY(textsOf(page, {"0.5", "1", "1.5"}).empty()); // no numbers
+
+        Document xy;
+        QVERIFY(loadCommandScript(xy, graph + QStringLiteral(
+            "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+            "Set('xData', [1.0, 2.0])\nSet('yData', [5.0, 5.0])\nSet('labels', 'pt')\n"
+            "Set('Label/posnVert', 'top')\n")).ok);
+        const RenderResult page2 = renderPage(xy, *pages(xy)[0]);
+        QCOMPARE(page2.skippedTypes, QStringList{});
+        // "pt" above each point; the axis labels only the first (the text
+        // is not repeated for them, as in Veusz)
+        const auto pts = textsOf(page2, {"pt"});
+        QCOMPARE(pts.size(), size_t(3));
+    }
+
     // a key lists the plotters with keys in order, one row each, in
     // the bottom right corner by default; two columns split the entries
     void keys() {

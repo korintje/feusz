@@ -2,10 +2,12 @@
 #include "render/style.h"
 
 #include "render/clip.h"
+#include "render/numberformat.h"
 
 #include "render/text.h"
 
 #include "core/customs.h"
+#include "core/dataset.h"
 #include "core/document.h"
 #include "core/pyrepr.h"
 #include "core/setting.h"
@@ -487,6 +489,30 @@ void Context::fillPath(DisplayList& out, const BrushStyle& brush, const QPainter
     }
     if (outline)
         out.strokePath(path, *outline);
+}
+
+std::optional<QStringList> datasetOrStrTexts(const Context& ctx, const Setting* st) {
+    const QString val = st ? st->value().toString() : QString();
+    const Document& doc = ctx.document();
+    if (doc.dataset(val)) {
+        const auto d = doc.evaluated(val);
+        if (!d)
+            return std::nullopt; // (computed by Python, which this build lacks)
+        if (d->dimensions() == 1) {
+            if (const auto* t = dynamic_cast<const DatasetText*>(d.get()))
+                return t->data();
+            if (d->dataType() != QLatin1String("numeric"))
+                return std::nullopt; // dates
+            const auto* d1 = dynamic_cast<const Dataset1D*>(d.get());
+            if (!d1)
+                return std::nullopt;
+            QStringList out;
+            for (double v : d1->data())
+                out << formatNumber(v, QStringLiteral("%Vg"), ctx.decimalPoint());
+            return out;
+        }
+    }
+    return QStringList{val};
 }
 
 } // namespace feusz::render

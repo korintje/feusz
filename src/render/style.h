@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QHash>
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <optional>
@@ -15,6 +16,7 @@
 
 namespace feusz {
 class Document;
+class Setting;
 class SettingsGroup;
 } // namespace feusz
 
@@ -127,5 +129,10 @@ double settingNumber(const SettingsGroup& group, const QString& name, double def
 QVariantList sequenceItems(const QVariant& v);
 // A Veusz FloatOrAuto setting: nullopt for "Auto"
 std::optional<double> floatOrAuto(const SettingsGroup& group, const QString& name);
+
+// Veusz DatasetOrStr.getData(): the values of a 1D dataset of that name
+// as text, or the text itself. nullopt if Feusz cannot show them yet
+// (dates, or data computed by Python in a build without it).
+std::optional<QStringList> datasetOrStrTexts(const Context& ctx, const Setting* setting);
 
 } // namespace feusz::render
