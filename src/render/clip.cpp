@@ -188,4 +188,42 @@ QPolygonF clipPolygon(const QPolygonF& poly, const QRectF& clip) {
     return out;
 }
 
+QPolygonF polygonFrom(const std::vector<const std::vector<double>*>& cols) {
+    QPolygonF poly;
+    QPointF last(-1e6, -1e6);
+    for (size_t row = 0;; ++row) {
+        bool any = false;
+        for (size_t c = 0; c + 1 < cols.size(); c += 2) {
+            if (row < cols[c]->size() && row < cols[c + 1]->size()) {
+                const QPointF pt((*cols[c])[row], (*cols[c + 1])[row]);
+                if (!smallDelta(pt, last)) {
+                    poly << pt;
+                    last = pt;
+                }
+                any = true;
+            }
+        }
+        if (!any)
+            return poly;
+    }
+}
+
+void addPolygonsToPath(QPainterPath& path, const std::vector<const std::vector<double>*>& cols,
+                       const std::optional<QRectF>& clip) {
+    for (size_t row = 0;; ++row) {
+        QPolygonF poly;
+        bool any = false;
+        for (size_t c = 0; c + 1 < cols.size(); c += 2) {
+            if (row < cols[c]->size() && row < cols[c + 1]->size()) {
+                poly << QPointF((*cols[c])[row], (*cols[c + 1])[row]);
+                any = true;
+            }
+        }
+        if (!any)
+            return;
+        path.addPolygon(clip ? clipPolygon(poly, *clip) : poly);
+        path.closeSubpath();
+    }
+}
+
 } // namespace feusz::render

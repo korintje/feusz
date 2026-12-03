@@ -6,6 +6,7 @@
 #include "render/boxplot.h"
 #include "render/colorbar.h"
 #include "render/functionplot.h"
+#include "render/histo.h"
 #include "render/image.h"
 #include "render/key.h"
 #include "render/vectorfield.h"
@@ -95,6 +96,7 @@ public:
         }
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
             type == QLatin1String("fit") || type == QLatin1String("boxplot") ||
+            type == QLatin1String("histo") ||
             type == QLatin1String("bar") || type == QLatin1String("vectorfield") ||
             type == QLatin1String("image")) {
             drawPlotter(w, parent);
@@ -379,6 +381,8 @@ private:
                 known = barRange(m_ctx.document(), plotter, dep, range);
             } else if (plotter.typeName() == QLatin1String("boxplot")) {
                 known = boxPlotRange(m_ctx.document(), plotter, dep, range);
+            } else if (plotter.typeName() == QLatin1String("histo")) {
+                known = histoRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(), range);
             } else if (plotter.typeName() == QLatin1String("vectorfield")) {
                 known = vectorFieldRange(m_ctx.document(), plotter, dep, range);
             } else if (plotter.typeName() == QLatin1String("image")) {
@@ -576,6 +580,8 @@ private:
             why = drawImage(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("boxplot"))
             why = drawBoxPlot(m_ctx, m_out, w, *xa, *ya, posn);
+        else if (w.typeName() == QLatin1String("histo"))
+            why = drawHisto(m_ctx, m_out, w, *xa, *ya, posn);
         else
             why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
@@ -641,6 +647,8 @@ private:
             QString why;
             if (p.typeName() == QLatin1String("function") || p.typeName() == QLatin1String("fit"))
                 drawFunctionKeySymbol(m_ctx, out, p, x, y, width, height);
+            else if (p.typeName() == QLatin1String("histo"))
+                drawHistoKeySymbol(m_ctx, out, p, x, y, width, height);
             else if (p.typeName() == QLatin1String("vectorfield"))
                 drawVectorFieldKeySymbol(m_ctx, out, p, x, y, width, height);
             else

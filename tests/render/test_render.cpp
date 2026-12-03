@@ -11,6 +11,7 @@
 #include "render/numberformat.h"
 #include "render/displaylist.h"
 #include "render/export.h"
+#include "render/histo.h"
 #include "render/painter.h"
 #include "render/renderer.h"
 #include "render/style.h"
@@ -652,6 +653,70 @@ private slots:
         QVERIFY(std::abs(boxes[0].width() - w * 0.5 * 0.75) < 1e-6);
         QCOMPARE(outliers.size(), size_t(1));
         QVERIFY(std::abs(outliers[0].center().y() - ypos(100)) < 1e-6);
+    }
+
+    // numpy.histogram(): counts and edges as numpy gives them (values from
+    // numpy 2.5)
+    void histogramBins() {
+        const std::vector<double> a{0.1, 0.5, 0.5, 1.0, 1.7, 2.2, 2.5,
+                                    3.0, 3.0, 4.75, 5.5, 7.9, 8.0, 8.0};
+        auto counts = [&](int n, const QString& estimator) {
+            const auto h = numpyHistogram(a, std::nullopt, n, estimator, std::nullopt, 0.0, 8.0);
+            return h ? h->counts : std::vector<double>{};
+        };
+        using V = std::vector<double>;
+        QCOMPARE(counts(4, {}), (V{5, 4, 2, 3}));
+        QCOMPARE(counts(0, QStringLiteral("rice")), (V{4, 5, 1, 1, 3}));
+        QCOMPARE(counts(0, QStringLiteral("sturges")), (V{4, 5, 1, 1, 3}));
+        QCOMPARE(counts(0, QStringLiteral("sqrt")), (V{5, 4, 2, 3}));
+        QCOMPARE(counts(0, QStringLiteral("fd")), (V{7, 3, 4}));
+        QCOMPARE(counts(0, QStringLiteral("scott")), (V{9, 5}));
+        QCOMPARE(counts(0, QStringLiteral("doane")), (V{4, 3, 2, 1, 1, 3}));
+        QCOMPARE(counts(0, QStringLiteral("auto")), (V{4, 5, 1, 1, 3}));
+        QVERIFY(!numpyHistogram(a, std::nullopt, 0, QStringLiteral("stone"), std::nullopt, 0, 8));
+
+        // given edges, weighted
+        V weights;
+        for (size_t i = 0; i < a.size(); ++i)
+            weights.push_back(double(i) * 0.5);
+        const auto e = numpyHistogram(a, weights, 0, {}, V{0, 1, 2.5, 8}, 0, 8);
+        QVERIFY(e);
+        QCOMPARE(e->counts, (V{1.5, 6.0, 38.0}));
+        // weighted, within a range
+        const auto w = numpyHistogram(a, V(a.size(), 2.0), 3, {}, std::nullopt, 0.5, 3.0);
+        QVERIFY(w);
+        QCOMPARE(w->counts, (V{6.0, 2.0, 8.0}));
+        QCOMPARE(w->edges, (V{0.5, 1.3333333333333335, 2.166666666666667, 3.0}));
+    }
+
+    // a histogram widget: the bins of its data as steps from zero
+    void histograms() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "SetData('d', [0.5, 1.5, 1.5, 2.5, 2.5, 2.5])\n"
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis', name='x', autoadd=False)\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 4.0)\nTo('..')\n"
+            "Add('histo', name='h', autoadd=False)\nTo('h')\n"
+            "Set('data', 'd')\nSet('numbins', 3)\nSet('color', 'red')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const double h = 50 * 72 / 25.4;
+        std::vector<QPointF> line;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && !p->fill && p->stroke && p->stroke->color == QColor(Qt::red))
+                for (int i = 0; i < p->path.elementCount(); ++i)
+                    line.push_back(p->path.elementAt(i));
+        // steps at 1, 2 and 3 counts across the bins
+        QCOMPARE(line.size(), size_t(6));
+        for (size_t i = 0; i < 6; ++i)
+            QVERIFY(std::abs(line[i].y() - (h - double(i / 2 + 1) / 4 * h)) < 1e-6);
     }
 
     // function axes: values are a function of t, the value of a linked

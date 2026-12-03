@@ -11,6 +11,7 @@ add_library(feusz_render STATIC
     axis.h axis.cpp
     plotters.h plotters.cpp
     clip.h clip.cpp
+    errorbars.h errorbars.cpp
     colormap.h colormap.cpp colormaps.inc
     data2d.h data2d.cpp
     image.h image.cpp
@@ -19,6 +20,7 @@ add_library(feusz_render STATIC
     barplot.h barplot.cpp
     boxplot.h boxplot.cpp
     functionplot.h functionplot.cpp
+    histo.h histo.cpp
     key.h key.cpp
     shapes.h shapes.cpp
     textlabel.h
