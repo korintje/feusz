@@ -59,6 +59,11 @@ public:
     // direction (Veusz drawAutoMirror)
     void drawAutoMirror(DisplayList& out, const QRectF& bounds, const std::vector<Axis*>& all);
 
+    // Veusz generateLabelLabels(): in "labels" mode, the tick labels are
+    // the plotters' labels (at positions in data coordinates)
+    bool labelMode() const { return m_labelMode; }
+    void setLabels(std::vector<std::pair<double, QString>> labels) { m_labels = std::move(labels); }
+
 private:
     void computeTicks();
     void drawLine(DisplayList& out);
@@ -80,6 +85,8 @@ private:
     bool m_computed = false;
     std::vector<double> m_major, m_minor;
     QString m_autoformat = QStringLiteral("%Vg");
+    bool m_labelMode = false;
+    std::vector<std::pair<double, QString>> m_labels;
 
     // location
     double m_parr1 = 0, m_parr2 = 0, m_perp = 0, m_perp1 = 0, m_perp2 = 0;

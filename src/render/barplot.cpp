@@ -558,6 +558,44 @@ QString drawBar(const Context& ctx, DisplayList& out, const Widget& bar, Axis& x
     return d.draw();
 }
 
+bool barAxisLabels(const Context& ctx, const Widget& bar, bool horizontalAxis,
+                   std::vector<std::pair<double, QString>>& out) {
+    const bool barsHorizontal = direction(bar) == QLatin1String("horizontal");
+    if (barsHorizontal == horizontalAxis)
+        return true;
+    const Setting* st = bar.settings().setting(QStringLiteral("labels"));
+    if (!st || st->value().toString().isEmpty())
+        return true;
+    const auto labels = datasetOrStrTexts(ctx, st);
+    if (!labels)
+        return false;
+    const Document& doc = ctx.document();
+    bool unknown = false;
+    std::optional<PlotData> positions;
+    if (!settingEmpty(bar.settings().setting(QStringLiteral("posn"))))
+        positions = plotData(doc, bar.settings().setting(QStringLiteral("posn")), unknown);
+    if (unknown)
+        return false;
+    Vec p;
+    if (positions && !positions->data.empty()) {
+        p = positions->data;
+    } else {
+        const auto lens = lengths(doc, bar);
+        if (!lens)
+            return false;
+        if (lens->empty())
+            return true;
+        size_t n = 0;
+        for (const PlotData& d : *lens)
+            n = std::max(n, d.data.size());
+        for (size_t i = 0; i < n; ++i)
+            p.push_back(double(i) + 1);
+    }
+    for (size_t i = 0; i < std::min(size_t(labels->size()), p.size()); ++i)
+        out.emplace_back(p[i], (*labels)[qsizetype(i)]);
+    return true;
+}
+
 int barKeyCount(const Document& doc, const Widget& bar) {
     const auto data = lengths(doc, bar);
     if (!data || data->empty())

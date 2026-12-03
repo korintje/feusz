@@ -6,6 +6,7 @@
 #include "render/markers.h"
 #include "render/plotters.h"
 #include "render/style.h"
+#include "render/text.h"
 
 #include "core/setting.h"
 #include "core/widget.h"
@@ -93,8 +94,6 @@ public:
         : m_ctx(ctx), m_out(out), m_w(w), m_s(w.settings()), m_xa(xa), m_ya(ya), m_posn(posn) {}
 
     QString unsupported() const {
-        if (!settingString(m_s, QStringLiteral("labels")).isEmpty())
-            return QStringLiteral("xy (labels)");
         if (!settingEmpty(m_s.setting(QStringLiteral("scalePoints"))))
             return QStringLiteral("xy (scaled points)");
         if (const SettingsGroup* c = m_s.group(QStringLiteral("Color")))
@@ -136,6 +135,22 @@ public:
         if (empty(xv) || empty(yv))
             return {};
 
+        // the labels, repeated for every point
+        QStringList texts;
+        if (const Setting* lst = m_s.setting(QStringLiteral("labels"));
+            lst && !lst->value().toString().isEmpty()) {
+            const auto t = datasetOrStrTexts(m_ctx, lst);
+            if (!t)
+                return QStringLiteral("xy (labels of dates)");
+            const qsizetype length = qsizetype(std::min(xv->data.size(), yv->data.size()));
+            if (!t->isEmpty())
+                for (qsizetype i = 0; i < length; ++i)
+                    texts << (*t)[i % t->size()];
+            for (const QString& text : texts)
+                if (text.contains(QLatin1String("%{{")))
+                    return QStringLiteral("xy (labels with an expression)");
+        }
+
         // Veusz clipAxesBounds()
         m_xa->updateLocation(m_posn);
         m_ya->updateLocation(m_posn);
@@ -153,8 +168,15 @@ public:
             bad[i] = xv->invalid(i) || yv->invalid(i);
             anyBad = anyBad || bad[i];
         }
+        auto textsOf = [&](const std::vector<size_t>& rows) {
+            QStringList out;
+            for (size_t r : rows)
+                if (qsizetype(r) < texts.size())
+                    out << texts[qsizetype(r)];
+            return out;
+        };
         if (!anyBad) {
-            drawPart(*xv, *yv);
+            drawPart(*xv, *yv, texts);
         } else if (settingString(m_s, QStringLiteral("nanHandling"), QStringLiteral("break-on")) ==
                    QLatin1String("break-on")) {
             size_t last = 0;
@@ -162,7 +184,8 @@ public:
                 if (i < n && !bad[i])
                     continue;
                 if (i != last)
-                    drawPart(xv->slice(last, i), yv->slice(last, i));
+                    drawPart(xv->slice(last, i), yv->slice(last, i),
+                             texts.mid(qsizetype(last), qsizetype(i - last)));
                 last = i + 1;
             }
         } else {
@@ -170,7 +193,7 @@ public:
             for (size_t i = 0; i < n; ++i)
                 if (!bad[i])
                     rows.push_back(i);
-            drawPart(xv->select(rows), yv->select(rows));
+            drawPart(xv->select(rows), yv->select(rows), textsOf(rows));
         }
         m_out.endClip();
         return {};
@@ -180,7 +203,7 @@ private:
     Vec toX(const Vec& v) const { return m_xa->dataToPlotter(v); }
     Vec toY(const Vec& v) const { return m_ya->dataToPlotter(v); }
 
-    void drawPart(const PlotData& xd, const PlotData& yd) {
+    void drawPart(const PlotData& xd, const PlotData& yd, const QStringList& texts) {
         const Vec xplt = toX(xd.data), yplt = toY(yd.data);
         const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
         const QString steps = settingString(line, QStringLiteral("steps"), QStringLiteral("off"));
@@ -204,6 +227,28 @@ private:
         if (!filledErrors)
             plotErrors(xpoint, yplt, xd, yd);
         drawMarkers(xpoint, yplt);
+        const SettingsGroup& lab = group(m_w, QStringLiteral("Label"));
+        if (!texts.isEmpty() && !settingBool(lab, QStringLiteral("hide")))
+            drawLabels(xpoint, yplt, texts);
+    }
+
+    // Veusz PointPlotter.drawLabels(): the texts beside the points
+    void drawLabels(const Vec& x, const Vec& y, const QStringList& texts) {
+        const SettingsGroup& lab = group(m_w, QStringLiteral("Label"));
+        const double markersize = m_ctx.distance(m_s, QStringLiteral("markerSize"));
+        const QString h = settingString(lab, QStringLiteral("posnHorz"), QStringLiteral("centre"));
+        const QString v = settingString(lab, QStringLiteral("posnVert"), QStringLiteral("centre"));
+        const int sh = h == QLatin1String("left") ? -1 : h == QLatin1String("right") ? 1 : 0;
+        const int sv = v == QLatin1String("top") ? -1 : v == QLatin1String("bottom") ? 1 : 0;
+        const double dx = markersize * 1.5 * sh, dy = markersize * 1.5 * sv;
+        const Font font = m_ctx.font(lab);
+        const QColor color = m_ctx.textColor(lab);
+        const double angle = settingNumber(lab, QStringLiteral("angle"), 0);
+        const size_t n = std::min({x.size(), y.size(), size_t(texts.size())});
+        for (size_t i = 0; i < n; ++i)
+            TextRenderer(m_ctx, font, color, x[i] + dx, y[i] + dy, texts[qsizetype(i)], -sh, sv,
+                         angle)
+                .render(m_out);
     }
 
     // Veusz _getLinePoints()
@@ -691,6 +736,40 @@ private:
 };
 
 } // namespace
+
+bool xyAxisLabels(const Context& ctx, const Widget& xy, bool horizontalAxis,
+                  std::vector<std::pair<double, QString>>& out) {
+    const SettingsGroup& s = xy.settings();
+    const Setting* lst = s.setting(QStringLiteral("labels"));
+    if (!lst || lst->value().toString().isEmpty())
+        return true;
+    const auto labels = datasetOrStrTexts(ctx, lst);
+    if (!labels)
+        return false;
+    bool unknown = false;
+    const Setting* xs = s.setting(QStringLiteral("xData"));
+    const Setting* ys = s.setting(QStringLiteral("yData"));
+    std::optional<PlotData> xv = plotData(ctx.document(), xs, unknown);
+    std::optional<PlotData> yv = plotData(ctx.document(), ys, unknown);
+    if (unknown)
+        return false;
+    auto indexes = [](size_t n) {
+        PlotData d;
+        for (size_t i = 0; i < n; ++i)
+            d.data.push_back(double(i + 1));
+        return d;
+    };
+    if (yv && !xv && settingEmpty(xs))
+        xv = indexes(yv->data.size());
+    else if (xv && !yv && settingEmpty(ys))
+        yv = indexes(xv->data.size());
+    if (!xv || !yv)
+        return true;
+    const Vec& p = horizontalAxis ? xv->data : yv->data;
+    for (size_t i = 0; i < std::min(size_t(labels->size()), p.size()); ++i)
+        out.emplace_back(p[i], (*labels)[qsizetype(i)]);
+    return true;
+}
 
 QString drawXYKeySymbol(const Context& ctx, DisplayList& out, const Widget& xy, double x,
                         double y, double width, double height) {
