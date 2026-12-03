@@ -3,6 +3,24 @@
 
 #include "core/error.h"
 
+#include <QFile>
+
+namespace feusz {
+
+bool isHdf5File(const QString& filename) {
+    // at the start, or after a user block of 512, 1024, 2048, ... bytes
+    QFile f(filename);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray signature("\x89HDF\r\n\x1a\n", 8);
+    for (qint64 at = 0; at + 8 <= f.size(); at = at == 0 ? 512 : at * 2)
+        if (f.seek(at) && f.read(8) == signature)
+            return true;
+    return false;
+}
+
+} // namespace feusz
+
 #ifdef FEUSZ_HAVE_HDF5
 
 #include <hdf5.h>
@@ -329,6 +347,35 @@ std::optional<double> pyFloat(const QVariant& v) {
     return ok ? std::optional(d) : std::nullopt;
 }
 
+// An HDF5 file, opened to read
+Id openFile(const QString& filename) {
+    // errors are reported as exceptions, not printed by the library
+    H5Eset_auto2(H5E_DEFAULT, nullptr, nullptr);
+    // (HDF5 takes UTF-8 file names on Windows)
+#ifdef Q_OS_WIN
+    const QByteArray path = filename.toUtf8();
+#else
+    const QByteArray path = QFile::encodeName(filename);
+#endif
+    Id file(H5Fopen(path.constData(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose);
+    if (!file)
+        throw Error(QStringLiteral("Cannot open HDF5 file '%1'").arg(filename));
+    return file;
+}
+
+// The names of the links in a group, in name order
+QStringList linkNames(hid_t group) {
+    QStringList names;
+    H5Literate(
+        group, H5_INDEX_NAME, H5_ITER_INC, nullptr,
+        [](hid_t, const char* n, const H5L_info_t*, void* data) -> herr_t {
+            static_cast<QStringList*>(data)->append(QString::fromUtf8(n));
+            return 0;
+        },
+        &names);
+    return names;
+}
+
 // --------------------------------------------------------------------------
 // Veusz OperationDataImportHDF5
 
@@ -338,15 +385,7 @@ public:
         : m_params(params), m_import(params.array) {}
 
     ImportedDatasets run(const QString& filename) {
-        // (HDF5 takes UTF-8 file names on Windows)
-#ifdef Q_OS_WIN
-        const QByteArray path = filename.toUtf8();
-#else
-        const QByteArray path = QFile::encodeName(filename);
-#endif
-        const Id file(H5Fopen(path.constData(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose);
-        if (!file)
-            throw Error(QStringLiteral("Cannot open HDF5 file '%1'").arg(filename));
+        const Id file = openFile(filename);
         for (const QString& item : m_params.items) {
             QStringList names;
             for (const QString& p : item.split(QLatin1Char('/')))
@@ -427,14 +466,7 @@ private:
                 readDataset(Source{item, false}, nullptr, attrs, item, name);
             }
         } else if (H5Iget_type(item) == H5I_GROUP) {
-            QStringList children;
-            H5Literate(
-                item, H5_INDEX_NAME, H5_ITER_INC, nullptr,
-                [](hid_t, const char* n, const H5L_info_t*, void* data) -> herr_t {
-                    static_cast<QStringList*>(data)->append(QString::fromUtf8(n));
-                    return 0;
-                },
-                &children);
+            QStringList children = linkNames(item);
             std::sort(children.begin(), children.end()); // Python sorted()
             for (const QString& c : children) {
                 const Id child(H5Oopen(item, c.toUtf8().constData(), H5P_DEFAULT), H5Oclose);
@@ -455,9 +487,121 @@ bool hdf5Supported() {
 }
 
 ImportedDatasets importHdf5(const QString& filename, const Hdf5ImportParams& params) {
-    // errors are reported as exceptions, not printed by the library
-    H5Eset_auto2(H5E_DEFAULT, nullptr, nullptr);
     return Hdf5Import(params).run(filename);
+}
+
+Vszh5Document readVszh5Document(const QString& filename) {
+    const Id file = openFile(filename);
+    const QString notVeusz =
+        QStringLiteral("HDF5 file '%1' is not a Veusz saved document").arg(filename);
+    const Id veusz(H5Oopen(file.get(), "Veusz", H5P_DEFAULT), H5Oclose);
+    if (!veusz || H5Aexists(veusz.get(), "vsz_format") <= 0 ||
+        H5Aexists(veusz.get(), "vsz_version") <= 0)
+        throw Error(notVeusz);
+    Vszh5Document out;
+    out.veuszVersion = attributeValue(veusz.get(), QStringLiteral("vsz_version")).toString();
+    const int format = attributeValue(veusz.get(), QStringLiteral("vsz_format")).toInt();
+    if (format > 1)
+        throw Error(QStringLiteral("This document version (%1) is not supported. It was "
+                                   "written by Veusz %2. Feusz supports document version 1.")
+                        .arg(format)
+                        .arg(out.veuszVersion));
+
+    // the children of a group that are there (h5py group[name])
+    auto open = [](hid_t group, const QString& name) {
+        if (H5Lexists(group, name.toUtf8().constData(), H5P_DEFAULT) <= 0)
+            return Id();
+        return Id(H5Oopen(group, name.toUtf8().constData(), H5P_DEFAULT), H5Oclose);
+    };
+    auto values = [&](hid_t group, const QString& name) -> std::optional<ImportArray> {
+        const Id ds = open(group, name);
+        if (!ds || H5Iget_type(ds.get()) != H5I_DATASET)
+            return std::nullopt;
+        return readValues(Source{ds.get(), false});
+    };
+    auto column = [&](hid_t group, const char* name) -> std::optional<Column> {
+        const auto v = values(group, QString::fromLatin1(name));
+        if (!v || v->texts)
+            return std::nullopt;
+        return v->values;
+    };
+
+    // the script, as text (Veusz: document[0])
+    const Id docgrp = open(veusz.get(), QStringLiteral("Document"));
+    const auto script = docgrp ? values(docgrp.get(), QStringLiteral("document")) : std::nullopt;
+    if (!script || !script->texts || script->texts->isEmpty())
+        throw Error(notVeusz);
+    out.script = script->texts->front();
+
+    // Veusz loadHDF5Datasets(): the data of each dataset by its type
+    if (const Id data = open(veusz.get(), QStringLiteral("Data"))) {
+        for (const QString& escaped : linkNames(data.get())) {
+            const Id grp = open(data.get(), escaped);
+            if (!grp)
+                continue;
+            // Veusz unescapeHDFDataName()
+            QString name = escaped;
+            name.replace(QLatin1String("`SL"), QLatin1String("/"));
+            name.replace(QLatin1String("`BT"), QLatin1String("`"));
+            const QString type =
+                attributeValue(grp.get(), QStringLiteral("vsz_datatype")).toString();
+            std::shared_ptr<const Dataset> ds;
+            if (type == QLatin1String("1d")) {
+                const auto d = column(grp.get(), "data");
+                if (d)
+                    ds = std::make_shared<Dataset1D>(*d, column(grp.get(), "serr"),
+                                                     column(grp.get(), "nerr"),
+                                                     column(grp.get(), "perr"));
+            } else if (type == QLatin1String("2d")) {
+                const auto d = values(grp.get(), QStringLiteral("data"));
+                if (d && !d->texts && d->ndim() == 2) {
+                    std::vector<Column> rows;
+                    for (qsizetype r = 0; r < d->shape[0]; ++r)
+                        rows.emplace_back(d->values.begin() + r * d->shape[1],
+                                          d->values.begin() + (r + 1) * d->shape[1]);
+                    auto range = [&](const char* n) -> std::optional<Dataset2D::Range> {
+                        const auto c = column(grp.get(), n);
+                        if (!c || c->size() != 2)
+                            return std::nullopt;
+                        return Dataset2D::Range((*c)[0], (*c)[1]);
+                    };
+                    ds = std::make_shared<Dataset2D>(
+                        std::move(rows), range("xrange"), range("yrange"),
+                        column(grp.get(), "xedge"), column(grp.get(), "yedge"),
+                        column(grp.get(), "xcent"), column(grp.get(), "ycent"));
+                }
+            } else if (type == QLatin1String("date")) {
+                if (const auto d = column(grp.get(), "data"))
+                    ds = std::make_shared<DatasetDateTime>(*d);
+            } else if (type == QLatin1String("text")) {
+                const auto d = values(grp.get(), QStringLiteral("data"));
+                if (d && d->texts)
+                    ds = std::make_shared<DatasetText>(*d->texts);
+            } else if (type == QLatin1String("nd")) {
+                // a dataset, not a group (Veusz writes these but cannot
+                // read them back)
+                if (H5Iget_type(grp.get()) == H5I_DATASET) {
+                    const auto d = readValues(Source{grp.get(), false});
+                    if (d && !d->texts)
+                        ds = std::make_shared<DatasetND>(d->shape, d->values);
+                }
+            } else {
+                throw Error(QStringLiteral("Dataset '%1' has an unknown type '%2'")
+                                .arg(name, type));
+            }
+            if (!ds)
+                throw Error(QStringLiteral("Cannot read dataset '%1'").arg(name));
+            out.datasets[name] = std::move(ds);
+        }
+    }
+
+    // Veusz tagHDF5Datasets()
+    if (const Id tags = docgrp ? open(docgrp.get(), QStringLiteral("Tags")) : Id()) {
+        for (const QString& tag : linkNames(tags.get()))
+            if (const auto names = values(tags.get(), tag); names && names->texts)
+                out.tags[tag] = *names->texts;
+    }
+    return out;
 }
 
 } // namespace feusz
@@ -472,6 +616,11 @@ bool hdf5Supported() {
 
 ImportedDatasets importHdf5(const QString&, const Hdf5ImportParams&) {
     throw Error(QStringLiteral("Feusz was built without HDF5 support"));
+}
+
+Vszh5Document readVszh5Document(const QString&) {
+    throw Error(QStringLiteral("Feusz was built without HDF5 support, which documents saved "
+                               "as HDF5 need"));
 }
 
 } // namespace feusz

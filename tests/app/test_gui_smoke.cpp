@@ -89,6 +89,13 @@ private slots:
         const int rows = countRows(tree->model());
         QVERIFY(rows > 5);
         QVERIFY(w.windowTitle().startsWith(QLatin1String("sin.vsz")));
+        // Save does not overwrite the Veusz file; it suggests a .fsz
+        QVERIFY(!MainWindow::savesInPlace(w.fileName()));
+        QCOMPARE(MainWindow::suggestedSaveName(w.fileName()),
+                 QFileInfo(example).absolutePath() + QStringLiteral("/sin.fsz"));
+        QVERIFY(MainWindow::savesInPlace(QStringLiteral("/a/b.FSZ")));
+        QVERIFY(!MainWindow::savesInPlace(QStringLiteral("/a/b.vszh5")));
+        QCOMPARE(MainWindow::suggestedSaveName(QString()), QStringLiteral("untitled.fsz"));
         const QString shot = qEnvironmentVariable("FEUSZ_SMOKE_SCREENSHOT");
         if (!shot.isEmpty()) {
             QTest::qWait(50);

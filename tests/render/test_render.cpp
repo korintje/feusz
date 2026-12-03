@@ -26,6 +26,7 @@
 #endif
 
 #include <QDir>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QPainter>
 #include <QTemporaryDir>
@@ -1467,8 +1468,11 @@ private slots:
         for (const auto& [golden, f] : files) {
             const QString name = f.chopped(QStringLiteral(".selftest").size());
             Document doc;
-            const LoadResult loaded =
-                loadExample(doc, golden.filePath(name + QStringLiteral(".vsz")));
+            // a .vsz, or a document saved as HDF5 (.vszh5)
+            QString path = golden.filePath(name + QStringLiteral(".vsz"));
+            if (!QFileInfo::exists(path))
+                path = golden.filePath(name + QStringLiteral(".vszh5"));
+            const LoadResult loaded = loadExample(doc, path);
             if (!loaded.ok)
                 continue; // Python programs need the runtime
             const auto ps = pages(doc);

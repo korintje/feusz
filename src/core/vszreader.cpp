@@ -6,7 +6,9 @@
 #include "core/error.h"
 #include "core/expression.h"
 #include "core/importplugins.h"
+#include "core/operations.h"
 #include "core/pyrepr.h"
+#include "core/readhdf5.h"
 #include "core/widget.h"
 
 #include <QFile>
@@ -1405,8 +1407,48 @@ LoadResult loadCommandScript(Document& doc, const QString& text, const QString& 
     return r;
 }
 
+namespace {
+
+// Veusz loadHDF5Doc(): the script, then the datasets' data and the tags
+LoadResult loadVszh5File(Document& doc, const QString& filename, const LoadOptions& options) {
+    LoadResult r;
+    Vszh5Document h5;
+    try {
+        h5 = readVszh5Document(filename);
+    } catch (const Error& e) {
+        r.error = e.message();
+        return r;
+    }
+    const QString path = QFileInfo(filename).absoluteFilePath();
+    const QString dir = QFileInfo(filename).absolutePath();
+    doc.setFileName(path);
+    r = loadCommandScript(doc, h5.script, dir);
+    if (!r.ok && r.needsTrustedPython && options.runPython)
+        r = options.runPython(doc, h5.script, path, dir);
+    if (!r.ok)
+        return r;
+    try {
+        if (!h5.datasets.empty())
+            doc.applyOperation(std::make_unique<OperationDatasetsSet>(
+                std::move(h5.datasets), QStringLiteral("load datasets")));
+        for (const auto& [tag, names] : h5.tags)
+            doc.applyOperation(std::make_unique<OperationDataTag>(tag, names));
+    } catch (const Error& e) {
+        r.ok = false;
+        r.error = e.message();
+        clearDocument(doc);
+    }
+    doc.clearHistory();
+    doc.setModified(false);
+    return r;
+}
+
+} // namespace
+
 LoadResult loadDocumentFile(Document& doc, const QString& filename,
                             const LoadOptions& options) {
+    if (isHdf5File(filename))
+        return loadVszh5File(doc, filename, options);
     QFile f(filename);
     if (!f.open(QIODevice::ReadOnly)) {
         LoadResult r;
