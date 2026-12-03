@@ -351,21 +351,8 @@ private:
 
     // Veusz plotLinesToPainter() with a clip grown by the pen width
     void lines(const Vec& x1, const Vec& y1, const Vec& x2, const Vec& y2) {
-        if (!m_errPen)
-            return;
-        const double lw = m_errPen->width;
-        const QRectF clip = m_clip.adjusted(-lw, -lw, lw, lw);
-        const size_t n = std::min({x1.size(), y1.size(), x2.size(), y2.size()});
-        QPainterPath p;
-        for (size_t i = 0; i < n; ++i) {
-            QPointF a(x1[i], y1[i]), b(x2[i], y2[i]);
-            if (clipLine(clip, a, b)) {
-                p.moveTo(a);
-                p.lineTo(b);
-            }
-        }
-        if (!p.isEmpty())
-            m_out.strokePath(p, *m_errPen);
+        if (m_errPen)
+            plotLines(m_out, x1, y1, x2, y2, *m_errPen, m_clip);
     }
 
     void strokePath(const QPainterPath& p) {

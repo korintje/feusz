@@ -5,6 +5,7 @@
 #include "render/barplot.h"
 #include "render/functionplot.h"
 #include "render/key.h"
+#include "render/vectorfield.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/textlabel.h"
@@ -88,7 +89,7 @@ public:
             return;
         }
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
-            type == QLatin1String("bar")) {
+            type == QLatin1String("bar") || type == QLatin1String("vectorfield")) {
             drawPlotter(w, parent);
             return;
         }
@@ -373,6 +374,8 @@ private:
                                           axisFor(*axis)->log(), it->second);
             } else if (plotter.typeName() == QLatin1String("bar")) {
                 known = barRange(m_ctx.document(), plotter, dep, it->second);
+            } else if (plotter.typeName() == QLatin1String("vectorfield")) {
+                known = vectorFieldRange(m_ctx.document(), plotter, dep, it->second);
             } else {
                 known = plotterRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(),
                                      it->second);
@@ -510,6 +513,8 @@ private:
         else if (w.typeName() == QLatin1String("bar"))
             why = drawBar(m_ctx, m_out, w, *xa, *ya, posn,
                           it == m_autoIndex.end() ? -1 : it->second);
+        else if (w.typeName() == QLatin1String("vectorfield"))
+            why = drawVectorField(m_ctx, m_out, w, *xa, *ya, posn);
         else
             why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
@@ -562,6 +567,8 @@ private:
             QString why;
             if (p.typeName() == QLatin1String("function"))
                 drawFunctionKeySymbol(m_ctx, out, p, x, y, width, height);
+            else if (p.typeName() == QLatin1String("vectorfield"))
+                drawVectorFieldKeySymbol(m_ctx, out, p, x, y, width, height);
             else
                 why = drawXYKeySymbol(m_ctx, out, p, x, y, width, height);
             m_ctx.setAutoColor(QStringLiteral("foreground"));

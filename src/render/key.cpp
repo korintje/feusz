@@ -191,7 +191,8 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
             continue;
         const int num = numberKeys(ctx, *c);
         if (num > 0 && c->typeName() != QLatin1String("xy") &&
-            c->typeName() != QLatin1String("function") && c->typeName() != QLatin1String("bar"))
+            c->typeName() != QLatin1String("function") && c->typeName() != QLatin1String("bar") &&
+            c->typeName() != QLatin1String("vectorfield"))
             return QStringLiteral("key (of %1)").arg(c->typeName());
         for (int i = 0; i < num; ++i) {
             int lines = 1;
