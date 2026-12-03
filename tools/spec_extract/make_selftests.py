@@ -13,7 +13,8 @@ Usage:
         that this Veusz build reproduces Veusz' references)
     python make_selftests.py <veusz-source-dir> <out-dir> <document>...
         write <out-dir>/<name>.selftest for each document (a path, or an
-        example name such as 3d_points)
+        example name such as 3d_points); documents Veusz cannot load are
+        reported and skipped
 """
 
 import os
@@ -78,7 +79,11 @@ def main():
         src = document(veuszdir, name)
         os.chdir(os.path.dirname(src))
         base = os.path.splitext(os.path.basename(src))[0]
-        rst.renderVszTest(src, os.path.join(outdir, base + '.selftest'))
+        try:
+            rst.renderVszTest(src, os.path.join(outdir, base + '.selftest'))
+        except Exception as e:  # (a missing data file, say): go on with the others
+            print('%s: not rendered: %s' % (base, ' '.join(str(e).split())))
+            continue
         print(base)
 
 

@@ -8,13 +8,12 @@
 #include <QTransform>
 #include <QXmlStreamReader>
 
-#include <optional>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <numbers>
+#include <optional>
 
 namespace feusz::render::test {
 
@@ -144,7 +143,8 @@ void applyStyle(Style& s, const QXmlStreamAttributes& a) {
 }
 
 QPainterPath parsePathData(const QString& d) {
-    static const QRegularExpression tok(QStringLiteral(R"([MmLlCcZz]|[-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)"));
+    static const QRegularExpression tok(
+        QStringLiteral(R"([MmLlCcZz]|[-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)"));
     QStringList toks;
     for (auto it = tok.globalMatch(d); it.hasNext();)
         toks << it.next().captured();
@@ -294,7 +294,10 @@ std::vector<Unit> veuszUnits(const QByteArray& rawSvg, QString* error) {
             Unit u;
             u.kind = Unit::Text;
             u.color = s.fill;
-            u.size = a.value(QStringLiteral("font-size")).toString().remove(QStringLiteral("pt")).toInt();
+            u.size = a.value(QStringLiteral("font-size"))
+                         .toString()
+                         .remove(QStringLiteral("pt"))
+                         .toInt();
             u.points = {t.map(QPointF(a.value(QStringLiteral("x")).toDouble(),
                                       a.value(QStringLiteral("y")).toDouble()))};
             u.angle = std::atan2(s.transform.m12(), s.transform.m11()) * 180 / std::numbers::pi;
@@ -304,7 +307,8 @@ std::vector<Unit> veuszUnits(const QByteArray& rawSvg, QString* error) {
         } else if (name == QLatin1String("image")) {
             Unit u;
             u.kind = Unit::Image;
-            const QRectF rect(a.value(QStringLiteral("x")).toDouble(), a.value(QStringLiteral("y")).toDouble(),
+            const QRectF rect(a.value(QStringLiteral("x")).toDouble(),
+                              a.value(QStringLiteral("y")).toDouble(),
                               a.value(QStringLiteral("width")).toDouble(),
                               a.value(QStringLiteral("height")).toDouble());
             u.points = {t.map(rect.topLeft()), t.map(rect.bottomRight())};
@@ -435,9 +439,8 @@ std::vector<Unit> listUnits(const DisplayList& list) {
             // their start), written absolute
             if (asPath && !p->fill) {
                 std::vector<Unit> alt;
-                addPathUnits(alt, p->path, QTransform(), nullptr,
-                             p->stroke ? &stroke : nullptr, p->stroke ? p->stroke->width : 0,
-                             clips.back());
+                addPathUnits(alt, p->path, QTransform(), nullptr, p->stroke ? &stroke : nullptr,
+                             p->stroke ? p->stroke->width : 0, clips.back());
                 if (alt.size() == out.size() - first)
                     for (size_t i = 0; i < alt.size(); ++i)
                         out[first + i].altPoints = std::move(alt[i].points);
@@ -448,8 +451,7 @@ std::vector<Unit> listUnits(const DisplayList& list) {
                 const Unit& u = out[i];
                 out[i].optional = u.kind == Unit::Stroke && u.points.size() == 2 &&
                                   std::hypot(u.points[0].x() - u.points[1].x(),
-                                             u.points[0].y() - u.points[1].y()) <=
-                                      0.1 * kPxToPt;
+                                             u.points[0].y() - u.points[1].y()) <= 0.1 * kPxToPt;
             }
         } else if (const auto* t = std::get_if<TextItem>(&item)) {
             Unit u;
@@ -575,9 +577,8 @@ bool matches(const Unit& f, const Unit& v, double tol) {
     // (Veusz writes widths in pixels truncated to one decimal: 0.08pt)
     if (f.kind == Unit::Stroke && std::abs(f.width - v.width) > 0.085)
         return false;
-    if (f.kind == Unit::Text &&
-        (f.text != v.text || f.size != v.size ||
-         std::abs(std::remainder(f.angle - v.angle, 360.0)) > 0.5))
+    if (f.kind == Unit::Text && (f.text != v.text || f.size != v.size ||
+                                 std::abs(std::remainder(f.angle - v.angle, 360.0)) > 0.5))
         return false;
     if (f.points.size() == 2 && (f.openEnd[0] || f.openEnd[1] || v.openEnd[0] || v.openEnd[1]))
         return sameClippedLine(f, v, tol);
@@ -601,22 +602,35 @@ Comparison compareUnits(const std::vector<Unit>& feusz, const std::vector<Unit>&
     QHash<QPair<int, int>, std::vector<size_t>> buckets;
     for (size_t i = 0; i < veusz.size(); ++i)
         buckets[{int(veusz[i].kind), int(veusz[i].points.size())}].push_back(i);
-    for (const Unit& f : feusz) {
-        bool found = false;
-        std::vector<size_t> candidates = buckets.value({int(f.kind), int(f.points.size())});
-        if (!f.altPoints.empty() && f.altPoints.size() != f.points.size())
-            for (size_t i : buckets.value({int(f.kind), int(f.altPoints.size())}))
-                candidates.push_back(i);
-        for (size_t i : candidates) {
+    // per bucket, the first candidate not yet used: both lists are in
+    // drawing order, so the match is usually there (keeping the search
+    // linear for the tens of thousands of triangles of a 3D surface)
+    QHash<QPair<int, int>, size_t> firstUnused;
+    auto search = [&](const QPair<int, int>& key, const Unit& f) {
+        const auto it = buckets.constFind(key);
+        if (it == buckets.constEnd())
+            return false;
+        const std::vector<size_t>& candidates = *it;
+        size_t& start = firstUnused[key];
+        while (start < candidates.size() && used[candidates[start]])
+            ++start;
+        for (size_t k = start; k < candidates.size(); ++k) {
+            const size_t i = candidates[k];
             if (!used[i] && matchesEither(f, veusz[i], tolerance)) {
                 used[i] = true;
-                found = true;
-                break;
+                return true;
             }
         }
+        return false;
+    };
+    for (const Unit& f : feusz) {
+        bool found = search({int(f.kind), int(f.points.size())}, f);
+        if (!found && !f.altPoints.empty() && f.altPoints.size() != f.points.size())
+            found = search({int(f.kind), int(f.altPoints.size())}, f);
         if (found) {
             ++c.matched;
-            matchedFeusz.push_back(&f);
+            if (f.kind == Unit::Stroke) // (only strokes are checked for repeats)
+                matchedFeusz.push_back(&f);
             continue;
         }
         // the same opaque line drawn again changes nothing (Veusz' output
