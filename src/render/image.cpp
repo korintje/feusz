@@ -190,7 +190,7 @@ QString drawImage(const Context& ctx, DisplayList& out, const Widget& image, Axi
     QPainterPath clipPath;
     clipPath.addRect(clip);
 
-    const bool linearAxes = !xa.log() && !ya.log();
+    const bool linearAxes = xa.isLinear() && ya.isLinear();
     if (!isLinearImage(*data) ||
         (!linearAxes && settingString(s, QStringLiteral("mapping"), QStringLiteral("pixels")) ==
                             QLatin1String("pixels"))) {

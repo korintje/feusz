@@ -31,6 +31,17 @@ public:
     bool log() const { return m_log; }
     // (a colour bar's scale sets it: Veusz setSilent())
     void setLog(bool log) { m_log = log; }
+    // Veusz isLinear(): not log, not a function axis
+    bool isLinear() const { return !m_log && !m_function; }
+
+    // Function axes (Veusz AxisFunction): values are a monotonic function
+    // of t, a free variable or the value of a linked axis (set by the
+    // page)
+    bool isFunction() const { return m_function; }
+    void setLink(Axis* link) { m_link = link; }
+    // Veusz invertFunctionVals(): the values of t giving `vals` (nullopt if
+    // there is no solution)
+    std::optional<std::vector<double>> invertFunctionVals(const std::vector<double>& vals) const;
     // What Feusz cannot draw yet (empty if it can): date and label
     // axes, matched axes
     QString unsupported() const;
@@ -52,6 +63,8 @@ public:
     std::vector<double> dataToPlotter(const std::vector<double>& values) const;
     // Veusz plotterToDataCoords(): page coordinates to data values
     std::vector<double> plotterToData(const std::vector<double>& coords) const;
+    // Veusz _plotterToGraph(): a page coordinate to a value
+    double toGraph(double coord) const;
     double parr1() const { return m_parr1; }
     double parr2() const { return m_parr2; }
 
@@ -75,6 +88,13 @@ private:
                const std::vector<double>& a2, const std::vector<double>& b2,
                const Stroke& stroke);
     bool suppressText(const QRectF& parent, const std::optional<QRectF>& outer) const;
+    // function axes
+    std::vector<double> function(const std::vector<double>& t) const;
+    bool functionValid() const;
+    void updateFunctionTable(const QRectF& bounds);
+    void updateLinkedTable(const QRectF& bounds, std::vector<double> frac);
+    void updateFreeTable(std::vector<double> frac);
+    void setTable(const std::vector<double>& graph, const std::vector<double>& pix);
 
     const Context& m_ctx;
     const Widget& m_w;
@@ -92,7 +112,22 @@ private:
     bool m_dateTicksOk = true; // (false: Feusz cannot draw it)
     std::vector<std::pair<double, QString>> m_labels;
 
+    // function axes
+    bool m_function = false;
+    bool m_linked = false;
+    Axis* m_link = nullptr;
+    QString m_expr;
+    std::optional<double> m_mint, m_maxt;
+    mutable std::optional<bool> m_functionValid;
+    // value -> page coordinate lookup (Veusz graphcoords, pixcoords) and
+    // its inverse, if there is one; for the bounds it was made for
+    bool m_haveTable = false;
+    std::vector<double> m_graphc, m_pixc, m_graphInv, m_pixInv;
+    std::optional<QRectF> m_tableBounds;
+
     // location
+    bool m_located = false;
+    QRectF m_bounds;
     double m_parr1 = 0, m_parr2 = 0, m_perp = 0, m_perp1 = 0, m_perp2 = 0;
     bool m_reflected = false;
     double m_deltaAxis = 0;
