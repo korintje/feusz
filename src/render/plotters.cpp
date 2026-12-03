@@ -52,7 +52,7 @@ std::vector<std::pair<QString, QString>> affectedAxes(const Widget& p) {
     const QString x = settingString(s, QStringLiteral("xAxis"), QStringLiteral("x"));
     const QString y = settingString(s, QStringLiteral("yAxis"), QStringLiteral("y"));
     const QString t = p.typeName();
-    if (t == QLatin1String("function")) {
+    if (t == QLatin1String("function")) { // (a fit's are its data's, as others')
         if (settingString(s, QStringLiteral("variable"), QStringLiteral("x")) == QLatin1String("x"))
             return {{y, QStringLiteral("both")}};
         return {{x, QStringLiteral("both")}};
@@ -69,7 +69,8 @@ std::vector<std::pair<QString, QString>> affectedAxes(const Widget& p) {
 }
 
 std::vector<std::pair<QString, QString>> requiredAxes(const Widget& p) {
-    if (p.typeName() != QLatin1String("function"))
+    // Veusz FunctionPlotter.requiresAxisRange(), also a fit's
+    if (p.typeName() != QLatin1String("function") && p.typeName() != QLatin1String("fit"))
         return {};
     const SettingsGroup& s = p.settings();
     if (settingString(s, QStringLiteral("variable"), QStringLiteral("x")) == QLatin1String("x"))
@@ -238,6 +239,29 @@ bool plotterRange(const Document& doc, const Widget& p, const QString& dep, bool
                 range[0] = std::min(range[0], 1.0);
                 range[1] = std::max(range[1], double(o->data.size()));
             }
+        }
+        return !unknown;
+    }
+    if (t == QLatin1String("fit")) {
+        // Veusz Fit.getRange(): the range of the data and its errors
+        bool unknown = false;
+        const auto data = plotData(
+            doc, p.settings().setting(dep == QLatin1String("sx") ? QStringLiteral("xData")
+                                                                 : QStringLiteral("yData")),
+            unknown);
+        if (data && !data->data.empty()) {
+            // (numpy min() and max() are nan if a value is; Python min()
+            // and max() then keep the range)
+            const auto [lo, hi] = data->pointRanges();
+            double mn = lo[0], mx = hi[0];
+            for (size_t i = 0; i < lo.size(); ++i) {
+                mn = std::isnan(mn) || std::isnan(lo[i]) ? NAN : std::min(mn, lo[i]);
+                mx = std::isnan(mx) || std::isnan(hi[i]) ? NAN : std::max(mx, hi[i]);
+            }
+            if (!std::isnan(mn))
+                range[0] = std::min(range[0], mn);
+            if (!std::isnan(mx))
+                range[1] = std::max(range[1], mx);
         }
         return !unknown;
     }

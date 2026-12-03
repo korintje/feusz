@@ -52,9 +52,15 @@ std::optional<Vec> evaluate(const Document& doc, const Widget& f, const Vec& poi
         return std::nullopt;
     QStringList log;
     try {
+        // Veusz Fit.initEnviron(): the fit's parameters
+        std::vector<std::pair<QString, double>> constants;
+        if (f.typeName() == QLatin1String("fit"))
+            if (const Setting* v = f.settings().setting(QStringLiteral("values")))
+                for (const auto& [name, value] : v->value().toMap().asKeyValueRange())
+                    constants.emplace_back(name, value.toDouble());
         Vec out = evaluator->evaluateFunction(
             doc, settingString(f.settings(), QStringLiteral("function"), QStringLiteral("x")),
-            variableOf(f), points, log);
+            variableOf(f), points, log, constants);
         if (out.size() != points.size())
             return std::nullopt;
         return out;
@@ -125,7 +131,7 @@ QString drawFunction(const Context& ctx, DisplayList& out, const Widget& f, Axis
     if (expr.trimmed().isEmpty())
         return {};
     if (!expressionEvaluator())
-        return QStringLiteral("function (needs Python)");
+        return f.typeName() + QStringLiteral(" (needs Python)");
 
     xa.updateLocation(posn);
     ya.updateLocation(posn);

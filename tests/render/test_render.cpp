@@ -576,6 +576,45 @@ private slots:
         QVERIFY(arrow->contains(QPointF(5 * cm - 0.1, 2.5 * cm)));
     }
 
+    // a fit is drawn as its function with the fitted parameters (Veusz
+    // fits again only when asked)
+    void fits() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 4.0)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 10.0)\nTo('..')\n"
+            "Add('fit', name='fit1', autoadd=False)\nTo('fit1')\n"
+            "Set('xData', [1.0, 2.0, 3.0])\nSet('yData', [3.0, 5.0, 7.0])\n"
+            "Set('values', {'a': 1.0, 'b': 2.0})\nSet('Line/color', 'red')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+#ifdef FEUSZ_WITH_PYTHON
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const double w = 100 * 72 / 25.4, h = 50 * 72 / 25.4;
+        int points = 0;
+        for (const Item& item : page.list.items()) {
+            const auto* p = std::get_if<PathItem>(&item);
+            if (!p || !p->stroke || p->stroke->color != QColor(Qt::red))
+                continue;
+            for (int i = 0; i < p->path.elementCount(); ++i) {
+                const double x = p->path.elementAt(i).x / w * 4;
+                const double y = (h - p->path.elementAt(i).y) / h * 10;
+                QVERIFY(std::abs(y - (1 + 2 * x)) < 1e-6);
+                ++points;
+            }
+        }
+        QVERIFY(points >= 2);
+#else
+        QVERIFY(page.skippedTypes.contains(QStringLiteral("fit (needs Python)")));
+#endif
+    }
+
     // function axes: values are a function of t, the value of a linked
     // axis or a free variable spread evenly over the axis (t**2 is
     // monotonic, as Veusz requires, only from t = 0)
