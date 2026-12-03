@@ -6,6 +6,7 @@
 #include "core/vszreader.h"
 #include "render/axisticks.h"
 #include "render/clip.h"
+#include "render/colormap.h"
 #include "render/markers.h"
 #include "render/numberformat.h"
 #include "render/displaylist.h"
@@ -513,6 +514,73 @@ private slots:
         // is not repeated for them, as in Veusz)
         const auto pts = textsOf(page2, {"pt"});
         QCOMPARE(pts.size(), size_t(3));
+    }
+
+    // Veusz colour maps: interpolated, stepped, inverted, custom and
+    // generated maps; scalings to 0..1
+    void colorMaps() {
+        Document doc;
+        const ColorMap grey = colorMap(doc, QStringLiteral("grey"), false);
+        QCOMPARE(colorOfFraction(0, grey), QColor(0, 0, 0));
+        QCOMPARE(colorOfFraction(0.5, grey), QColor(128, 128, 128)); // rounded
+        QCOMPARE(colorOfFraction(2, grey), QColor(255, 255, 255));   // clipped
+        QCOMPARE(colorOfFraction(NAN, grey).alpha(), 0);
+        QCOMPARE(colorOfFraction(0, colorMap(doc, QStringLiteral("grey"), true)),
+                 QColor(255, 255, 255));
+        // unknown names are grey
+        QCOMPARE(colorMap(doc, QStringLiteral("no such map"), false), grey);
+        // two steps of grey: black below a half, white above
+        const ColorMap steps = colorMap(doc, QStringLiteral("grey-step2"), false);
+        QCOMPARE(steps.size(), size_t(3));
+        QCOMPARE(colorOfFraction(0.4, steps), QColor(0, 0, 0));
+        QCOMPARE(colorOfFraction(0.6, steps), QColor(255, 255, 255));
+        QCOMPARE(colorMap(doc, QStringLiteral("cubehelix(0.5,-1.5,1,1)"), false).size(),
+                 size_t(64));
+        // a custom map, given as (R, G, B)
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("AddCustom('colormap', 'mine', ((255, 0, 0), (0, 0, 255)))\n"))
+                    .ok);
+        const ColorMap mine = colorMap(doc, QStringLiteral("mine"), false);
+        QCOMPARE(colorOfFraction(0, mine), QColor(255, 0, 0));
+        QCOMPARE(colorOfFraction(1, mine), QColor(0, 0, 255));
+
+        QCOMPARE(applyScaling(5, QStringLiteral("linear"), 0, 10), 0.5);
+        QCOMPARE(applyScaling(100, QStringLiteral("log"), 1, 10000), 0.5);
+        QCOMPARE(applyScaling(-1, QStringLiteral("sqrt"), 0, 4), 0.0);
+        QCOMPARE(applyScaling(1, QStringLiteral("sqrt"), 0, 4), 0.5);
+        QCOMPARE(applyScaling(2, QStringLiteral("squared"), 0, 4), 0.25);
+    }
+
+    // xy points coloured through the fill's colour map and sized by
+    // scalePoints
+    void coloredPoints() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 3.0)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+            "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+            "Set('xData', [1.0, 2.0])\nSet('yData', [0.5, 0.5])\n"
+            "Set('marker', 'square')\nSet('PlotLine/hide', True)\n"
+            "Set('Color/points', [0.0, 10.0])\nSet('Color/max', 10.0)\n"
+            "Set('scalePoints', [1.0, 2.0])\nSet('MarkerFill/colorMap', 'grey')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        std::vector<const PathItem*> markers;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && p->fill && p->path.boundingRect().width() < 20)
+                markers.push_back(p);
+        QCOMPARE(markers.size(), size_t(2));
+        QCOMPARE(markers[0]->fill->color, QColor(0, 0, 0));
+        QCOMPARE(markers[1]->fill->color, QColor(255, 255, 255));
+        QCOMPARE(markers[1]->path.boundingRect().width(),
+                 2 * markers[0]->path.boundingRect().width());
+        QCOMPARE(markers[1]->stroke->width, 2 * markers[0]->stroke->width); // scaleLine
     }
 
     // a vector field draws a line twice the base length per unit vector
