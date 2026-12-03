@@ -838,15 +838,39 @@ private slots:
                 ++strokes;
         QVERIFY(strokes >= 12); // (at least the border's edges)
 
-        Document withPlotter;
-        QVERIFY(loadCommandScript(withPlotter,
-                                  script + QStringLiteral("Add('point3d', name='p', autoadd=False)\n"))
+        // Veusz Point3D: markers at the points, whose data set the ranges
+        // of the automatic axes (x and y here; z is 0 to 1)
+        Document points;
+        QVERIFY(loadCommandScript(
+                    points, script + QStringLiteral(
+                                         "Add('point3d', name='p', autoadd=False)\nTo('p')\n"
+                                         "Set('xData', [0.0, 5.0, 10.0])\n"
+                                         "Set('yData', [1.0, 2.0, 3.0])\n"
+                                         "Set('zData', [0.1, 0.5, 2.0])\n"
+                                         "Set('marker', 'square')\n"
+                                         "Set('MarkerFill/color', 'red')\n"))
                     .ok);
-        const RenderResult rp = renderPage(withPlotter, *pages(withPlotter)[0]);
-        QCOMPARE(rp.skippedTypes,
-                 (QStringList{QStringLiteral("axis3d (range from point3d)"),
-                              QStringLiteral("point3d")}));
-        QVERIFY(!texts(rp).contains(QStringLiteral("Xlabel")));
+        const RenderResult rp = renderPage(points, *pages(points)[0]);
+        QCOMPARE(rp.skippedTypes, QStringList{});
+        int markers = 0;
+        for (const Item& item : rp.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && p->fill && p->fill->color == QColor(Qt::red))
+                ++markers;
+        QCOMPARE(markers, 2); // (the point outside the z range is clipped)
+        QVERIFY(texts(rp).contains(QStringLiteral("8")));
+        QVERIFY(texts(rp).contains(QStringLiteral("2.5")));
+
+        // plotters Feusz cannot draw yet: their axes are not drawn either
+        Document function;
+        QVERIFY(loadCommandScript(function, script + QStringLiteral(
+                                                         "Add('function3d', name='f', "
+                                                         "autoadd=False)\n"))
+                    .ok);
+        const RenderResult rf = renderPage(function, *pages(function)[0]);
+        QCOMPARE(rf.skippedTypes, (QStringList{QStringLiteral("axis3d (range from function3d)"),
+                                               QStringLiteral("function3d (on an axis not drawn)")}));
+        QVERIFY(!texts(rf).contains(QStringLiteral("Xlabel")));
     }
 
     void nonOrthGraphs() {

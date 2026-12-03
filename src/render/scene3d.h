@@ -20,7 +20,7 @@ class Context;
 
 // Veusz Scene3D.draw(): the scene `scene` in `bounds` (its parent's bounds
 // less its margins). Returns what Feusz could not draw.
-QStringList drawScene3D(const Context& ctx, DisplayList& out, const Widget& scene,
+QStringList drawScene3D(Context& ctx, DisplayList& out, const Widget& scene,
                         const QRectF& bounds);
 
 } // namespace feusz::render
