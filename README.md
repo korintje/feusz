@@ -10,7 +10,7 @@ runtime.
 > **Status: early development.** The document model, the Veusz-compatible
 > command interface, loading and saving of `.vsz`/`.fsz` documents, static
 > datasets (numbers with errors, text, dates, ranges, 2D and n-dimensional
-> data), data files linked from text, CSV, 2D and nD imports, Veusz' import
+> data), data files linked from text, CSV, 2D, nD and FITS imports, Veusz' import
 > plugins for QDP, Numpy, binary and Gnuplot 2D files, 1D and 2D
 > expression datasets, histograms, filtered datasets, Veusz' dataset plugins
 > and custom definitions, an embedded Python that runs documents written as

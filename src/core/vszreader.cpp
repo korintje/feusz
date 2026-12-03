@@ -546,7 +546,8 @@ CommandClass classify(const QString& f) {
         QStringLiteral("SetDataExpression"), QStringLiteral("SetData2DXYFunc"),
         QStringLiteral("SetData2DExpression"), QStringLiteral("SetData2DExpressionXYZ"),
         QStringLiteral("CreateHistogram"), QStringLiteral("FilterDatasets"),
-        QStringLiteral("DatasetPlugin"), QStringLiteral("ImportFilePlugin")};
+        QStringLiteral("DatasetPlugin"), QStringLiteral("ImportFilePlugin"),
+        QStringLiteral("ImportFileFITS"), QStringLiteral("ImportFITSFile")};
     // Data commands not modelled yet, kept verbatim for saving.
     static const QStringList preserve = {
         QStringLiteral("AddCustom"),     QStringLiteral("RemoveCustom"),
@@ -967,6 +968,41 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
                 m.fields.insert(k, v);
         ci.ImportFilePlugin(a.requiredString(QStringLiteral("plugin")),
                             a.requiredString(QStringLiteral("filename")), m);
+    } else if (f == QLatin1String("ImportFileFITS")) {
+        Args a(st, {QStringLiteral("filename"), QStringLiteral("items"),
+                    QStringLiteral("namemap"), QStringLiteral("slices"),
+                    QStringLiteral("twodranges"), QStringLiteral("twod_as_oned"),
+                    QStringLiteral("wcsmodes"), QStringLiteral("prefix"),
+                    QStringLiteral("suffix"), QStringLiteral("renames"),
+                    QStringLiteral("linked")});
+        strict(a);
+        CommandInterface::FitsImport m;
+        m.items = a.required(QStringLiteral("items"));
+        m.namemap = a.optional(QStringLiteral("namemap"));
+        m.slices = a.optional(QStringLiteral("slices"));
+        m.twodranges = a.optional(QStringLiteral("twodranges"));
+        m.twodAsOned = a.optional(QStringLiteral("twod_as_oned"));
+        m.wcsmodes = a.optional(QStringLiteral("wcsmodes"));
+        m.prefix = a.optionalString(QStringLiteral("prefix"));
+        m.suffix = a.optionalString(QStringLiteral("suffix"));
+        m.renames = a.optionalDict(QStringLiteral("renames"));
+        m.linked = a.optionalBool(QStringLiteral("linked"), false);
+        ci.ImportFileFITS(a.requiredString(QStringLiteral("filename")), m);
+    } else if (f == QLatin1String("ImportFITSFile")) {
+        const QStringList params{QStringLiteral("dsname"),    QStringLiteral("filename"),
+                                 QStringLiteral("hdu"),       QStringLiteral("datacol"),
+                                 QStringLiteral("symerrcol"), QStringLiteral("poserrcol"),
+                                 QStringLiteral("negerrcol"), QStringLiteral("wcsmode"),
+                                 QStringLiteral("renames"),   QStringLiteral("linked")};
+        Args a(st, params);
+        strict(a);
+        QVariantMap m;
+        for (const QString& p : params.mid(3))
+            if (a.optional(p).isValid())
+                m.insert(p, a.optional(p));
+        ci.ImportFITSFile(a.requiredString(QStringLiteral("dsname")),
+                          a.requiredString(QStringLiteral("filename")),
+                          a.required(QStringLiteral("hdu")), m);
     } else if (f == QLatin1String("AddImportPath")) {
         Args a(st, {QStringLiteral("directory")});
         strict(a);
@@ -1212,7 +1248,8 @@ QVariant ScriptRunner::run(const ScriptStatement& st) {
         }
         const auto before = doc.datasets();
         QVariant result;
-        if (st.function.startsWith(QLatin1String("ImportFile"))) {
+        if (st.function.startsWith(QLatin1String("ImportFile")) ||
+            st.function == QLatin1String("ImportFITSFile")) {
             // a file that cannot be read keeps its command, so that
             // saving does not lose the link
             try {

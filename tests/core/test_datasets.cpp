@@ -17,6 +17,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtEndian>
 
 #include <cmath>
 
@@ -254,6 +255,133 @@ private slots:
         QVERIFY(rb.ok);
         QCOMPARE(rb.preservedCount, 1);
         QVERIFY(!rb.warnings.isEmpty());
+    }
+
+    // FITS files (Veusz ImportFileFITS), read by Feusz itself: Veusz'
+    // self-test file has an image, two tables (text, numbers, VEUSZ
+    // keywords, a 2-element column) and an image with WCS keywords
+    void importFits() {
+        const QString dir = QStringLiteral(FEUSZ_SELFTEST_DIR);
+        Document doc;
+        LoadResult r = loadCommandScript(
+            doc, QStringLiteral("ImportFileFITS('fits_test.fits', ['/'], linked=True)\n"), dir);
+        QVERIFY2(r.ok && r.warnings.isEmpty(),
+                 qPrintable(r.error + r.warnings.join(QLatin1Char(' '))));
+        const auto* img =
+            dynamic_cast<const Dataset2D*>(doc.dataset(QStringLiteral("primary")).get());
+        QVERIFY(img);
+        QCOMPARE(img->rows().size(), size_t(5));
+        QCOMPARE(img->rows()[0], (Column{0, 1, 2, 3, 4}));
+        const auto* names =
+            dynamic_cast<const DatasetText*>(doc.dataset(QStringLiteral("target")).get());
+        QVERIFY(names);
+        QCOMPARE(names->data(), (QStringList{QStringLiteral("NGC1001"), QStringLiteral("NGC1002"),
+                                             QStringLiteral("NGC1003")}));
+        QCOMPARE(oneD(doc, QStringLiteral("v_mag"))->data()[1], double(12.3f));
+        // "yerr: NAME=y (+-)" makes yerr the errors of y; "ycomb:
+        // twod_as_oned=1" reads the 2-element column as data and errors
+        QVERIFY(!doc.dataset(QStringLiteral("yerr")));
+        QCOMPARE((*oneD(doc, QStringLiteral("y"))->serr())[1], double(0.1f));
+        QVERIFY(oneD(doc, QStringLiteral("ycomb"))->serr());
+        // linear WCS: the ranges of the pixels' edges
+        const auto* wcs =
+            dynamic_cast<const Dataset2D*>(doc.dataset(QStringLiteral("wcstest42")).get());
+        QVERIFY(wcs);
+        QCOMPARE(wcs->xAxis().range, std::optional(Dataset2D::Range(2.875, 4.875)));
+        QCOMPARE(wcs->yAxis().range, std::optional(Dataset2D::Range(18.25, 22.25)));
+        QVERIFY(dataSaveText(doc, dir).contains(
+            QStringLiteral("ImportFileFITS('fits_test.fits', ['/'], linked=True)\n")));
+
+        // a slice through the image (a column), under another name
+        Document sliced;
+        QVERIFY(loadCommandScript(sliced,
+                                  QStringLiteral("ImportFileFITS('fits_test.fits', ['/primary'], "
+                                                 "namemap={'/primary': 's'}, slices={'/primary': "
+                                                 "((None, None, None), 2)})\n"),
+                                  dir)
+                    .ok);
+        QCOMPARE(oneD(sliced, QStringLiteral("s"))->data(), (Column{2, 4, 6, 8, 10}));
+
+        // Veusz' old command: an HDU by its EXTNAME (in pixels), and table
+        // columns with errors
+        Document old;
+        r = loadCommandScript(old, QStringLiteral(
+            "ImportFITSFile('w', 'fits_test.fits', 'WCSTEST', linked=True)\n"
+            "ImportFITSFile('m', 'fits_test.fits', 2, datacol='y', symerrcol='yerr')\n"), dir);
+        QVERIFY2(r.ok && r.warnings.isEmpty(),
+                 qPrintable(r.error + r.warnings.join(QLatin1Char(' '))));
+        const auto* w = dynamic_cast<const Dataset2D*>(old.dataset(QStringLiteral("w")).get());
+        QVERIFY(w);
+        QCOMPARE(w->xAxis().range, std::optional(Dataset2D::Range(0, 8)));
+        QVERIFY(oneD(old, QStringLiteral("m"))->serr());
+        QVERIFY(dataSaveText(old, dir).contains(QStringLiteral(
+            "ImportFileFITS('fits_test.fits', ['/wcstest42'], linked=True, namemap={'/wcstest42': "
+            "'w'}, wcsmodes={'/wcstest42': 'pixel'})\n")));
+
+        // a scaled integer image and an ASCII table, in a file made here
+        auto header = [](const QStringList& cards) {
+            QByteArray h;
+            for (const QString& c : cards + QStringList{QStringLiteral("END")})
+                h += c.leftJustified(80, QLatin1Char(' ')).toLatin1();
+            return h.leftJustified((h.size() + 2879) / 2880 * 2880, ' ');
+        };
+        auto card = [](const char* key, const QString& value) {
+            return QString::fromLatin1(key).leftJustified(8, QLatin1Char(' ')) +
+                   QStringLiteral("= ") + value;
+        };
+        QByteArray fits = header({card("SIMPLE", QStringLiteral("T")),
+                                  card("BITPIX", QStringLiteral("16")),
+                                  card("NAXIS", QStringLiteral("1")),
+                                  card("NAXIS1", QStringLiteral("3")),
+                                  card("BSCALE", QStringLiteral("0.5")),
+                                  card("BZERO", QStringLiteral("1.0D1")),
+                                  card("VEUSZ", QStringLiteral("'name=scaled'"))});
+        QByteArray image;
+        for (qint16 v : {2, 4, -2}) {
+            char b[2];
+            qToBigEndian(v, b);
+            image.append(b, 2);
+        }
+        fits += image.leftJustified(2880, '\0');
+        fits += header({card("XTENSION", QStringLiteral("'TABLE   '")),
+                        card("BITPIX", QStringLiteral("8")),
+                        card("NAXIS", QStringLiteral("2")),
+                        card("NAXIS1", QStringLiteral("8")),
+                        card("NAXIS2", QStringLiteral("2")),
+                        card("PCOUNT", QStringLiteral("0")),
+                        card("GCOUNT", QStringLiteral("1")),
+                        card("TFIELDS", QStringLiteral("2")),
+                        card("TTYPE1", QStringLiteral("'a'")),
+                        card("TFORM1", QStringLiteral("'I3'")),
+                        card("TBCOL1", QStringLiteral("1")),
+                        card("TTYPE2", QStringLiteral("'b'")),
+                        card("TFORM2", QStringLiteral("'A5'")),
+                        card("TBCOL2", QStringLiteral("4"))});
+        fits += QByteArray("  1hello 22x    ").leftJustified(2880, ' ');
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QFile f(tmp.filePath(QStringLiteral("t.fits")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(fits);
+        f.close();
+        Document made;
+        r = loadCommandScript(made, QStringLiteral("ImportFileFITS('t.fits', ['/'])\n"),
+                              tmp.path());
+        QVERIFY2(r.ok && r.warnings.isEmpty(),
+                 qPrintable(r.error + r.warnings.join(QLatin1Char(' '))));
+        QCOMPARE(oneD(made, QStringLiteral("scaled"))->data(), (Column{11, 12, 9}));
+        QCOMPARE(oneD(made, QStringLiteral("a"))->data(), (Column{1, 22}));
+        const auto* b = dynamic_cast<const DatasetText*>(made.dataset(QStringLiteral("b")).get());
+        QVERIFY(b);
+        QCOMPARE(b->data(), (QStringList{QStringLiteral("hello"), QStringLiteral("x")}));
+
+        // an HDU that is not there: the command is kept, with a warning
+        Document missing;
+        r = loadCommandScript(missing, QStringLiteral("ImportFileFITS('t.fits', ['/nothing'])\n"),
+                              tmp.path());
+        QVERIFY(r.ok);
+        QCOMPARE(r.preservedCount, 1);
+        QVERIFY(!r.warnings.isEmpty());
     }
 
     void importUndoRedo() {
