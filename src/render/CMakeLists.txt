@@ -21,6 +21,8 @@ add_library(feusz_render STATIC
     boxplot.h boxplot.cpp
     functionplot.h functionplot.cpp
     histo.h histo.cpp
+    contour.h contour.cpp
+    contourtrace.h contourtrace.cpp
     nonorth.h nonorth.cpp
     key.h key.cpp
     shapes.h shapes.cpp
