@@ -99,6 +99,12 @@ with Veusz' own. Veusz' self test leaves out its 3D examples and
 `mathml.vsz`; `tools/spec_extract/make_selftests.py` renders them with a
 Veusz build whose C++ helpers are built, with the self test's settings
 (`--check` first confirms that build reproduces Veusz' shipped references).
+It also renders documents that cannot be published, such as your own:
+write their references to a folder (`make_selftests.py <veusz> <dir>
+<documents>`, the documents in `<dir>` or its parent) and set
+`FEUSZ_COMPARE_EXTRA=<dir>` when running `test_render`. They are compared
+and reported (`FEUSZ_COMPARE_VERBOSE=1` for each one), but never fail the
+test.
 
 ## License
 
