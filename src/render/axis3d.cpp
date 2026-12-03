@@ -511,4 +511,24 @@ void Axis3D::addGridLines(ObjectContainer* cont, const QString& dirn,
     }
 }
 
+Vec Axis3D::transformToAxis(const Vec& v) const {
+    const double datascale = settingNumber(m_w.settings(), QStringLiteral("datascale"), 1);
+    Vec out(v.size());
+    for (size_t i = 0; i < v.size(); ++i) {
+        const double x = v[i] * datascale;
+        out[i] = m_log ? std::log(x) : x;
+    }
+    return out;
+}
+
+Vec Axis3D::transformFromAxis(const Vec& v) const {
+    const double datascale = settingNumber(m_w.settings(), QStringLiteral("datascale"), 1);
+    Vec out(v.size());
+    for (size_t i = 0; i < v.size(); ++i) {
+        const double x = v[i] / datascale;
+        out[i] = m_log ? std::exp(x) : x;
+    }
+    return out;
+}
+
 } // namespace feusz::render::d3

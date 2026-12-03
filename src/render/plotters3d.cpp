@@ -684,6 +684,171 @@ Object* surface3D(DrawTarget& t, const Widget& p, Axis3D* const axes[3], QString
     return container;
 }
 
+// ---------------------------------------------------------------------------
+// Veusz Volume3D
+
+// Veusz volume3d.autoedges(): the edges of boxes around each distinct
+// value (filling `fillfactor` of the space to the next), and the index
+// of each value's box; nullopt for fewer than two distinct values
+struct Edges {
+    Vec lo, hi;               // per distinct value
+    std::vector<size_t> idxs; // per value
+};
+std::optional<Edges> autoedges(const Vec& data, double fillfactor) {
+    // make sure boxes do not overlap
+    fillfactor = std::min(0.999, fillfactor);
+    Vec unique = data; // (N.unique: sorted; NaN last)
+    std::sort(unique.begin(), unique.end(),
+              [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a < b; });
+    unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
+    if (unique.size() < 2)
+        return std::nullopt;
+    Edges out;
+    const size_t n = unique.size();
+    for (size_t i = 0; i < n; ++i) {
+        const double below = i == 0 ? unique[1] - unique[0] : unique[i] - unique[i - 1];
+        const double above = i + 1 == n ? unique[n - 1] - unique[n - 2] : unique[i + 1] - unique[i];
+        out.lo.push_back(unique[i] - 0.5 * fillfactor * below);
+        out.hi.push_back(unique[i] + 0.5 * fillfactor * above);
+    }
+    for (double v : data)
+        out.idxs.push_back(size_t(std::lower_bound(unique.begin(), unique.end(), v,
+                                                   [](double a, double b) {
+                                                       return std::isnan(b) ? !std::isnan(a)
+                                                                            : a < b;
+                                                   }) -
+                                  unique.begin()));
+    return out;
+}
+
+// Veusz Volume3D.getRange() (as Point3D's)
+bool volumeRange(const Context& ctx, const Widget& p, Axis3D& axis, const QString& dep,
+                 std::array<double, 2>& range) {
+    const int i = dep == QLatin1String("sx") ? 0 : dep == QLatin1String("sy") ? 1 : 2;
+    bool unknown = false;
+    const auto data = plotData(ctx.document(), p.settings().setting(kPointData[i]), unknown);
+    if (data)
+        updateRange(*data, axis.log(), range);
+    return !unknown;
+}
+
+// Veusz Volume3D.dataDrawToObject() with _getdata()
+Object* volume3D(DrawTarget& t, const Widget& p, Axis3D* const axes[3], QString& why) {
+    const SettingsGroup& s = p.settings();
+    const Document& doc = t.ctx.document();
+    const SettingsGroup& dataColor = group(s, QStringLiteral("DataColor"));
+    bool unknown = false;
+    std::optional<PlotData> coords[3];
+    for (int i = 0; i < 3; ++i)
+        coords[i] = plotData(doc, s.setting(kPointData[i]), unknown);
+    const auto vvd = plotData(doc, dataColor.setting(QStringLiteral("points")), unknown);
+    const auto transd = plotData(doc, s.setting(QStringLiteral("transData")), unknown);
+    if (unknown) {
+        why = QStringLiteral("volume3d (data computed by Python)");
+        return nullptr;
+    }
+    for (const auto& c : coords)
+        if (!c || c->data.empty())
+            return nullptr;
+    if (!vvd || vvd->data.empty())
+        return nullptr;
+
+    // trim to length
+    size_t minlen = std::min(
+        {coords[0]->data.size(), coords[1]->data.size(), coords[2]->data.size(), vvd->data.size()});
+    std::optional<Vec> trans;
+    if (transd) {
+        trans = transd->data;
+        for (double& v : *trans)
+            v = std::clamp(v, 0.0, 1.0);
+        minlen = std::min(minlen, trans->size());
+    }
+    Vec xyz[3];
+    for (int i = 0; i < 3; ++i)
+        xyz[i] = axes[i]->transformToAxis(
+            Vec(coords[i]->data.begin(), coords[i]->data.begin() + qsizetype(minlen)));
+    Vec vv(vvd->data.begin(), vvd->data.begin() + qsizetype(minlen));
+    if (trans)
+        trans->resize(minlen);
+
+    // get bits with valid coordinates
+    auto keep = [](Vec& v, const std::vector<bool>& valid) {
+        Vec out;
+        for (size_t i = 0; i < v.size(); ++i)
+            if (valid[i])
+                out.push_back(v[i]);
+        v = std::move(out);
+    };
+    std::vector<bool> valid(minlen);
+    for (size_t i = 0; i < minlen; ++i)
+        valid[i] = std::isfinite(xyz[0][i]) && std::isfinite(xyz[1][i]) && std::isfinite(xyz[2][i]);
+    for (Vec& v : xyz)
+        keep(v, valid);
+    keep(vv, valid);
+    if (trans)
+        keep(*trans, valid);
+
+    // get edges of boxes in graph coordinates
+    const double ff = settingNumber(s, QStringLiteral("fillfactor"), 1);
+    std::optional<Edges> edges[3];
+    for (int i = 0; i < 3; ++i) {
+        edges[i] = autoedges(xyz[i], ff);
+        if (!edges[i])
+            return nullptr;
+    }
+
+    // select finite values
+    std::vector<bool> finite(vv.size());
+    for (size_t i = 0; i < vv.size(); ++i)
+        finite[i] = std::isfinite(vv[i]) && (!trans || std::isfinite((*trans)[i]));
+    for (auto& e : edges) {
+        std::vector<size_t> idxs;
+        for (size_t i = 0; i < e->idxs.size(); ++i)
+            if (finite[i])
+                idxs.push_back(e->idxs[i]);
+        e->idxs = std::move(idxs);
+    }
+    keep(vv, finite);
+    if (trans)
+        keep(*trans, finite);
+
+    // transform back edges from axis coordinates, then to logical
+    // coordinates
+    for (int i = 0; i < 3; ++i) {
+        edges[i]->lo = axes[i]->dataToLogicalCoords(axes[i]->transformFromAxis(edges[i]->lo));
+        edges[i]->hi = axes[i]->dataToLogicalCoords(axes[i]->transformFromAxis(edges[i]->hi));
+    }
+
+    const std::vector<std::vector<double>> transimg{trans ? *trans : Vec()};
+    const QImage colorimg = applyColorMap(
+        t.ctx, settingString(s, QStringLiteral("colorMap"), QStringLiteral("grey")),
+        settingBool(s, QStringLiteral("colorInvert")),
+        settingString(dataColor, QStringLiteral("scaling"), QStringLiteral("linear")), {vv},
+        settingNumber(dataColor, QStringLiteral("min"), 0),
+        settingNumber(dataColor, QStringLiteral("max"), 1),
+        settingNumber(s, QStringLiteral("transparency"), 50), trans ? &transimg : nullptr);
+
+    auto* surfprop =
+        new SurfaceProp(0.5, 0.5, 0.5, settingNumber(s, QStringLiteral("reflectivity")) * 0.01);
+    const auto* row = reinterpret_cast<const QRgb*>(colorimg.constScanLine(0));
+    surfprop->rgbs.assign(row, row + colorimg.width());
+
+    LineProp* lineprop = makeLineProp(t.ctx, group(s, QStringLiteral("Line")));
+
+    // get minimum and maximum of cubes
+    ValVector mins[3], maxs[3];
+    for (int i = 0; i < 3; ++i)
+        for (size_t k : edges[i]->idxs) {
+            mins[i].push_back(edges[i]->lo[k]);
+            maxs[i].push_back(edges[i]->hi[k]);
+        }
+
+    ObjectContainer* clipcont = makeClipContainer(axes);
+    clipcont->addObject(
+        new MultiCuboid(mins[0], maxs[0], mins[1], maxs[1], mins[2], maxs[2], lineprop, surfprop));
+    return clipcont;
+}
+
 } // namespace
 
 bool isPlotter3D(const Widget& w) {
@@ -747,6 +912,8 @@ bool plotterRange3D(const Context& ctx, const Widget& p, Axis3D& axis, const QSt
         return functionRange(ctx, p, axis, dep, range, lookup);
     if (p.typeName() == QLatin1String("surface3d"))
         return surfaceRange(ctx, p, dep, range);
+    if (p.typeName() == QLatin1String("volume3d"))
+        return volumeRange(ctx, p, axis, dep, range);
     return false;
 }
 
@@ -764,6 +931,8 @@ Object* plotterObject3D(DrawTarget& target, const Widget& p, const AxisLookup& l
         return function3D(target, p, axes, lookup, why);
     if (p.typeName() == QLatin1String("surface3d"))
         return surface3D(target, p, axes, why);
+    if (p.typeName() == QLatin1String("volume3d"))
+        return volume3D(target, p, axes, why);
     why = p.typeName();
     return nullptr;
 }
