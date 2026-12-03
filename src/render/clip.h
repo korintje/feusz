@@ -5,8 +5,12 @@
 #pragma once
 
 #include <QList>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QRectF>
+
+#include <optional>
+#include <vector>
 
 namespace feusz::render {
 
@@ -26,5 +30,14 @@ inline bool smallDelta(const QPointF& a, const QPointF& b) {
     constexpr double kSmall = 0.008;
     return std::abs(a.x() - b.x()) < kSmall && std::abs(a.y() - b.y()) < kSmall;
 }
+
+// Veusz addNumpyToPolygonF(): points from pairs of columns, row by row,
+// leaving out repeats
+QPolygonF polygonFrom(const std::vector<const std::vector<double>*>& cols);
+
+// Veusz addNumpyPolygonToPath(): one polygon per row (clipped to `clip`
+// if given)
+void addPolygonsToPath(QPainterPath& path, const std::vector<const std::vector<double>*>& cols,
+                       const std::optional<QRectF>& clip);
 
 } // namespace feusz::render
