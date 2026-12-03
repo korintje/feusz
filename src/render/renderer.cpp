@@ -3,6 +3,7 @@
 
 #include "render/axis.h"
 #include "render/barplot.h"
+#include "render/boxplot.h"
 #include "render/colorbar.h"
 #include "render/functionplot.h"
 #include "render/image.h"
@@ -93,7 +94,7 @@ public:
             return;
         }
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
-            type == QLatin1String("fit") ||
+            type == QLatin1String("fit") || type == QLatin1String("boxplot") ||
             type == QLatin1String("bar") || type == QLatin1String("vectorfield") ||
             type == QLatin1String("image")) {
             drawPlotter(w, parent);
@@ -376,6 +377,8 @@ private:
                                           axisFor(*axis)->log(), range);
             } else if (plotter.typeName() == QLatin1String("bar")) {
                 known = barRange(m_ctx.document(), plotter, dep, range);
+            } else if (plotter.typeName() == QLatin1String("boxplot")) {
+                known = boxPlotRange(m_ctx.document(), plotter, dep, range);
             } else if (plotter.typeName() == QLatin1String("vectorfield")) {
                 known = vectorFieldRange(m_ctx.document(), plotter, dep, range);
             } else if (plotter.typeName() == QLatin1String("image")) {
@@ -499,6 +502,8 @@ private:
                     known = barAxisLabels(m_ctx, *p, axis->horizontal(), labels);
                 else if (p->typeName() == QLatin1String("xy"))
                     known = xyAxisLabels(m_ctx, *p, axis->horizontal(), labels);
+                else if (p->typeName() == QLatin1String("boxplot"))
+                    known = boxPlotAxisLabels(m_ctx, *p, labels);
                 else if (p->typeName() != QLatin1String("function") &&
                          p->typeName() != QLatin1String("fit"))
                     known = false;
@@ -569,6 +574,8 @@ private:
             why = drawVectorField(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("image"))
             why = drawImage(m_ctx, m_out, w, *xa, *ya, posn);
+        else if (w.typeName() == QLatin1String("boxplot"))
+            why = drawBoxPlot(m_ctx, m_out, w, *xa, *ya, posn);
         else
             why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
         m_ctx.setAutoColor(QStringLiteral("foreground"));

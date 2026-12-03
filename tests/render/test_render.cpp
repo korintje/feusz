@@ -615,6 +615,45 @@ private slots:
 #endif
     }
 
+    // a box plot: the quartiles as a box, whiskers 1.5 times the
+    // interquartile range out (at most), the values beyond as outliers
+    void boxPlots() {
+        Document doc;
+        QVERIFY(loadCommandScript(doc, QStringLiteral(
+            "SetData('d', [1.0, 2.0, 3.0, 4.0, 5.0, 100.0])\n"
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+            "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+            "Add('axis', name='x', autoadd=False)\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 120.0)\nTo('..')\n"
+            "Add('boxplot', name='b', autoadd=False)\nTo('b')\n"
+            "Set('values', ('d',))\nSet('Fill/color', 'red')\n"
+            "Set('outliersmarker', 'square')\nSet('MarkersFill/color', 'blue')\n")).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const double w = 100 * 72 / 25.4, h = 50 * 72 / 25.4;
+        auto ypos = [h](double v) { return h - v / 120 * h; };
+        std::vector<QRectF> boxes, outliers;
+        for (const Item& item : page.list.items()) {
+            const auto* p = std::get_if<PathItem>(&item);
+            if (p && p->fill && p->fill->color == QColor(Qt::red))
+                boxes.push_back(p->path.boundingRect());
+            if (p && p->fill && p->fill->color == QColor(Qt::blue))
+                outliers.push_back(p->path.boundingRect());
+        }
+        QCOMPARE(boxes.size(), size_t(1));
+        // quartiles 2.25 and 4.75; one box at 1 of the axis from 0.5 to 1.5
+        QVERIFY(std::abs(boxes[0].top() - ypos(4.75)) < 1e-6);
+        QVERIFY(std::abs(boxes[0].bottom() - ypos(2.25)) < 1e-6);
+        QVERIFY(std::abs(boxes[0].center().x() - w / 2) < 1e-6);
+        QVERIFY(std::abs(boxes[0].width() - w * 0.5 * 0.75) < 1e-6);
+        QCOMPARE(outliers.size(), size_t(1));
+        QVERIFY(std::abs(outliers[0].center().y() - ypos(100)) < 1e-6);
+    }
+
     // function axes: values are a function of t, the value of a linked
     // axis or a free variable spread evenly over the axis (t**2 is
     // monotonic, as Veusz requires, only from t = 0)
