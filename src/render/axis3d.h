@@ -60,6 +60,11 @@ public:
     double upperPosition() const;
     bool usesAutoRange() const { return m_minAuto || m_maxAuto; }
     bool log() const { return m_log; }
+    // Veusz Axis3D.getPlottedRange()
+    std::array<double, 2> plottedRange() {
+        computePlottedRange();
+        return m_range;
+    }
 
     // Veusz Axis3D.setAutoRange()
     void setAutoRange(std::optional<std::array<double, 2>> autorange);

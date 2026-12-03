@@ -82,6 +82,14 @@ public:
                                     QStringList& log,
                                     const std::vector<std::pair<QString, double>>& constants = {}) = 0;
 
+    // Veusz Function3D: `expr` evaluated in the document's context with
+    // each variable set to its values (rows * cols, in row order) as an
+    // array of shape (rows, cols); the result broadcast to that shape, in
+    // row order. Throws feusz::Error.
+    virtual Column evaluateGrid(const Document& doc, const QString& expr,
+                                const std::vector<std::pair<QString, Column>>& variables,
+                                int rows, int cols, QStringList& log) = 0;
+
     struct Grid {
         std::vector<Column> rows; // row 0 has the lowest y
         std::optional<Dataset2D::Range> xrange, yrange;
