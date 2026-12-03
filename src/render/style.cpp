@@ -209,6 +209,14 @@ bool settingBool(const SettingsGroup& group, const QString& name, bool def) {
     return s ? s->value().toBool() : def;
 }
 
+std::vector<double> floatList(const SettingsGroup& s, const QString& name) {
+    std::vector<double> out;
+    if (const Setting* st = s.setting(name))
+        for (const QVariant& v : sequenceItems(st->value()))
+            out.push_back(v.toDouble());
+    return out;
+}
+
 QVariantList sequenceItems(const QVariant& v) {
     QVariantList out;
     pySequence(v, &out);

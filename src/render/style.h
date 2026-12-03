@@ -130,6 +130,8 @@ bool settingBool(const SettingsGroup& group, const QString& name, bool def = fal
 double settingNumber(const SettingsGroup& group, const QString& name, double def = 0);
 // The items of a list or tuple value (empty for anything else)
 QVariantList sequenceItems(const QVariant& v);
+// A FloatList setting of a group (empty if missing)
+std::vector<double> floatList(const SettingsGroup& group, const QString& name);
 // A Veusz FloatOrAuto setting: nullopt for "Auto"
 std::optional<double> floatOrAuto(const SettingsGroup& group, const QString& name);
 

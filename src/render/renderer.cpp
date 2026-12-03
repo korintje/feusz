@@ -5,6 +5,7 @@
 #include "render/barplot.h"
 #include "render/boxplot.h"
 #include "render/colorbar.h"
+#include "render/contour.h"
 #include "render/functionplot.h"
 #include "render/histo.h"
 #include "render/image.h"
@@ -105,7 +106,7 @@ public:
             type == QLatin1String("fit") || type == QLatin1String("boxplot") ||
             type == QLatin1String("histo") ||
             type == QLatin1String("bar") || type == QLatin1String("vectorfield") ||
-            type == QLatin1String("image")) {
+            type == QLatin1String("image") || type == QLatin1String("contour")) {
             drawPlotter(w, parent);
             return;
         }
@@ -392,7 +393,9 @@ private:
                 known = histoRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(), range);
             } else if (plotter.typeName() == QLatin1String("vectorfield")) {
                 known = vectorFieldRange(m_ctx.document(), plotter, dep, range);
-            } else if (plotter.typeName() == QLatin1String("image")) {
+            } else if (plotter.typeName() == QLatin1String("image") ||
+                       plotter.typeName() == QLatin1String("contour")) {
+                // (Veusz Contour.getRange() is a copy of Image's)
                 known = imageRange(m_ctx.document(), plotter, dep, range);
             } else {
                 known = plotterRange(m_ctx.document(), plotter, dep, axisFor(*axis)->log(), range);
@@ -583,6 +586,8 @@ private:
                           it == m_autoIndex.end() ? -1 : it->second);
         else if (w.typeName() == QLatin1String("vectorfield"))
             why = drawVectorField(m_ctx, m_out, w, *xa, *ya, posn);
+        else if (w.typeName() == QLatin1String("contour"))
+            why = drawContour(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("image"))
             why = drawImage(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("boxplot"))
