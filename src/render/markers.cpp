@@ -151,7 +151,8 @@ QPainterPath scalePath(const QPainterPath& path, double scale) {
 
 void plotMarkers(DisplayList& out, const std::vector<double>& x, const std::vector<double>& y,
                  const MarkerStyle& style, const std::optional<QRectF>& clip,
-                 const std::vector<double>* scaling, bool scaleLine) {
+                 const std::vector<double>* scaling, bool scaleLine,
+                 const std::vector<QColor>* colors) {
     if (style.name == QLatin1String("none"))
         return;
     std::optional<Stroke> stroke = style.stroke;
@@ -177,6 +178,8 @@ void plotMarkers(DisplayList& out, const std::vector<double>& x, const std::vect
     size_t n = std::min(x.size(), y.size());
     if (scaling)
         n = std::min(n, scaling->size());
+    if (colors)
+        n = std::min(n, colors->size());
     QPointF last(-1e6, -1e6);
     for (size_t i = 0; i < n; ++i) {
         const QPointF pt(x[i], y[i]);
@@ -193,7 +196,8 @@ void plotMarkers(DisplayList& out, const std::vector<double>& x, const std::vect
                     d *= k;
             }
         }
-        out.drawPath(p.translated(pt), fill, s);
+        // (a colour fills even markers made of lines, as in Veusz)
+        out.drawPath(p.translated(pt), colors ? std::optional<Fill>(Fill{(*colors)[i]}) : fill, s);
         last = pt;
     }
 }

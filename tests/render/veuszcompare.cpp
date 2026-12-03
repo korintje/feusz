@@ -231,7 +231,10 @@ std::vector<Unit> veuszUnits(const QByteArray& svg, QString* error) {
         const QTransform t = s.transform * toPt;
         const QColor* fill = s.hasFill ? &s.fill : nullptr;
         const QColor* stroke = s.hasStroke ? &s.stroke : nullptr;
-        const double width = s.strokeWidth * kPxToPt;
+        // (a stroke width is scaled by the transform it is drawn in, as
+        // Veusz' scaled markers are)
+        const double width =
+            s.strokeWidth * kPxToPt * std::sqrt(std::abs(s.transform.determinant()));
         if (name == QLatin1String("path")) {
             const QPainterPath p = parsePathData(a.value(QStringLiteral("d")).toString());
             if (a.hasAttribute(QStringLiteral("id")))

@@ -3,6 +3,7 @@
 
 #include "render/axis.h"
 #include "render/clip.h"
+#include "render/colormap.h"
 #include "render/markers.h"
 #include "render/plotters.h"
 #include "render/style.h"
@@ -94,11 +95,6 @@ public:
         : m_ctx(ctx), m_out(out), m_w(w), m_s(w.settings()), m_xa(xa), m_ya(ya), m_posn(posn) {}
 
     QString unsupported() const {
-        if (!settingEmpty(m_s.setting(QStringLiteral("scalePoints"))))
-            return QStringLiteral("xy (scaled points)");
-        if (const SettingsGroup* c = m_s.group(QStringLiteral("Color")))
-            if (!settingEmpty(c->setting(QStringLiteral("points"))))
-                return QStringLiteral("xy (coloured points)");
         const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
         if (settingString(line, QStringLiteral("interpType"), QStringLiteral("linear")) !=
             QLatin1String("linear"))
@@ -134,6 +130,21 @@ public:
             xv = indexes(yv->data.size());
         if (empty(xv) || empty(yv))
             return {};
+        // Veusz s.Color.get('points').getData()
+        std::optional<PlotData> cv;
+        if (const SettingsGroup* c = m_s.group(QStringLiteral("Color")))
+            cv = plotData(m_ctx.document(), c->setting(QStringLiteral("points")), unknown);
+        if (unknown)
+            return QStringLiteral("xy (colours need Python)");
+        if (cv && cv->data.empty())
+            cv.reset();
+        // Veusz s.get('scalePoints').getData()
+        std::optional<PlotData> sv =
+            plotData(m_ctx.document(), m_s.setting(QStringLiteral("scalePoints")), unknown);
+        if (unknown)
+            return QStringLiteral("xy (point sizes need Python)");
+        if (sv && sv->data.empty())
+            sv.reset();
 
         // the labels, repeated for every point
         QStringList texts;
@@ -161,13 +172,23 @@ public:
         m_out.beginClip(clipPath);
 
         // Veusz generateValidDatasetParts()
-        const size_t n = std::min(xv->data.size(), yv->data.size());
+        size_t n = std::min(xv->data.size(), yv->data.size());
+        if (cv)
+            n = std::min(n, cv->data.size());
+        if (sv)
+            n = std::min(n, sv->data.size());
         std::vector<bool> bad(n);
         bool anyBad = false;
         for (size_t i = 0; i < n; ++i) {
-            bad[i] = xv->invalid(i) || yv->invalid(i);
+            bad[i] = xv->invalid(i) || yv->invalid(i) || (cv && cv->invalid(i)) ||
+                     (sv && sv->invalid(i));
             anyBad = anyBad || bad[i];
         }
+        auto partOf = [](const std::optional<PlotData>& d, auto&& part) -> std::optional<PlotData> {
+            if (!d)
+                return std::nullopt;
+            return part(*d);
+        };
         auto textsOf = [&](const std::vector<size_t>& rows) {
             QStringList out;
             for (size_t r : rows)
@@ -176,7 +197,7 @@ public:
             return out;
         };
         if (!anyBad) {
-            drawPart(*xv, *yv, texts);
+            drawPart(*xv, *yv, texts, cv, sv);
         } else if (settingString(m_s, QStringLiteral("nanHandling"), QStringLiteral("break-on")) ==
                    QLatin1String("break-on")) {
             size_t last = 0;
@@ -185,7 +206,9 @@ public:
                     continue;
                 if (i != last)
                     drawPart(xv->slice(last, i), yv->slice(last, i),
-                             texts.mid(qsizetype(last), qsizetype(i - last)));
+                             texts.mid(qsizetype(last), qsizetype(i - last)),
+                             partOf(cv, [&](const PlotData& d) { return d.slice(last, i); }),
+                             partOf(sv, [&](const PlotData& d) { return d.slice(last, i); }));
                 last = i + 1;
             }
         } else {
@@ -193,7 +216,9 @@ public:
             for (size_t i = 0; i < n; ++i)
                 if (!bad[i])
                     rows.push_back(i);
-            drawPart(xv->select(rows), yv->select(rows), textsOf(rows));
+            drawPart(xv->select(rows), yv->select(rows), textsOf(rows),
+                     partOf(cv, [&](const PlotData& d) { return d.select(rows); }),
+                     partOf(sv, [&](const PlotData& d) { return d.select(rows); }));
         }
         m_out.endClip();
         return {};
@@ -203,7 +228,8 @@ private:
     Vec toX(const Vec& v) const { return m_xa->dataToPlotter(v); }
     Vec toY(const Vec& v) const { return m_ya->dataToPlotter(v); }
 
-    void drawPart(const PlotData& xd, const PlotData& yd, const QStringList& texts) {
+    void drawPart(const PlotData& xd, const PlotData& yd, const QStringList& texts,
+                  const std::optional<PlotData>& cd, const std::optional<PlotData>& sd) {
         const Vec xplt = toX(xd.data), yplt = toY(yd.data);
         const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
         const QString steps = settingString(line, QStringLiteral("steps"), QStringLiteral("off"));
@@ -226,7 +252,7 @@ private:
             drawPlotLine(xplt, yplt, xd, yd, steps);
         if (!filledErrors)
             plotErrors(xpoint, yplt, xd, yd);
-        drawMarkers(xpoint, yplt);
+        drawMarkers(xpoint, yplt, cd ? &cd->data : nullptr, sd ? &sd->data : nullptr);
         const SettingsGroup& lab = group(m_w, QStringLiteral("Label"));
         if (!texts.isEmpty() && !settingBool(lab, QStringLiteral("hide")))
             drawLabels(xpoint, yplt, texts);
@@ -686,7 +712,8 @@ public:
     }
 
 private:
-    void drawMarkers(const Vec& x, const Vec& y) {
+    void drawMarkers(const Vec& x, const Vec& y, const Vec* cvals = nullptr,
+                     const Vec* sizes = nullptr) {
         const SettingsGroup& ml = group(m_w, QStringLiteral("MarkerLine"));
         const SettingsGroup& mf = group(m_w, QStringLiteral("MarkerFill"));
         const bool lineHidden = settingBool(ml, QStringLiteral("hide"));
@@ -708,7 +735,32 @@ private:
         if (!lineHidden)
             style.stroke = m_ctx.stroke(ml, true);
         const int thin = std::max(1, int(settingNumber(m_s, QStringLiteral("thinfactor"), 1)));
-        plotMarkers(m_out, thinned(x, thin), thinned(y, thin), style, m_clip);
+        // colour points individually
+        std::vector<QColor> colors;
+        const QString cmapname =
+            settingString(mf, QStringLiteral("colorMap"), QStringLiteral("grey"));
+        const bool colored = cvals && !fillHidden && cmapname != QLatin1String("none");
+        if (colored) {
+            const SettingsGroup& c = group(m_w, QStringLiteral("Color"));
+            const QString scaling =
+                settingString(c, QStringLiteral("scaling"), QStringLiteral("linear"));
+            const double cmin = settingNumber(c, QStringLiteral("min"), 0);
+            const double cmax = settingNumber(c, QStringLiteral("max"), 1);
+            // Veusz applyColorMap(cmap, 'linear', vals, 0, 1, trans)
+            const double trans = (1 - style.fill->color.alphaF()) * 100;
+            const ColorMap cmap = transparentColorMap(
+                colorMap(m_ctx.document(), cmapname,
+                         settingBool(mf, QStringLiteral("colorMapInvert"))),
+                trans);
+            for (double v : thinned(*cvals, thin))
+                colors.push_back(colorOfFraction(
+                    applyScaling(applyScaling(v, scaling, cmin, cmax), QStringLiteral("linear"), 0, 1),
+                    cmap));
+        }
+        const Vec scales = sizes ? thinned(*sizes, thin) : Vec();
+        plotMarkers(m_out, thinned(x, thin), thinned(y, thin), style, m_clip,
+                    sizes ? &scales : nullptr, settingBool(ml, QStringLiteral("scaleLine"), true),
+                    colored ? &colors : nullptr);
     }
 
     const Context& m_ctx;
