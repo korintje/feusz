@@ -60,6 +60,10 @@ public:
     double upperPosition() const;
     bool usesAutoRange() const { return m_minAuto || m_maxAuto; }
     bool log() const { return m_log; }
+    // Veusz Axis3D.transformToAxis(), transformFromAxis(): values in
+    // (and from) a space where the axis is linear
+    Vec transformToAxis(const Vec& v) const;
+    Vec transformFromAxis(const Vec& v) const;
     // Veusz Axis3D.getPlottedRange()
     std::array<double, 2> plottedRange() {
         computePlottedRange();
