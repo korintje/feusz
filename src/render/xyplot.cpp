@@ -3,6 +3,7 @@
 
 #include "render/axis.h"
 #include "render/clip.h"
+#include "render/errorbars.h"
 #include "render/colormap.h"
 #include "render/markers.h"
 #include "render/plotters.h"
@@ -36,56 +37,6 @@ Vec thinned(const Vec& v, int thin) {
         out.push_back(v[i]);
     return out;
 }
-
-// Veusz addNumpyToPolygonF(): points from pairs of columns, row by row,
-// leaving out repeats
-QPolygonF polygonFrom(const std::vector<const Vec*>& cols) {
-    QPolygonF poly;
-    QPointF last(-1e6, -1e6);
-    for (size_t row = 0;; ++row) {
-        bool any = false;
-        for (size_t c = 0; c + 1 < cols.size(); c += 2) {
-            if (row < cols[c]->size() && row < cols[c + 1]->size()) {
-                const QPointF pt((*cols[c])[row], (*cols[c + 1])[row]);
-                if (!smallDelta(pt, last)) {
-                    poly << pt;
-                    last = pt;
-                }
-                any = true;
-            }
-        }
-        if (!any)
-            return poly;
-    }
-}
-
-// Veusz addNumpyPolygonToPath(): one polygon per row
-void addPolygonsToPath(QPainterPath& path, const std::vector<const Vec*>& cols,
-                       const std::optional<QRectF>& clip) {
-    for (size_t row = 0;; ++row) {
-        QPolygonF poly;
-        bool any = false;
-        for (size_t c = 0; c + 1 < cols.size(); c += 2) {
-            if (row < cols[c]->size() && row < cols[c + 1]->size()) {
-                poly << QPointF((*cols[c])[row], (*cols[c + 1])[row]);
-                any = true;
-            }
-        }
-        if (!any)
-            return;
-        path.addPolygon(clip ? clipPolygon(poly, *clip) : poly);
-        path.closeSubpath();
-    }
-}
-
-Vec offset(const Vec& v, double d) {
-    Vec o = v;
-    for (double& x : o)
-        x += d;
-    return o;
-}
-
-Vec reversed(const Vec& v) { return Vec(v.rbegin(), v.rend()); }
 
 class XYDrawer {
 public:
@@ -375,17 +326,6 @@ private:
                 clippedPolyline(pts, *pen);
     }
 
-    // Veusz plotLinesToPainter() with a clip grown by the pen width
-    void lines(const Vec& x1, const Vec& y1, const Vec& x2, const Vec& y2) {
-        if (m_errPen)
-            plotLines(m_out, x1, y1, x2, y2, *m_errPen, m_clip);
-    }
-
-    void strokePath(const QPainterPath& p) {
-        if (m_errPen && !p.isEmpty())
-            m_out.strokePath(p, *m_errPen);
-    }
-
     // Veusz _plotErrors() and ErrorBarDraw
     void plotErrors(Vec xplt, Vec yplt, const PlotData& xd, const PlotData& yd) {
         const QString style = settingString(m_s, QStringLiteral("errorStyle"), QStringLiteral("bar"));
@@ -408,237 +348,14 @@ private:
         errorBars(style, xmin, xmax, ymin, ymax, thinned(xplt, thin), thinned(yplt, thin));
     }
 
-    // Veusz ErrorBarDraw.plot(): error bars of `style` from the extents
-    // given (in page coordinates)
+    // Veusz ErrorBarDraw.plot()
     void errorBars(const QString& style, const std::optional<Vec>& xmin,
                    const std::optional<Vec>& xmax, const std::optional<Vec>& ymin,
                    const std::optional<Vec>& ymax, const Vec& xplt, const Vec& yplt) {
-        const SettingsGroup& el = group(m_w, QStringLiteral("ErrorBarLine"));
-        m_errPen = m_ctx.stroke(el);
-        if (m_errPen)
-            m_errPen->cap = Cap::Flat;
-        const bool hideVert = settingBool(el, QStringLiteral("hideVert"));
-        const bool hideHorz = settingBool(el, QStringLiteral("hideHorz"));
-        const bool vert = ymin && !hideVert;
-        const bool horz = xmin && !hideHorz;
-        const double markersize = m_ctx.distance(m_s, QStringLiteral("markerSize"));
-        const double size = markersize * settingNumber(el, QStringLiteral("endsize"), 1);
-        const SettingsGroup& above = group(m_w, QStringLiteral("FillAbove"));
-        const SettingsGroup& below = group(m_w, QStringLiteral("FillBelow"));
-        const bool all = xmin && ymin;
-
-        auto bar = [&] {
-            if (vert)
-                lines(xplt, *ymin, xplt, *ymax);
-            if (horz)
-                lines(*xmin, yplt, *xmax, yplt);
-        };
-        auto barHi = [&] {
-            if (vert)
-                lines(xplt, yplt, xplt, *ymax);
-            if (horz)
-                lines(xplt, yplt, *xmax, yplt);
-        };
-        auto barLo = [&] {
-            if (vert)
-                lines(xplt, yplt, xplt, *ymin);
-            if (horz)
-                lines(xplt, yplt, *xmin, yplt);
-        };
-        auto ends = [&](bool lo, bool hi) {
-            if (vert) {
-                const Vec a = offset(xplt, -size), b = offset(xplt, size);
-                if (lo)
-                    lines(a, *ymin, b, *ymin);
-                if (hi)
-                    lines(a, *ymax, b, *ymax);
-            }
-            if (horz) {
-                const Vec a = offset(yplt, -size), b = offset(yplt, size);
-                if (lo)
-                    lines(*xmin, a, *xmin, b);
-                if (hi)
-                    lines(*xmax, a, *xmax, b);
-            }
-        };
-        auto box = [&] {
-            if (!all || !m_errPen)
-                return;
-            const double lw = m_errPen->width;
-            const QRectF clip = m_clip.adjusted(-lw, -lw, lw, lw);
-            const size_t n = std::min({xmin->size(), xmax->size(), ymin->size(), ymax->size()});
-            for (size_t i = 0; i < n; ++i) {
-                const QRectF r(QPointF((*xmin)[i], (*ymin)[i]), QPointF((*xmax)[i], (*ymax)[i]));
-                if (clip.intersects(r)) {
-                    QPainterPath p;
-                    p.addRect(clip.intersected(r));
-                    m_out.strokePath(p, *m_errPen);
-                }
-            }
-        };
-        auto boxFilled = [&] {
-            if (!all)
-                return;
-            if (!settingBool(below, QStringLiteral("hideerror"))) {
-                QPainterPath p;
-                addPolygonsToPath(p, {&*xmin, &*ymin, &*xmin, &yplt, &*xmax, &yplt, &*xmax, &*ymin}, m_clip);
-                m_ctx.fillPath(m_out, below, p, std::nullopt, true);
-            }
-            if (!settingBool(above, QStringLiteral("hideerror"))) {
-                QPainterPath p;
-                addPolygonsToPath(p, {&*xmin, &yplt, &*xmax, &yplt, &*xmax, &*ymax, &*xmin, &*ymax}, m_clip);
-                m_ctx.fillPath(m_out, above, p, std::nullopt, true);
-            }
-        };
-        auto diamond = [&] {
-            if (!all)
-                return;
-            const double pw = m_errPen ? m_errPen->width * 2 : 0.8 * 2;
-            const QRectF clip(QPointF(m_clip.left() - pw, m_clip.top() - pw),
-                              QPointF(m_clip.right() + pw, m_clip.bottom() + pw));
-            QPainterPath p;
-            addPolygonsToPath(p, {&*xmin, &yplt, &xplt, &*ymax, &*xmax, &yplt, &xplt, &*ymin}, clip);
-            strokePath(p);
-        };
-        auto diamondFilled = [&] {
-            if (!all)
-                return;
-            if (!settingBool(below, QStringLiteral("hideerror"))) {
-                QPainterPath p;
-                addPolygonsToPath(p, {&*xmin, &yplt, &xplt, &*ymin, &*xmax, &yplt}, m_clip);
-                m_ctx.fillPath(m_out, below, p, std::nullopt, true);
-            }
-            if (!settingBool(above, QStringLiteral("hideerror"))) {
-                QPainterPath p;
-                addPolygonsToPath(p, {&*xmin, &yplt, &xplt, &*ymax, &*xmax, &yplt}, m_clip);
-                m_ctx.fillPath(m_out, above, p, std::nullopt, true);
-            }
-        };
-        auto arc = [](QPainterPath& p, double cx, double cy, double rx, double ry, double start) {
-            p.arcTo(QRectF(cx - rx, cy - ry, rx * 2, ry * 2), start, 90);
-        };
-        auto curve = [&] {
-            if (!all)
-                return;
-            const size_t n = std::min({xplt.size(), yplt.size(), xmin->size(), ymin->size(),
-                                       xmax->size(), ymax->size()});
-            for (size_t i = 0; i < n; ++i) {
-                const double xp = xplt[i], yp = yplt[i], xmn = (*xmin)[i], ymn = (*ymin)[i],
-                             xmx = (*xmax)[i], ymx = (*ymax)[i];
-                QPainterPath p;
-                p.moveTo(xp + (xmx - xp), yp);
-                arc(p, xp, yp, xmx - xp, yp - ymx, 0);
-                arc(p, xp, yp, xp - xmn, yp - ymx, 90);
-                arc(p, xp, yp, xp - xmn, ymn - yp, 180);
-                arc(p, xp, yp, xmx - xp, ymn - yp, 270);
-                strokePath(p);
-            }
-        };
-        auto curveFilled = [&] {
-            if (!all)
-                return;
-            const size_t n = std::min({xplt.size(), yplt.size(), xmin->size(), ymin->size(),
-                                       xmax->size(), ymax->size()});
-            for (size_t i = 0; i < n; ++i) {
-                const double xp = xplt[i], yp = yplt[i], xmn = (*xmin)[i], ymn = (*ymin)[i],
-                             xmx = (*xmax)[i], ymx = (*ymax)[i];
-                if (!settingBool(above, QStringLiteral("hideerror"))) {
-                    QPainterPath p;
-                    p.moveTo(xp + (xmx - xp), yp);
-                    arc(p, xp, yp, xmx - xp, yp - ymx, 0);
-                    arc(p, xp, yp, xp - xmn, yp - ymx, 90);
-                    m_ctx.fillPath(m_out, above, p, std::nullopt, true);
-                }
-                if (!settingBool(below, QStringLiteral("hideerror"))) {
-                    QPainterPath p;
-                    p.moveTo(xp + (xp - xmn), yp);
-                    arc(p, xp, yp, xp - xmn, ymn - yp, 180);
-                    arc(p, xp, yp, xmx - xp, ymn - yp, 270);
-                    m_ctx.fillPath(m_out, below, p, std::nullopt, true);
-                }
-            }
-        };
-        auto filled = [&] {
-            QPolygonF ptsabove, ptsbelow;
-            bool shown = false;
-            const bool lo = !style.endsWith(QLatin1String("hi"));
-            const bool hi = !style.endsWith(QLatin1String("lo"));
-            if (style.contains(QLatin1String("vert")) && vert) {
-                shown = true;
-                if (lo)
-                    ptsbelow = polygonFrom({&xplt, &*ymin});
-                if (hi)
-                    ptsabove = polygonFrom({&xplt, &*ymax});
-            } else if (style.contains(QLatin1String("horz")) && horz) {
-                shown = true;
-                if (lo)
-                    ptsbelow = polygonFrom({&*xmin, &yplt});
-                if (hi)
-                    ptsabove = polygonFrom({&*xmax, &yplt});
-            }
-            if (style.contains(QLatin1String("fill")) && shown) {
-                const Vec rx = reversed(xplt), ry = reversed(yplt);
-                const QPolygonF back = polygonFrom({&rx, &ry});
-                if (!settingBool(below, QStringLiteral("hideerror")) && !ptsbelow.isEmpty())
-                    fillPolygon(below, ptsbelow + back, true);
-                if (!settingBool(above, QStringLiteral("hideerror")) && !ptsabove.isEmpty())
-                    fillPolygon(above, ptsabove + back, true);
-            }
-            if (m_errPen) {
-                if (!ptsabove.isEmpty())
-                    clippedPolyline(ptsabove, *m_errPen);
-                if (!ptsbelow.isEmpty())
-                    clippedPolyline(ptsbelow, *m_errPen);
-            }
-        };
-
-        // Veusz ErrorBarDraw.error_functions
-        const QString& s = style;
-        if (s == QLatin1String("bar")) {
-            bar();
-        } else if (s == QLatin1String("bardiamond")) {
-            bar();
-            diamond();
-        } else if (s == QLatin1String("barcurve")) {
-            bar();
-            curve();
-        } else if (s == QLatin1String("barbox")) {
-            bar();
-            box();
-        } else if (s == QLatin1String("barends")) {
-            bar();
-            ends(true, true);
-        } else if (s == QLatin1String("box")) {
-            box();
-        } else if (s == QLatin1String("boxfill")) {
-            boxFilled();
-            box();
-        } else if (s == QLatin1String("diamond")) {
-            diamond();
-        } else if (s == QLatin1String("diamondfill")) {
-            diamond();
-            diamondFilled();
-        } else if (s == QLatin1String("curve")) {
-            curve();
-        } else if (s == QLatin1String("curvefill")) {
-            curveFilled();
-            curve();
-        } else if (s == QLatin1String("linehorzbar") || s == QLatin1String("linevertbar")) {
-            bar();
-            filled();
-        } else if (s == QLatin1String("barhi")) {
-            barHi();
-        } else if (s == QLatin1String("barlo")) {
-            barLo();
-        } else if (s == QLatin1String("barendshi")) {
-            barHi();
-            ends(false, true);
-        } else if (s == QLatin1String("barendslo")) {
-            barLo();
-            ends(true, false);
-        } else if (s.startsWith(QLatin1String("fill")) || s.startsWith(QLatin1String("line"))) {
-            filled();
-        }
+        ErrorBarDraw(m_ctx, m_out, style, group(m_w, QStringLiteral("ErrorBarLine")),
+                     group(m_w, QStringLiteral("FillAbove")), group(m_w, QStringLiteral("FillBelow")),
+                     m_ctx.distance(m_s, QStringLiteral("markerSize")), m_clip)
+            .plot(xmin, xmax, ymin, ymax, xplt, yplt);
     }
 
 public:
@@ -771,7 +488,6 @@ private:
     Axis* m_ya;
     QRectF m_posn;
     QRectF m_clip;
-    std::optional<Stroke> m_errPen;
 };
 
 } // namespace
