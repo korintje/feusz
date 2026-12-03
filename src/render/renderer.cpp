@@ -9,6 +9,7 @@
 #include "render/histo.h"
 #include "render/image.h"
 #include "render/key.h"
+#include "render/nonorth.h"
 #include "render/vectorfield.h"
 #include "render/plotters.h"
 #include "render/style.h"
@@ -87,6 +88,12 @@ public:
         }
         if (type == QLatin1String("graph")) {
             drawGraph(w, parent, outer);
+            return;
+        }
+        if (isNonOrthGraph(w)) {
+            for (const QString& why :
+                 drawNonOrthGraph(m_ctx, m_out, w, withMargins(w.settings(), parent)))
+                m_skipped.insert(why);
             return;
         }
         if (isAxisWidget(w)) {

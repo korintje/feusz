@@ -209,23 +209,8 @@ private:
             drawLabels(xpoint, yplt, texts);
     }
 
-    // Veusz PointPlotter.drawLabels(): the texts beside the points
     void drawLabels(const Vec& x, const Vec& y, const QStringList& texts) {
-        const SettingsGroup& lab = group(m_w, QStringLiteral("Label"));
-        const double markersize = m_ctx.distance(m_s, QStringLiteral("markerSize"));
-        const QString h = settingString(lab, QStringLiteral("posnHorz"), QStringLiteral("centre"));
-        const QString v = settingString(lab, QStringLiteral("posnVert"), QStringLiteral("centre"));
-        const int sh = h == QLatin1String("left") ? -1 : h == QLatin1String("right") ? 1 : 0;
-        const int sv = v == QLatin1String("top") ? -1 : v == QLatin1String("bottom") ? 1 : 0;
-        const double dx = markersize * 1.5 * sh, dy = markersize * 1.5 * sv;
-        const Font font = m_ctx.font(lab);
-        const QColor color = m_ctx.textColor(lab);
-        const double angle = settingNumber(lab, QStringLiteral("angle"), 0);
-        const size_t n = std::min({x.size(), y.size(), size_t(texts.size())});
-        for (size_t i = 0; i < n; ++i)
-            TextRenderer(m_ctx, font, color, x[i] + dx, y[i] + dy, texts[qsizetype(i)], -sh, sv,
-                         angle)
-                .render(m_out);
+        drawPointLabels(m_ctx, m_out, m_w, x, y, texts);
     }
 
     // Veusz _getLinePoints()
@@ -431,53 +416,8 @@ public:
 private:
     void drawMarkers(const Vec& x, const Vec& y, const Vec* cvals = nullptr,
                      const Vec* sizes = nullptr) {
-        const SettingsGroup& ml = group(m_w, QStringLiteral("MarkerLine"));
-        const SettingsGroup& mf = group(m_w, QStringLiteral("MarkerFill"));
-        const bool lineHidden = settingBool(ml, QStringLiteral("hide"));
-        const bool fillHidden = settingBool(mf, QStringLiteral("hide"));
-        if (lineHidden && fillHidden)
-            return;
-        MarkerStyle style;
-        style.name = settingString(m_s, QStringLiteral("marker"), QStringLiteral("circle"));
-        style.size = m_ctx.distance(m_s, QStringLiteral("markerSize"));
-        style.equalArea = settingBool(mf, QStringLiteral("newMarkerSizes"));
-        if (!fillHidden) {
-            // Veusz Brush.makeQBrush()
-            QColor c = m_ctx.color(settingString(mf, QStringLiteral("color"), QStringLiteral("auto")));
-            const double t = settingNumber(mf, QStringLiteral("transparency"));
-            if (t > 0)
-                c.setAlphaF((100 - t) / 100.0);
-            style.fill = Fill{c};
-        }
-        if (!lineHidden)
-            style.stroke = m_ctx.stroke(ml, true);
         const int thin = std::max(1, int(settingNumber(m_s, QStringLiteral("thinfactor"), 1)));
-        // colour points individually
-        std::vector<QColor> colors;
-        const QString cmapname =
-            settingString(mf, QStringLiteral("colorMap"), QStringLiteral("grey"));
-        const bool colored = cvals && !fillHidden && cmapname != QLatin1String("none");
-        if (colored) {
-            const SettingsGroup& c = group(m_w, QStringLiteral("Color"));
-            const QString scaling =
-                settingString(c, QStringLiteral("scaling"), QStringLiteral("linear"));
-            const double cmin = settingNumber(c, QStringLiteral("min"), 0);
-            const double cmax = settingNumber(c, QStringLiteral("max"), 1);
-            // Veusz applyColorMap(cmap, 'linear', vals, 0, 1, trans)
-            const double trans = (1 - style.fill->color.alphaF()) * 100;
-            const ColorMap cmap = transparentColorMap(
-                colorMap(m_ctx.document(), cmapname,
-                         settingBool(mf, QStringLiteral("colorMapInvert"))),
-                trans);
-            for (double v : thinned(*cvals, thin))
-                colors.push_back(colorOfFraction(
-                    applyScaling(applyScaling(v, scaling, cmin, cmax), QStringLiteral("linear"), 0, 1),
-                    cmap));
-        }
-        const Vec scales = sizes ? thinned(*sizes, thin) : Vec();
-        plotMarkers(m_out, thinned(x, thin), thinned(y, thin), style, m_clip,
-                    sizes ? &scales : nullptr, settingBool(ml, QStringLiteral("scaleLine"), true),
-                    colored ? &colors : nullptr);
+        drawPointMarkers(m_ctx, m_out, m_w, x, y, cvals, sizes, m_clip, thin);
     }
 
     const Context& m_ctx;
@@ -491,6 +431,80 @@ private:
 };
 
 } // namespace
+
+// Veusz PointPlotter.drawLabels(): the texts beside the points
+void drawPointLabels(const Context& ctx, DisplayList& out, const Widget& w, const Vec& x,
+                     const Vec& y, const QStringList& texts) {
+    const SettingsGroup& s = w.settings();
+    const SettingsGroup& lab = group(w, QStringLiteral("Label"));
+    const double markersize = ctx.distance(s, QStringLiteral("markerSize"));
+    const QString h = settingString(lab, QStringLiteral("posnHorz"), QStringLiteral("centre"));
+    const QString v = settingString(lab, QStringLiteral("posnVert"), QStringLiteral("centre"));
+    const int sh = h == QLatin1String("left") ? -1 : h == QLatin1String("right") ? 1 : 0;
+    const int sv = v == QLatin1String("top") ? -1 : v == QLatin1String("bottom") ? 1 : 0;
+    const double dx = markersize * 1.5 * sh, dy = markersize * 1.5 * sv;
+    const Font font = ctx.font(lab);
+    const QColor color = ctx.textColor(lab);
+    const double angle = settingNumber(lab, QStringLiteral("angle"), 0);
+    const size_t n = std::min({x.size(), y.size(), size_t(texts.size())});
+    for (size_t i = 0; i < n; ++i)
+        TextRenderer(ctx, font, color, x[i] + dx, y[i] + dy, texts[qsizetype(i)], -sh, sv,
+                     angle)
+            .render(out);
+}
+
+// Veusz plotMarkers() for a point plotter
+void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w, const Vec& x,
+                      const Vec& y, const Vec* cvals, const Vec* sizes,
+                      const std::optional<QRectF>& clip, int thin) {
+    const SettingsGroup& s = w.settings();
+    const SettingsGroup& ml = group(w, QStringLiteral("MarkerLine"));
+    const SettingsGroup& mf = group(w, QStringLiteral("MarkerFill"));
+    const bool lineHidden = settingBool(ml, QStringLiteral("hide"));
+    const bool fillHidden = settingBool(mf, QStringLiteral("hide"));
+    if (lineHidden && fillHidden)
+        return;
+    MarkerStyle style;
+    style.name = settingString(s, QStringLiteral("marker"), QStringLiteral("circle"));
+    style.size = ctx.distance(s, QStringLiteral("markerSize"));
+    style.equalArea = settingBool(mf, QStringLiteral("newMarkerSizes"));
+    if (!fillHidden) {
+        // Veusz Brush.makeQBrush()
+        QColor c = ctx.color(settingString(mf, QStringLiteral("color"), QStringLiteral("auto")));
+        const double t = settingNumber(mf, QStringLiteral("transparency"));
+        if (t > 0)
+            c.setAlphaF((100 - t) / 100.0);
+        style.fill = Fill{c};
+    }
+    if (!lineHidden)
+        style.stroke = ctx.stroke(ml, true);
+    // colour points individually
+    std::vector<QColor> colors;
+    const QString cmapname =
+        settingString(mf, QStringLiteral("colorMap"), QStringLiteral("grey"));
+    const bool colored = cvals && !fillHidden && cmapname != QLatin1String("none");
+    if (colored) {
+        const SettingsGroup& c = group(w, QStringLiteral("Color"));
+        const QString scaling =
+            settingString(c, QStringLiteral("scaling"), QStringLiteral("linear"));
+        const double cmin = settingNumber(c, QStringLiteral("min"), 0);
+        const double cmax = settingNumber(c, QStringLiteral("max"), 1);
+        // Veusz applyColorMap(cmap, 'linear', vals, 0, 1, trans)
+        const double trans = (1 - style.fill->color.alphaF()) * 100;
+        const ColorMap cmap = transparentColorMap(
+            colorMap(ctx.document(), cmapname,
+                     settingBool(mf, QStringLiteral("colorMapInvert"))),
+            trans);
+        for (double v : thinned(*cvals, thin))
+            colors.push_back(colorOfFraction(
+                applyScaling(applyScaling(v, scaling, cmin, cmax), QStringLiteral("linear"), 0, 1),
+                cmap));
+    }
+    const Vec scales = sizes ? thinned(*sizes, thin) : Vec();
+    plotMarkers(out, thinned(x, thin), thinned(y, thin), style, clip,
+                sizes ? &scales : nullptr, settingBool(ml, QStringLiteral("scaleLine"), true),
+                colored ? &colors : nullptr);
+}
 
 bool xyAxisLabels(const Context& ctx, const Widget& xy, bool horizontalAxis,
                   std::vector<std::pair<double, QString>>& out) {
