@@ -86,6 +86,8 @@ private:
     std::vector<double> m_major, m_minor;
     QString m_autoformat = QStringLiteral("%Vg");
     bool m_labelMode = false;
+    bool m_dateMode = false;
+    bool m_dateTicksOk = true; // (false: Feusz cannot draw it)
     std::vector<std::pair<double, QString>> m_labels;
 
     // location

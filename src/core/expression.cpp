@@ -62,6 +62,9 @@ std::shared_ptr<const Dataset1D> evaluateDataset1D(const Document& doc, const QS
             return d1;
         if (const auto* nd = dynamic_cast<const DatasetND*>(d.get()); nd && nd->shape().size() == 1)
             return std::make_shared<Dataset1D>(nd->data());
+        // (dates are numeric data in Veusz, only shown as dates)
+        if (const auto* dt = dynamic_cast<const DatasetDateTime*>(d.get()))
+            return std::make_shared<Dataset1D>(dt->data());
     }
     if (isIdentifier(expr))
         return nullptr;

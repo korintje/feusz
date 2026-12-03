@@ -60,6 +60,7 @@ Axis::Axis(const Context& ctx, const Widget& widget) : m_ctx(ctx), m_w(widget) {
     m_horizontal = settingString(s, QStringLiteral("direction"), QStringLiteral("horizontal")) ==
                    QLatin1String("horizontal");
     m_labelMode = settingString(s, QStringLiteral("mode")) == QLatin1String("labels");
+    m_dateMode = settingString(s, QStringLiteral("mode")) == QLatin1String("datetime");
     m_log = settingBool(s, QStringLiteral("log"));
     const auto mn = floatOrAuto(s, QStringLiteral("min"));
     const auto mx = floatOrAuto(s, QStringLiteral("max"));
@@ -77,8 +78,13 @@ QString Axis::unsupported() const {
     if (m_w.typeName() != QLatin1String("axis"))
         return m_w.typeName();
     const QString mode = settingString(s, QStringLiteral("mode"), QStringLiteral("numeric"));
-    if (mode != QLatin1String("numeric") && mode != QLatin1String("labels"))
+    if (mode != QLatin1String("numeric") && mode != QLatin1String("labels") &&
+        mode != QLatin1String("datetime"))
         return QStringLiteral("axis (%1 mode)").arg(mode);
+    if (m_dateMode && m_log)
+        return QStringLiteral("axis (log dates)");
+    if (m_dateMode && !m_dateTicksOk)
+        return QStringLiteral("axis (dates out of range)");
     if (!settingString(s, QStringLiteral("match")).isEmpty())
         return QStringLiteral("axis (matched)");
     return {};
@@ -150,6 +156,22 @@ void Axis::computeTicks() {
     const SettingsGroup& minor = group(m_w, QStringLiteral("MinorTicks"));
     const bool nexttick =
         settingString(s, QStringLiteral("autoRange"), QStringLiteral("next-tick")) == QLatin1String("next-tick");
+    if (m_dateMode) {
+        DateTicks t;
+        t.minval = m_range[0];
+        t.maxval = m_range[1];
+        t.numticks = int(settingNumber(major, QStringLiteral("number"), 6));
+        t.numminorticks = int(settingNumber(minor, QStringLiteral("number"), 20));
+        t.extendmin = nexttick && m_minAuto;
+        t.extendmax = nexttick && m_maxAuto;
+        m_dateTicksOk = t.compute();
+        if (m_dateTicksOk) {
+            m_range = {t.minval, t.maxval};
+            m_major = t.tickvals;
+            m_minor = t.minorticks;
+            m_autoformat = t.autoformat;
+        }
+    } else {
     AxisTicks t;
     t.minval = m_range[0];
     t.maxval = m_range[1];
@@ -163,6 +185,7 @@ void Axis::computeTicks() {
     m_major = t.tickvals;
     m_minor = t.minorticks;
     m_autoformat = t.autoformat;
+    }
 
     auto manual = [&](const SettingsGroup& g, std::vector<double>& out) {
         const std::vector<double> list = floatList(g, QStringLiteral("manualTicks"));
