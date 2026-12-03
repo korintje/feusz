@@ -10,6 +10,7 @@
 #include "core/error.h"
 #include "core/importplugins.h"
 #include "core/linkedfile.h"
+#include "core/readfits.h"
 #include "core/pyrepr.h"
 #include "core/simpleread.h"
 #include "core/widget.h"
@@ -833,6 +834,106 @@ QStringList CommandInterface::ImportFilePlugin(const QString& plugin, const QStr
             renamed(std::move(read), a.renames), QStringLiteral("import using plugin"),
             QStringList{}, std::move(link)))
         .toStringList();
+}
+
+// Veusz dataimport/defn_fits.py ImportFileFITS()
+QStringList CommandInterface::ImportFileFITS(const QString& filename, const FitsImport& a) {
+    const QString realname = findFileOnImportPath(filename);
+    FitsImportParams p;
+    QVariantList items;
+    if (!pySequence(a.items, &items))
+        throw Error(QStringLiteral("ImportFileFITS() needs a list of items"));
+    for (const QVariant& i : items)
+        p.items << i.toString();
+    p.namemap = a.namemap.toMap();
+    p.slices = a.slices.toMap();
+    p.twodranges = a.twodranges.toMap();
+    p.wcsmodes = a.wcsmodes.toMap();
+    QVariantList oned;
+    if (pySequence(a.twodAsOned, &oned))
+        for (const QVariant& i : oned)
+            p.twodAsOned << i.toString();
+    std::map<QString, std::shared_ptr<const Dataset>> read;
+    for (auto& [name, ds] : importFits(realname, p))
+        read[a.prefix + name + a.suffix] = std::move(ds);
+
+    std::shared_ptr<const LinkedFile> link;
+    if (a.linked) {
+        // Veusz LinkedFileFITS and ImportParamsFITS
+        QVariantMap defaults{{QStringLiteral("items"), QVariant()},
+                             {QStringLiteral("namemap"), QVariant()},
+                             {QStringLiteral("slices"), QVariant()},
+                             {QStringLiteral("twodranges"), QVariant()},
+                             {QStringLiteral("twod_as_oned"), QVariant()},
+                             {QStringLiteral("wcsmodes"), QVariant()},
+                             {QStringLiteral("filename"), QVariant()},
+                             {QStringLiteral("linked"), false},
+                             {QStringLiteral("encoding"), QStringLiteral("utf_8")},
+                             {QStringLiteral("prefix"), QString()},
+                             {QStringLiteral("suffix"), QString()},
+                             {QStringLiteral("tags"), QVariant()},
+                             {QStringLiteral("renames"), QVariant()}};
+        QVariantMap params{{QStringLiteral("items"), a.items},
+                           {QStringLiteral("namemap"), a.namemap},
+                           {QStringLiteral("slices"), a.slices},
+                           {QStringLiteral("twodranges"), a.twodranges},
+                           {QStringLiteral("twod_as_oned"), a.twodAsOned},
+                           {QStringLiteral("wcsmodes"), a.wcsmodes},
+                           {QStringLiteral("filename"), realname},
+                           {QStringLiteral("linked"), a.linked},
+                           {QStringLiteral("prefix"), a.prefix},
+                           {QStringLiteral("suffix"), a.suffix},
+                           {QStringLiteral("renames"), noneIfEmpty(a.renames)}};
+        link = std::make_shared<LinkedFile>(
+            QStringLiteral("ImportFileFITS"),
+            QStringList{QStringLiteral("filename"), QStringLiteral("items")}, defaults, params);
+    }
+    return m_doc
+        .applyOperation(std::make_unique<OperationDatasetsSet>(
+            renamed(std::move(read), a.renames), QStringLiteral("import FITS file"),
+            QStringList{}, std::move(link)))
+        .toStringList();
+}
+
+// Veusz ImportFITSFile(): the HDU's new name, then ImportFileFITS()
+QStringList CommandInterface::ImportFITSFile(const QString& dsname, const QString& filename,
+                                             const QVariant& hdu, const QVariantMap& args) {
+    const QString realname = findFileOnImportPath(filename);
+    const QStringList names = fitsHduNames(realname);
+    const qsizetype idx = fitsHduIndex(realname, hdu);
+    if (idx < 0)
+        throw Error(QStringLiteral("Cannot find HDU '%1' in FITS file").arg(hdu.toString()));
+    const QString hduname = names[idx];
+
+    FitsImport a;
+    a.renames = args.value(QStringLiteral("renames")).toMap();
+    a.linked = pyTruth(args.value(QStringLiteral("linked")));
+    const QString datacol = args.value(QStringLiteral("datacol")).toString();
+    if (datacol.isEmpty()) {
+        const QString full = QLatin1Char('/') + hduname;
+        const QVariant mode = args.value(QStringLiteral("wcsmode"));
+        a.items = QVariantList{full};
+        a.namemap = QVariantMap{{full, dsname}};
+        a.wcsmodes = QVariantMap{{full, mode.isValid() ? mode : QStringLiteral("pixel")}};
+    } else {
+        QVariantList items;
+        QVariantMap namemap;
+        auto add = [&](const QString& col, const QString& name) {
+            const QString n = QStringLiteral("/%1/%2").arg(hduname, col);
+            namemap[n] = name;
+            items << n;
+        };
+        add(datacol, dsname);
+        for (const auto& [key, suffix] :
+             {std::pair{"symerrcol", " (+-)"}, {"poserrcol", " (+)"}, {"negerrcol", " (-)"}}) {
+            const QString col = args.value(QString::fromLatin1(key)).toString();
+            if (!col.isEmpty())
+                add(col, dsname + QString::fromLatin1(suffix));
+        }
+        a.items = items;
+        a.namemap = namemap;
+    }
+    return ImportFileFITS(filename, a);
 }
 
 void CommandInterface::TagDatasets(const QString& tag, const QVariant& datasets) {

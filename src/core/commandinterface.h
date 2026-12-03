@@ -191,6 +191,20 @@ public:
     QStringList ImportFilePlugin(const QString& plugin, const QString& filename,
                                  const FilePluginImport& args);
 
+    // ImportFileFITS(filename, items, namemap, slices, twodranges,
+    // twod_as_oned, wcsmodes, prefix, suffix, renames, linked)
+    struct FitsImport {
+        QVariant items, namemap, slices, twodranges, twodAsOned, wcsmodes; // as given
+        QString prefix, suffix;
+        QVariantMap renames;
+        bool linked = false;
+    };
+    QStringList ImportFileFITS(const QString& filename, const FitsImport& args);
+    // Veusz' old ImportFITSFile(dsname, filename, hdu, datacol, symerrcol,
+    // poserrcol, negerrcol, wcsmode, renames, linked), as ImportFileFITS
+    QStringList ImportFITSFile(const QString& dsname, const QString& filename,
+                               const QVariant& hdu, const QVariantMap& args);
+
     void TagDatasets(const QString& tag, const QVariant& datasets);
 
     // Directories searched for files to import (Veusz importpath); the
