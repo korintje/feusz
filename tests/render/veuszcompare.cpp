@@ -59,7 +59,9 @@ void addPathUnits(std::vector<Unit>& out, const QPainterPath& path, const QTrans
         // draws lines while a brush is set, as for arrows)
         const bool filled = fill && fill->alpha() > 0 && sub.size() > 2;
         if (clip && sub.size() == 2) {
-            const QRectF box = clip->adjusted(-0.05, -0.05, 0.05, 0.05);
+            // (a stroke within half its width of the clip is still seen)
+            const double m = 0.05 + (stroke ? width / 2 : 0);
+            const QRectF box = clip->adjusted(-m, -m, m, m);
             const QPointF a = sub[0], b = sub[1];
             if (!clipLine(box, sub[0], sub[1]))
                 continue;
