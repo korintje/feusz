@@ -16,6 +16,7 @@ add_library(feusz_render STATIC
     functionplot.h functionplot.cpp
     key.h key.cpp
     textlabel.h textlabel.cpp
+    vectorfield.h vectorfield.cpp
     xyplot.h xyplot.cpp
     renderer.h renderer.cpp
     export.h export.cpp

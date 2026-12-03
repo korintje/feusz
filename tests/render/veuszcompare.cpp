@@ -55,7 +55,10 @@ void addPathUnits(std::vector<Unit>& out, const QPainterPath& path, const QTrans
                   const std::optional<QRectF>& clip = std::nullopt) {
     for (auto sub : subpaths(t.map(path))) {
         bool open[2] = {false, false};
-        if (clip && sub.size() == 2 && !fill) {
+        // a fill of a single line has no area: nothing is drawn (Veusz
+        // draws lines while a brush is set, as for arrows)
+        const bool filled = fill && fill->alpha() > 0 && sub.size() > 2;
+        if (clip && sub.size() == 2) {
             const QRectF box = clip->adjusted(-0.05, -0.05, 0.05, 0.05);
             const QPointF a = sub[0], b = sub[1];
             if (!clipLine(box, sub[0], sub[1]))
@@ -63,7 +66,7 @@ void addPathUnits(std::vector<Unit>& out, const QPainterPath& path, const QTrans
             open[0] = sub[0] != a;
             open[1] = sub[1] != b;
         }
-        if (fill && fill->alpha() > 0) {
+        if (filled) {
             Unit u;
             u.kind = Unit::Fill;
             u.color = *fill;

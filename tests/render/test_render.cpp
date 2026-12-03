@@ -515,6 +515,55 @@ private slots:
         QCOMPARE(pts.size(), size_t(3));
     }
 
+    // a vector field draws a line twice the base length per unit vector
+    // through each cell centre; with arrows, a filled head on each
+    void vectorFields() {
+        const QString script = QStringLiteral(
+            "SetData2D('dx', [[1.0, 0.0]], xrange=(0, 2), yrange=(0, 1))\n"
+            "SetData2D('dy', [[0.0, 1.0]], xrange=(0, 2), yrange=(0, 1))\n"
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('min', 0.0)\nSet('max', 2.0)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+            "Add('vectorfield', name='v', autoadd=False)\nTo('v')\n"
+            "Set('data1', 'dx')\nSet('data2', 'dy')\nSet('Line/color', 'red')\n");
+        auto redPaths = [](const RenderResult& page) {
+            std::vector<const PathItem*> out;
+            for (const Item& item : page.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item);
+                    p && p->stroke && p->stroke->color == QColor(Qt::red))
+                    out.push_back(p);
+            return out;
+        };
+        Document doc;
+        QVERIFY(loadCommandScript(doc, script).ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        const auto lines = redPaths(page);
+        QCOMPARE(lines.size(), size_t(1));
+        const QPainterPath& p = lines[0]->path;
+        QCOMPARE(p.elementCount(), 4);
+        // (1, 0): horizontal, 20pt long; (0, 1): vertical, 20pt long
+        QCOMPARE(p.elementAt(1).x - p.elementAt(0).x, 20.0);
+        QCOMPARE(p.elementAt(1).y, p.elementAt(0).y);
+        QCOMPARE(p.elementAt(2).y - p.elementAt(3).y, 20.0);
+        QCOMPARE(p.elementAt(2).x, p.elementAt(3).x);
+        QVERIFY(p.elementAt(3).x > p.elementAt(1).x); // in the second cell
+
+        Document arrows;
+        QVERIFY(loadCommandScript(arrows, script + QStringLiteral("Set('arrowfront', 'arrow')\n")).ok);
+        const RenderResult page2 = renderPage(arrows, *pages(arrows)[0]);
+        QCOMPARE(page2.skippedTypes, QStringList{});
+        int heads = 0, shafts = 0;
+        for (const PathItem* item : redPaths(page2))
+            (item->fill ? heads : shafts)++;
+        QCOMPARE(heads, 2);
+        QCOMPARE(shafts, 2);
+    }
+
     // a key lists the plotters with keys in order, one row each, in
     // the bottom right corner by default; two columns split the entries
     void keys() {
