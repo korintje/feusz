@@ -113,7 +113,7 @@ public:
         }
         if (isNonOrthGraph(w)) {
             for (const QString& why :
-                 drawNonOrthGraph(m_ctx, m_out, w, withMargins(w.settings(), parent)))
+                 drawNonOrthGraph(m_ctx, m_out, w, withMargins(w.settings(), parent), &m_pickSets))
                 m_skipped.insert(why);
             return;
         }
