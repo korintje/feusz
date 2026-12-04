@@ -3,6 +3,7 @@
 // a file path to save a rendering of the window for visual review.
 #include "core/commandinterface.h"
 #include "core/dataset.h"
+#include "core/derived.h"
 #include "core/document.h"
 #include "core/expression.h"
 #include "core/pyrepr.h"
@@ -14,6 +15,7 @@
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
+#include "histodatadialog.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
 #include "mainwindow.h"
@@ -34,6 +36,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -1231,6 +1234,80 @@ private slots:
         QVERIFY(!d.reEdit(QStringLiteral("a")));
         QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("f")));
         QVERIFY(!feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("a")));
+    }
+
+    // Veusz HistoDataDialog: a histogram made; bad parameters; bins
+    // generated, added and removed; a histogram re-edited
+    void histogramDialog() {
+        {
+            MainWindow w;
+            w.findChild<QAction*>(QStringLiteral("DataHistogram"))->trigger();
+            QVERIFY(w.findChild<feusz::app::HistoDataDialog*>());
+        }
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0, 4.0});
+        feusz::app::HistoDataDialog d(&doc);
+        const auto combo = [&](const char* name) {
+            return d.findChild<QComboBox*>(QLatin1String(name));
+        };
+        auto* status = d.findChild<QLabel*>(QStringLiteral("Status"));
+        auto* apply = d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply);
+        QCOMPARE(combo("InDataset")->itemText(0), QStringLiteral("a"));
+        combo("InDataset")->setEditText(QStringLiteral("a"));
+        combo("OutDataset")->setEditText(QStringLiteral("a"));
+        apply->click();
+        QCOMPARE(status->text(), QStringLiteral("Invalid parameters: Output datasets cannot be "
+                                                "the same as input datasets"));
+        combo("OutDataset")->setEditText(QStringLiteral("hv"));
+        combo("OutBins")->setEditText(QStringLiteral("hb"));
+        combo("MinVal")->setEditText(QStringLiteral("x"));
+        apply->click();
+        QCOMPARE(status->text(), QStringLiteral("Invalid parameters: Invalid minimum value"));
+        combo("MinVal")->setEditText(QStringLiteral("Auto"));
+        d.findChild<QSpinBox*>(QStringLiteral("NumBins"))->setValue(2);
+        d.findChild<QRadioButton*>(QStringLiteral("fractions"))->click();
+        apply->click();
+        QCOMPARE(status->text(), QStringLiteral("Created datasets \"hb\" and \"hv\""));
+        const auto hv =
+            std::dynamic_pointer_cast<const feusz::Dataset1D>(doc.evaluated(QStringLiteral("hv")));
+        QCOMPARE(hv->data(), (feusz::Column{0.5, 0.5}));
+        QCOMPARE(doc.dataset(QStringLiteral("hv"))->saveText(QStringLiteral("hv")), QString());
+
+        // bins: generated from the parameters, added, removed
+        auto* bins = d.findChild<QListView*>(QStringLiteral("ManualBins"))->model();
+        d.findChild<QPushButton*>(QStringLiteral("BinGenerate"))->click();
+        QCOMPARE(bins->rowCount(), 3);
+        QCOMPARE(bins->index(1, 0).data().toDouble(), 2.5);
+        d.findChild<QPushButton*>(QStringLiteral("BinAdd"))->click();
+        QCOMPARE(bins->rowCount(), 4);
+        QCOMPARE(bins->index(0, 0).data().toDouble(), 0.0);
+        QVERIFY(bins->setData(bins->index(0, 0), QStringLiteral("5"), Qt::EditRole));
+        QVERIFY(!bins->setData(bins->index(0, 0), QStringLiteral("x"), Qt::EditRole));
+        auto* view = d.findChild<QListView*>(QStringLiteral("ManualBins"));
+        view->selectionModel()->select(bins->index(1, 0), QItemSelectionModel::ClearAndSelect);
+        d.findChild<QPushButton*>(QStringLiteral("BinRemove"))->click();
+        QCOMPARE(bins->rowCount(), 3);
+        // manual bins are sorted
+        combo("OutDataset")->setEditText(QStringLiteral("hv2"));
+        combo("OutBins")->setEditText(QString());
+        apply->click();
+        const auto& hv2 =
+            dynamic_cast<const feusz::DatasetHistoValues&>(*doc.dataset(QStringLiteral("hv2")));
+        QCOMPARE(hv2.params()->binmanual.toList(), (QVariantList{2.5, 4.0, 5.0}));
+
+        // re-editing the first histogram, from its bins dataset
+        d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Reset)->click();
+        QCOMPARE(bins->rowCount(), 0);
+        QVERIFY(d.reEdit(QStringLiteral("hb")));
+        QCOMPARE(combo("InDataset")->currentText(), QStringLiteral("a"));
+        QCOMPARE(combo("OutDataset")->currentText(), QStringLiteral("hv"));
+        QCOMPARE(combo("OutBins")->currentText(), QStringLiteral("hb"));
+        QCOMPARE(d.findChild<QSpinBox*>(QStringLiteral("NumBins"))->value(), 2);
+        QCOMPARE(combo("MaxVal")->currentText(), QStringLiteral("Auto"));
+        QVERIFY(d.findChild<QRadioButton*>(QStringLiteral("fractions"))->isChecked());
+        QVERIFY(!d.reEdit(QStringLiteral("a")));
+        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("hv")));
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric
