@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Offscreen smoke test of the main window. Set FEUSZ_SMOKE_SCREENSHOT to
 // a file path to save a rendering of the window for visual review.
+#include "core/commandinterface.h"
 #include "core/dataset.h"
 #include "core/document.h"
 #include "core/readhdf5.h"
 #include "databrowser.h"
+#include "dataeditdialog.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
 #include "mainwindow.h"
@@ -16,6 +18,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QFile>
 #include <QFileInfo>
@@ -23,6 +26,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -44,6 +48,7 @@
 #include <optional>
 
 using feusz::app::DataBrowser;
+using feusz::app::DataEditDialog;
 using feusz::app::datasetDescription;
 using feusz::app::ImportDialog;
 using feusz::app::MainWindow;
@@ -1053,6 +1058,111 @@ private slots:
             ->setCurrentText(QStringLiteral("QDP import"));
         QVERIFY(!plugins->findChild<QSpinBox*>(QStringLiteral("offset")));
         QVERIFY(plugins->findChild<QPlainTextEdit*>(QStringLiteral("names")));
+    }
+
+    // Veusz DataEditDialog: the first dataset shown; values edited, rows
+    // added at the "+" row, inserted and deleted; several datasets side
+    // by side; 2D headers; new, duplicated, unlinked and deleted datasets
+    void dataEditDialog() {
+        {
+            MainWindow w;
+            w.findChild<QAction*>(QStringLiteral("DataEdit"))->trigger();
+            QVERIFY(w.findChild<DataEditDialog*>());
+        }
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0}, QVariantList{0.1, 0.2});
+        ci.SetDataText(QStringLiteral("b"), QStringList{QStringLiteral("p")});
+        ci.ImportString2D(QStringLiteral("c"),
+                          QStringLiteral("xrange 0 2\nyrange 0 1\n1 2\n3 4\n"));
+        DataEditDialog d(&doc);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        QCOMPARE(d.browser()->selectedNames(), QStringList{QStringLiteral("a")});
+        QAbstractItemModel* m = d.table()->model();
+        QCOMPARE(m->rowCount(), 3);
+        QCOMPARE(m->columnCount(), 4);
+        QCOMPARE(m->headerData(1, Qt::Horizontal).toString(), QStringLiteral("Sym. errors"));
+        QCOMPARE(m->headerData(2, Qt::Vertical).toString(), QStringLiteral("+"));
+        QCOMPARE(m->index(1, 1).data().toDouble(), 0.2);
+        QVERIFY(!m->index(0, 2).data().isValid());
+        QCOMPARE(d.linkedInfo()->toPlainText(), QStringLiteral("Linked file: None"));
+        QVERIFY(!d.findChild<QPushButton*>(QStringLiteral("UnlinkButton"))->isEnabled());
+
+        // typing into the "+" row adds one; bad numbers are refused
+        d.table()->setCurrentIndex(m->index(1, 0));
+        QVERIFY(m->setData(m->index(2, 0), QLocale().toString(7.5), Qt::EditRole));
+        QVERIFY(!m->setData(m->index(0, 0), QStringLiteral("x"), Qt::EditRole));
+        QCOMPARE(m->rowCount(), 4);
+        QCOMPARE(m->index(2, 0).data().toDouble(), 7.5);
+        QCOMPARE(m->index(2, 1).data().toDouble(), 0.0);
+        QCOMPARE(d.table()->currentIndex().row(), 1); // (kept)
+        QCOMPARE(d.table()->model(), m);
+        // insert and delete rows at the current one
+        auto action = [&](const QString& text) {
+            for (QAction* a : d.table()->actions())
+                if (a->text() == text)
+                    return a;
+            return static_cast<QAction*>(nullptr);
+        };
+        action(QStringLiteral("Insert row"))->trigger();
+        QCOMPARE(m->rowCount(), 5);
+        QCOMPARE(m->index(1, 0).data().toDouble(), 0.0);
+        QCOMPARE(m->index(2, 0).data().toDouble(), 2.0);
+        action(QStringLiteral("Delete row"))->trigger();
+        action(QStringLiteral("Delete row"))->trigger();
+        QCOMPARE(m->rowCount(), 3);
+        QCOMPARE(m->index(1, 0).data().toDouble(), 7.5);
+        // copying cells: as Python str() gives them
+        d.table()->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(1, 2)),
+                                            QItemSelectionModel::ClearAndSelect);
+        action(QStringLiteral("Copy"))->trigger();
+        QCOMPARE(QApplication::clipboard()->text(),
+                 QStringLiteral("1.0\t0.1\tNone\n7.5\t0.0\tNone\n"));
+
+        // several datasets: their columns side by side
+        d.selectDatasets({QStringLiteral("a"), QStringLiteral("b")});
+        m = d.table()->model();
+        QCOMPARE(m->columnCount(), 3);
+        QCOMPARE(m->headerData(2, Qt::Horizontal).toString(), QStringLiteral("b\nData"));
+        QCOMPARE(m->rowCount(), 3);
+        QVERIFY(m->setData(m->index(2, 2), QStringLiteral("q"), Qt::EditRole));
+        QCOMPARE(dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("b"))).data(),
+                 (QStringList{QStringLiteral("p"), QString(), QStringLiteral("q")}));
+        QCOMPARE(d.linkedInfo()->toPlainText(),
+                 QStringLiteral("a\nLinked file: None\nb\nLinked file: None"));
+
+        // 2D: the highest y at the top
+        d.selectDatasets({QStringLiteral("c")});
+        m = d.table()->model();
+        QCOMPARE(m->index(0, 0).data().toDouble(), 1.0);
+        QCOMPARE(m->headerData(0, Qt::Vertical).toString(), QStringLiteral("2 (0.75)"));
+        QCOMPARE(m->headerData(1, Qt::Horizontal).toString(), QStringLiteral("2 (1.5)"));
+        QCOMPARE(m->headerData(0, Qt::Vertical, Qt::ToolTipRole).toString(),
+                 QStringLiteral("0.5–1"));
+        QVERIFY(m->setData(m->index(1, 1), QLocale().toString(9.0), Qt::EditRole));
+        QCOMPARE(
+            dynamic_cast<const feusz::Dataset2D&>(*doc.dataset(QStringLiteral("c"))).rows()[0][1],
+            9.0);
+
+        // new, duplicated, unlinked and deleted datasets
+        d.findChild<QPushButton*>(QStringLiteral("NewButton"))->menu()->actions()[0]->trigger();
+        QCOMPARE(d.browser()->selectedNames(), QStringList{QStringLiteral("new dataset")});
+        QCOMPARE(d.table()->model()->rowCount(), 2);
+        d.findChild<QPushButton*>(QStringLiteral("DuplicateButton"))->click();
+        QVERIFY(doc.datasets().count(QStringLiteral("new dataset_2")));
+        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("a"), {}, {}, {}, true);
+        d.selectDatasets({QStringLiteral("e")});
+        QVERIFY(!(d.table()->model()->flags(d.table()->model()->index(0, 0)) & Qt::ItemIsEditable));
+        QVERIFY(d.findChild<QPushButton*>(QStringLiteral("UnlinkButton"))->isEnabled());
+        d.findChild<QPushButton*>(QStringLiteral("UnlinkButton"))->click();
+        QCOMPARE(doc.dataset(QStringLiteral("e"))->veuszClass(), QStringLiteral("Dataset"));
+        QVERIFY(d.table()->model()->flags(d.table()->model()->index(0, 0)) & Qt::ItemIsEditable);
+        d.findChild<QPushButton*>(QStringLiteral("DeleteButton"))->click();
+        QVERIFY(!doc.datasets().count(QStringLiteral("e")));
+        QTRY_VERIFY(d.browser()->selectedNames().isEmpty());
+        QTRY_VERIFY(!d.table()->model());
+        QVERIFY(!d.findChild<QPushButton*>(QStringLiteral("DeleteButton"))->isEnabled());
     }
 
     // Veusz ImportTabFITS with Veusz' FITS self-test file: a table and an

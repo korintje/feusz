@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Editing datasets by hand, as Veusz' dataset editor does
+// (dialogs/dataeditdialog.py and the dataset operations of
+// document/operations.py): which datasets can be edited or unlinked,
+// what they are linked to, and edited copies of them. Datasets are
+// immutable in Feusz, so an edit replaces the dataset with a new one.
+#pragma once
+
+#include "core/dataset.h"
+#include "core/operations.h"
+
+#include <QString>
+#include <QVariant>
+
+#include <memory>
+#include <optional>
+
+namespace feusz {
+
+// Veusz Dataset.editable: plain 1D, text, date/time and 2D datasets
+// (not ranges, n-D or derived datasets)
+bool datasetEditable(const Dataset& ds);
+
+// Veusz canUnlink(): linked to a file, or derived from something
+// (expressions, ranges, filters, plugins; not histograms, as in Veusz)
+bool datasetCanUnlink(const DatasetEntry& entry);
+
+// Veusz linkedInformation(): what dataset `name` is linked to, for the
+// user, e.g. "Linked file: data.csv" or "Linked file: None"
+QString datasetLinkedInformation(const Document& doc, const QString& name);
+
+// Veusz returnCopy(): the values of dataset `name` as a plain dataset.
+// nullptr if there is no such dataset.
+std::shared_ptr<const Dataset> datasetCopy(const Document& doc, const QString& name);
+
+// Edited copies of editable datasets. Throw feusz::Error if the dataset
+// cannot be edited so.
+namespace datasetedit {
+
+// The columns of a 1D dataset (Veusz columns): data, serr, nerr and perr
+// for numbers, only data for text and date/times
+int columnCount(const Dataset& ds);
+
+// Veusz OperationDatasetSetVal: `value` (a double, or a QString for
+// text) at `row` of `column`, adding the column (Veusz
+// OperationDatasetAddColumn: zeros) or a row at the end (row == size)
+// if needed. Error values are stored as Feusz stores them when reading
+// a file (positive, or negative for negative errors), where Veusz keeps
+// them as typed until the document is reloaded.
+std::shared_ptr<const Dataset> withValue(const Dataset& ds, int column, qsizetype row,
+                                         const QVariant& value);
+// Veusz insertRows(): `count` rows of zeros (or empty texts) at `row`
+std::shared_ptr<const Dataset> withRowsInserted(const Dataset& ds, qsizetype row, qsizetype count);
+// Veusz deleteRows()
+std::shared_ptr<const Dataset> withRowsDeleted(const Dataset& ds, qsizetype row, qsizetype count);
+// Veusz OperationDatasetSetVal2D (row 0 has the lowest y)
+std::shared_ptr<const Dataset> with2DValue(const Dataset2D& ds, qsizetype row, qsizetype column,
+                                           double value);
+
+} // namespace datasetedit
+
+// Replace the values of a dataset, keeping its tags and linked file
+// (Veusz edits datasets in place: OperationDatasetSetVal, ...SetVal2D,
+// ...AddColumn, ...InsertRow and ...DeleteRow)
+class OperationDatasetEdit final : public Operation {
+public:
+    OperationDatasetEdit(QString name, std::shared_ptr<const Dataset> ds, QString descr)
+        : m_name(std::move(name)), m_new(std::move(ds)), m_descr(std::move(descr)) {}
+    QString description() const override { return m_descr; }
+    QVariant apply(Document& doc) override;
+    void revert(Document& doc) override;
+
+private:
+    QString m_name;
+    std::shared_ptr<const Dataset> m_new;
+    QString m_descr;
+    std::optional<DatasetEntry> m_old;
+};
+
+// Veusz OperationDatasetUnlinkFile (forget the file a dataset was read
+// from) or, for derived datasets, OperationDatasetUnlinkRelation (keep
+// only the values). Tags are kept.
+class OperationDatasetUnlink final : public Operation {
+public:
+    explicit OperationDatasetUnlink(QString name) : m_name(std::move(name)) {}
+    QString description() const override { return QStringLiteral("unlink dataset"); }
+    QVariant apply(Document& doc) override;
+    void revert(Document& doc) override;
+
+private:
+    QString m_name;
+    std::optional<DatasetEntry> m_old;
+};
+
+} // namespace feusz

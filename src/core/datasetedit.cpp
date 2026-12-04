@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/datasetedit.h"
+
+#include "core/derived.h"
+#include "core/document.h"
+#include "core/error.h"
+#include "core/expression.h"
+#include "core/linkedfile.h"
+#include "core/pyrepr.h"
+
+#include <QLocale>
+
+#include <algorithm>
+#include <cmath>
+
+namespace feusz {
+
+namespace {
+
+// Python "%g"
+QString pyG(double v) {
+    if (std::isnan(v))
+        return QStringLiteral("nan");
+    if (std::isinf(v))
+        return v > 0 ? QStringLiteral("inf") : QStringLiteral("-inf");
+    return QString::asprintf("%g", v);
+}
+
+double toDouble(const QVariant& v) {
+    bool ok = false;
+    const double d = v.toDouble(&ok);
+    return ok ? d : std::nan("");
+}
+
+// Python str()
+QString pyStr(const QVariant& v) {
+    return v.metaType().id() == QMetaType::QString ? v.toString() : pyRepr(v);
+}
+
+// Veusz column_descriptions of 1D numeric datasets
+const char* const kColumnLabels[] = {"Data", "Sym. errors", "Neg. errors", "Pos. errors"};
+
+// Veusz DatasetHistoGenerator.linkedInformation()
+QString histogramInformation(const HistogramParams& p) {
+    QString bins;
+    QVariantList bp;
+    if (p.binmanual.isValid() && !p.binmanual.isNull())
+        bins = QStringLiteral("manual bins");
+    else if (pySequence(p.binparams, &bp) && bp.size() >= 3)
+        bins = QStringLiteral("%1 bins from %2 to %3")
+                   .arg(bp[0].toLongLong())
+                   .arg(pyStr(bp[1]), pyStr(bp[2]));
+    return QStringLiteral("Histogram of '%1' with %2").arg(p.expr, bins);
+}
+
+QString shapeText(const Dataset& ds) {
+    if (const auto* d = dynamic_cast<const Dataset2D*>(&ds))
+        return QStringLiteral("%1×%2").arg(d->rowCount()).arg(d->columnCount());
+    if (const auto* d = dynamic_cast<const DatasetND*>(&ds)) {
+        QStringList dims;
+        for (qsizetype s : d->shape())
+            dims << QString::number(s);
+        return dims.join(QStringLiteral("×"));
+    }
+    return QString::number(ds.size());
+}
+
+using Columns = std::array<std::optional<Column>, 4>;
+
+Columns columnsOf(const Dataset1D& d) {
+    return {d.data(), d.serr(), d.nerr(), d.perr()};
+}
+
+std::shared_ptr<const Dataset> fromColumns(Columns c) {
+    return Dataset1D::raw(std::move(*c[0]), std::move(c[1]), std::move(c[2]), std::move(c[3]));
+}
+
+template <typename List> void insertRows(List& list, qsizetype row, qsizetype count) {
+    using T = typename List::value_type;
+    list.insert(list.begin() + std::clamp<qsizetype>(row, 0, qsizetype(list.size())),
+                size_t(std::max<qsizetype>(count, 0)), T());
+}
+
+template <typename List> void deleteRows(List& list, qsizetype row, qsizetype count) {
+    const qsizetype n = qsizetype(list.size());
+    const qsizetype first = std::clamp<qsizetype>(row, 0, n);
+    const qsizetype last = std::clamp<qsizetype>(row + count, first, n);
+    list.erase(list.begin() + first, list.begin() + last);
+}
+
+void checkRow(qsizetype row, qsizetype size) {
+    if (row < 0 || row > size)
+        throw Error(QStringLiteral("Row out of range"));
+}
+
+} // namespace
+
+bool datasetEditable(const Dataset& ds) {
+    if (dynamic_cast<const DerivedDataset*>(&ds) || dynamic_cast<const DatasetRange*>(&ds))
+        return false;
+    return dynamic_cast<const Dataset1D*>(&ds) || dynamic_cast<const DatasetText*>(&ds) ||
+           dynamic_cast<const DatasetDateTime*>(&ds) || dynamic_cast<const Dataset2D*>(&ds);
+}
+
+bool datasetCanUnlink(const DatasetEntry& entry) {
+    const Dataset* ds = entry.dataset.get();
+    if (entry.link)
+        return true;
+    if (dynamic_cast<const DatasetHistoBins*>(ds) || dynamic_cast<const DatasetHistoValues*>(ds))
+        return false;
+    return dynamic_cast<const DerivedDataset*>(ds) || dynamic_cast<const DatasetRange*>(ds);
+}
+
+QString datasetLinkedInformation(const Document& doc, const QString& name) {
+    const auto it = doc.datasets().find(name);
+    if (it == doc.datasets().end())
+        return {};
+    const DatasetEntry& e = it->second;
+    const Dataset* ds = e.dataset.get();
+    if (const auto* r = dynamic_cast<const DatasetRange*>(ds)) {
+        // Veusz DatasetRange.linkedInformation()
+        QStringList text = {QStringLiteral("Linked range dataset")};
+        const QVariant* parts[] = {&r->ranges().data, &r->ranges().serr, &r->ranges().nerr,
+                                   &r->ranges().perr};
+        for (int i = 0; i < 4; ++i) {
+            QVariantList v;
+            if (pySequence(*parts[i], &v) && v.size() == 2)
+                text << QStringLiteral("%1: %2:%3")
+                            .arg(QLatin1String(kColumnLabels[i]), pyG(toDouble(v[0])),
+                                 pyG(toDouble(v[1])));
+        }
+        return text.join(QLatin1Char('\n'));
+    }
+    if (const auto* x = dynamic_cast<const DatasetExpression*>(ds)) {
+        // Veusz DatasetExpression.linkedInformation()
+        QVariantList param;
+        const bool parametric = pySequence(x->parametric(), &param) && param.size() == 3;
+        QStringList text = {parametric ? QStringLiteral("Linked parametric dataset")
+                                       : QStringLiteral("Linked expression dataset")};
+        const QString* parts[] = {&x->parts().data, &x->parts().serr, &x->parts().nerr,
+                                  &x->parts().perr};
+        for (int i = 0; i < 4; ++i)
+            if (!parts[i]->isEmpty())
+                text << QStringLiteral("%1: %2").arg(QLatin1String(kColumnLabels[i]), *parts[i]);
+        if (parametric)
+            text << QStringLiteral("where t goes from %1:%2 in %3 steps")
+                        .arg(pyG(toDouble(param[0])), pyG(toDouble(param[1])))
+                        .arg(param[2].toLongLong());
+        return text.join(QLatin1Char('\n'));
+    }
+    if (const auto* f = dynamic_cast<const Dataset2DXYFunc*>(ds)) {
+        QVariantList xs, ys;
+        pySequence(f->xstep(), &xs);
+        pySequence(f->ystep(), &ys);
+        QStringList steps;
+        for (const QVariantList* s : {&xs, &ys})
+            for (int i = 0; i < 3; ++i)
+                steps << pyG(i < s->size() ? toDouble((*s)[i]) : std::nan(""));
+        return QStringLiteral("Linked 2D function: x=%1:%2:%3, y=%4:%5:%6, z=%7")
+            .arg(steps[0], steps[1], steps[2], steps[3], steps[4], steps[5], f->expr());
+    }
+    if (const auto* f = dynamic_cast<const Dataset2DExpression*>(ds))
+        return QStringLiteral("Linked 2D expression: %1").arg(f->expr());
+    if (const auto* f = dynamic_cast<const Dataset2DXYZExpression*>(ds))
+        return QStringLiteral("Linked 2D function: x=%1, y=%2, z=%3")
+            .arg(f->exprX(), f->exprY(), f->exprZ());
+    if (const auto* h = dynamic_cast<const DatasetHistoBins*>(ds))
+        return histogramInformation(*h->params()) + QStringLiteral(" (bin positions)");
+    if (const auto* h = dynamic_cast<const DatasetHistoValues*>(ds))
+        return histogramInformation(*h->params()) + QStringLiteral(" (bin values)");
+    if (const auto* f = dynamic_cast<const DatasetFiltered*>(ds))
+        return QStringLiteral("Filtered '%1' using '%2'").arg(f->input(), f->params()->expr);
+    if (const auto* p = dynamic_cast<const DatasetPluginOutput*>(ds)) {
+        // Veusz Dataset1DPlugin & co. linkedInformation()
+        QStringList fields;
+        const QVariantMap& fs = p->call().fields;
+        for (auto i = fs.constBegin(); i != fs.constEnd(); ++i)
+            fields << QStringLiteral("%1: %2").arg(i.key(), pyStr(i.value()));
+        const auto values = doc.evaluated(name);
+        return QStringLiteral("%1 plugin dataset (fields %2), size %3")
+            .arg(p->call().plugin, fields.join(QStringLiteral(", ")),
+                 values ? shapeText(*values) : QStringLiteral("0"));
+    }
+    // Veusz DatasetBase.linkedInformation()
+    if (e.link)
+        return QStringLiteral("Linked file: %1").arg(e.link->filename());
+    return QStringLiteral("Linked file: None");
+}
+
+std::shared_ptr<const Dataset> datasetCopy(const Document& doc, const QString& name) {
+    std::shared_ptr<const Dataset> values = doc.evaluated(name);
+    // (e.g. DatasetRange.returnCopy(): a Dataset of the values)
+    if (const auto* d = dynamic_cast<const Dataset1D*>(values.get()))
+        return std::make_shared<Dataset1D>(d->data(), d->serr(), d->nerr(), d->perr());
+    return values;
+}
+
+namespace datasetedit {
+
+int columnCount(const Dataset& ds) {
+    return dynamic_cast<const Dataset1D*>(&ds) ? 4 : 1;
+}
+
+std::shared_ptr<const Dataset> withValue(const Dataset& ds, int column, qsizetype row,
+                                         const QVariant& value) {
+    if (!datasetEditable(ds) || ds.dimensions() != 1)
+        throw Error(QStringLiteral("The dataset cannot be edited"));
+    checkRow(row, ds.size());
+    if (column < 0 || column >= columnCount(ds))
+        throw Error(QStringLiteral("Invalid column name for dataset"));
+    if (const auto* t = dynamic_cast<const DatasetText*>(&ds)) {
+        QStringList data = t->data();
+        if (row == data.size())
+            data << QString();
+        data[row] = value.toString();
+        return std::make_shared<DatasetText>(data);
+    }
+    if (const auto* t = dynamic_cast<const DatasetDateTime*>(&ds)) {
+        Column data = t->data();
+        if (row == qsizetype(data.size()))
+            data.push_back(0);
+        data[size_t(row)] = toDouble(value);
+        return std::make_shared<DatasetDateTime>(std::move(data));
+    }
+    const auto& d = dynamic_cast<const Dataset1D&>(ds);
+    Columns c = columnsOf(d);
+    if (row == d.size())
+        for (auto& col : c)
+            if (col)
+                col->push_back(0);
+    if (!c[size_t(column)])
+        c[size_t(column)] = Column(c[0]->size(), 0.0);
+    double v = toDouble(value);
+    // (as Dataset1D stores errors: convertNumpyAbs, convertNumpyNegAbs)
+    if (column == 1 || column == 3)
+        v = std::abs(v);
+    else if (column == 2 && v != 0)
+        v = -std::abs(v);
+    (*c[size_t(column)])[size_t(row)] = v;
+    return fromColumns(std::move(c));
+}
+
+std::shared_ptr<const Dataset> withRowsInserted(const Dataset& ds, qsizetype row, qsizetype count) {
+    if (const auto* t = dynamic_cast<const DatasetText*>(&ds)) {
+        QStringList data = t->data();
+        for (qsizetype i = 0; i < count; ++i)
+            data.insert(std::clamp<qsizetype>(row, 0, data.size()), QString());
+        return std::make_shared<DatasetText>(data);
+    }
+    if (const auto* t = dynamic_cast<const DatasetDateTime*>(&ds)) {
+        Column data = t->data();
+        insertRows(data, row, count);
+        return std::make_shared<DatasetDateTime>(std::move(data));
+    }
+    const auto* d = dynamic_cast<const Dataset1D*>(&ds);
+    if (!d || !datasetEditable(ds))
+        throw Error(QStringLiteral("Rows cannot be inserted into the dataset"));
+    Columns c = columnsOf(*d);
+    for (auto& col : c)
+        if (col)
+            insertRows(*col, row, count);
+    return fromColumns(std::move(c));
+}
+
+std::shared_ptr<const Dataset> withRowsDeleted(const Dataset& ds, qsizetype row, qsizetype count) {
+    if (const auto* t = dynamic_cast<const DatasetText*>(&ds)) {
+        QStringList data = t->data();
+        const qsizetype first = std::clamp<qsizetype>(row, 0, data.size());
+        data.remove(first, std::clamp<qsizetype>(count, 0, data.size() - first));
+        return std::make_shared<DatasetText>(data);
+    }
+    if (const auto* t = dynamic_cast<const DatasetDateTime*>(&ds)) {
+        Column data = t->data();
+        deleteRows(data, row, count);
+        return std::make_shared<DatasetDateTime>(std::move(data));
+    }
+    const auto* d = dynamic_cast<const Dataset1D*>(&ds);
+    if (!d || !datasetEditable(ds))
+        throw Error(QStringLiteral("Rows cannot be deleted from the dataset"));
+    Columns c = columnsOf(*d);
+    for (auto& col : c)
+        if (col)
+            deleteRows(*col, row, count);
+    return fromColumns(std::move(c));
+}
+
+std::shared_ptr<const Dataset> with2DValue(const Dataset2D& ds, qsizetype row, qsizetype column,
+                                           double value) {
+    if (row < 0 || row >= ds.rowCount() || column < 0 || column >= ds.columnCount())
+        throw Error(QStringLiteral("Index out of range"));
+    std::vector<Column> rows = ds.rows();
+    rows[size_t(row)][size_t(column)] = value;
+    const auto& x = ds.xAxis();
+    const auto& y = ds.yAxis();
+    return std::make_shared<Dataset2D>(std::move(rows), x.range, y.range, x.edge, y.edge, x.cent,
+                                       y.cent);
+}
+
+} // namespace datasetedit
+
+QVariant OperationDatasetEdit::apply(Document& doc) {
+    const auto it = doc.datasets().find(m_name);
+    if (it == doc.datasets().end())
+        throw Error(QStringLiteral("No dataset '%1'").arg(m_name));
+    m_old = it->second;
+    DatasetEntry e = it->second;
+    e.dataset = m_new;
+    doc.replaceDatasetEntry(m_name, e);
+    return {};
+}
+
+void OperationDatasetEdit::revert(Document& doc) {
+    doc.replaceDatasetEntry(m_name, m_old);
+}
+
+QVariant OperationDatasetUnlink::apply(Document& doc) {
+    const auto it = doc.datasets().find(m_name);
+    if (it == doc.datasets().end())
+        throw Error(QStringLiteral("No dataset '%1'").arg(m_name));
+    DatasetEntry e = it->second;
+    if (e.link)
+        e.link = nullptr;
+    else if (datasetCanUnlink(e))
+        e.dataset = datasetCopy(doc, m_name);
+    else
+        throw Error(QStringLiteral("Dataset '%1' cannot be unlinked").arg(m_name));
+    m_old = it->second;
+    doc.replaceDatasetEntry(m_name, e);
+    return {};
+}
+
+void OperationDatasetUnlink::revert(Document& doc) {
+    doc.replaceDatasetEntry(m_name, m_old);
+}
+
+} // namespace feusz

@@ -46,6 +46,9 @@ public:
 
     // Veusz slotDataImport(): the import dialog (not modal; one at a time)
     void showImportDialog();
+    // Veusz slotDataEdit(): the dataset editor (not modal; one at a time),
+    // showing `dataset` if given
+    void showDataEditDialog(const QString& dataset = {});
 
 protected:
     void closeEvent(QCloseEvent* event) override;

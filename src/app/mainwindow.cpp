@@ -8,6 +8,7 @@
 #include "core/vszwriter.h"
 #include "core/widget.h"
 #include "databrowser.h"
+#include "dataeditdialog.h"
 #include "importdialog.h"
 #include "pageview.h"
 #include "propertyeditor.h"
@@ -205,6 +206,10 @@ void MainWindow::createActions() {
                                                 &MainWindow::showImportDialog);
     importAction->setObjectName(QStringLiteral("DataImport"));
     importAction->setStatusTip(tr("Import data into Feusz"));
+    QAction* editAction = dataMenu->addAction(tr("&Editor…"), QKeySequence(tr("Ctrl+E")), this,
+                                              [this] { showDataEditDialog(); });
+    editAction->setObjectName(QStringLiteral("DataEdit"));
+    editAction->setStatusTip(tr("Edit and enter new datasets"));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
 #ifdef FEUSZ_WITH_PYTHON
@@ -221,6 +226,7 @@ void MainWindow::createActions() {
 void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     // Tear down every view bound to the previous document first.
     delete findChild<ImportDialog*>();
+    delete findChild<DataEditDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         removeDockWidget(d);
         delete d;
@@ -396,6 +402,20 @@ void MainWindow::showImportDialog() {
     auto* d = new ImportDialog(m_doc.get(), this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->show();
+}
+
+void MainWindow::showDataEditDialog(const QString& dataset) {
+    auto* d = findChild<DataEditDialog*>();
+    if (!d) {
+        d = new DataEditDialog(m_doc.get(), this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+        connect(d, &DataEditDialog::importRequested, this, &MainWindow::showImportDialog);
+    }
+    if (!dataset.isEmpty())
+        d->selectDatasets({dataset});
+    d->show();
+    d->raise();
+    d->activateWindow();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {

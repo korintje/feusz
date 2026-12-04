@@ -91,6 +91,7 @@ public:
     QString saveText(const QString& name) const override;
 
     int numSteps() const { return m_numsteps; }
+    const Ranges& ranges() const { return m_ranges; }
     // Values of a range part, or nullopt if `range` is None.
     static std::optional<Column> evaluate(int numsteps, const QVariant& range);
 
