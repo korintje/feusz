@@ -15,7 +15,9 @@
 #include <limits>
 
 // Q_INIT_RESOURCE must be used outside of any namespace.
-static void initSpecResource() { Q_INIT_RESOURCE(feusz_spec); }
+static void initSpecResource() {
+    Q_INIT_RESOURCE(feusz_spec);
+}
 
 namespace feusz {
 
@@ -99,14 +101,18 @@ SpecNode parseNode(const QJsonObject& o) {
     s.hidden = o.value(QStringLiteral("hidden")).toBool();
 
     s.readonly = o.value(QStringLiteral("readonly")).toBool();
-    s.dimensions = o.value(QStringLiteral("dimensions")).toInt(0);
+    s.dimensions = o.value(QStringLiteral("dimensions")).toInt(0); // ("all": 0)
+    s.datatype = o.value(QStringLiteral("datatype")).toString();
+    s.direction = o.value(QStringLiteral("direction")).toString();
     if (o.contains(QStringLiteral("initial"))) {
         const DefaultSpec init = parseDefault(o.value(QStringLiteral("initial")));
         if (!init.ref.isEmpty())
             s.initialRef = init.ref;
         else
-            s.initialValue = parseDefault(
-                o.value(QStringLiteral("initial")).toObject().value(QStringLiteral("value"))).value;
+            s.initialValue =
+                parseDefault(
+                    o.value(QStringLiteral("initial")).toObject().value(QStringLiteral("value")))
+                    .value;
     }
 
     const DefaultSpec def = parseDefault(o.value(QStringLiteral("default")));
@@ -173,9 +179,8 @@ std::shared_ptr<const Spec> Spec::fromJson(const QByteArray& json) {
         if (kids.isArray()) {
             for (const QJsonValue& k : kids.toArray()) {
                 const QJsonObject ko = k.toObject();
-                t.defaultChildren.push_back(
-                    {ko.value(QStringLiteral("name")).toString(),
-                     ko.value(QStringLiteral("type")).toString()});
+                t.defaultChildren.push_back({ko.value(QStringLiteral("name")).toString(),
+                                             ko.value(QStringLiteral("type")).toString()});
             }
         }
         spec->m_widgets.insert(t.name, std::move(t));
@@ -188,8 +193,8 @@ std::shared_ptr<const Spec> Spec::fromJson(const QByteArray& json) {
     for (auto it = cmds.begin(); it != cmds.end(); ++it) {
         const QJsonObject c = it.value().toObject();
         spec->m_commands.insert(it.key(),
-            {it.key(), c.value(QStringLiteral("signature")).toString(),
-             c.value(QStringLiteral("doc")).toString()});
+                                {it.key(), c.value(QStringLiteral("signature")).toString(),
+                                 c.value(QStringLiteral("doc")).toString()});
     }
 
     if (!spec->m_widgets.contains(QStringLiteral("document")))
