@@ -36,6 +36,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileInfo>
@@ -83,6 +84,17 @@ using feusz::app::ImportDialog;
 using feusz::app::MainWindow;
 using feusz::app::PageView;
 using feusz::app::PropertyEditor;
+
+// receives the URLs the application opens
+class UrlCatcher : public QObject {
+    Q_OBJECT
+
+public:
+    QList<QUrl> urls;
+
+public slots:
+    void open(const QUrl& url) { urls << url; }
+};
 
 class TestGuiSmoke : public QObject {
     Q_OBJECT
@@ -1618,6 +1630,19 @@ private slots:
         QVERIFY(action("EditPaste")->isEnabled());
         action("EditPaste")->trigger();
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
+    }
+
+    // Veusz help.home and help.bug open the project's pages
+    void helpLinks() {
+        MainWindow w;
+        UrlCatcher catcher;
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), &catcher, "open");
+        w.findChild<QAction*>(QStringLiteral("HelpHome"))->trigger();
+        w.findChild<QAction*>(QStringLiteral("HelpBug"))->trigger();
+        QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+        QCOMPARE(catcher.urls.size(), 2);
+        QVERIFY(catcher.urls[0].toString().startsWith(QLatin1String("https://github.com/")));
+        QCOMPARE(catcher.urls[1].toString(), catcher.urls[0].toString() + QLatin1String("/issues"));
     }
 
     // Veusz view.fullscreen: the page shown in its own window, which page
