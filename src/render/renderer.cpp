@@ -66,10 +66,11 @@ public:
     RenderResult finish() {
         while (m_out.openClips() > 0)
             m_out.endClip();
-        return {std::move(m_out),    QStringList(m_skipped.begin(), m_skipped.end()),
-                std::move(m_boxes),  std::move(m_labels),
-                std::move(m_shapes), std::move(m_keys),
-                std::move(m_lines),  std::move(m_axisBoxes)};
+        return {std::move(m_out),       QStringList(m_skipped.begin(), m_skipped.end()),
+                std::move(m_boxes),     std::move(m_labels),
+                std::move(m_shapes),    std::move(m_keys),
+                std::move(m_lines),     std::move(m_axisBoxes),
+                std::move(m_sceneBoxes)};
     }
 
     // Veusz Widget.draw(): the widget, then its children in reverse order
@@ -100,9 +101,12 @@ public:
             return;
         }
         if (type == QLatin1String("scene3d")) {
+            SceneBox control;
             for (const QString& why :
-                 drawScene3D(m_ctx, m_out, w, withMargins(w.settings(), parent)))
+                 drawScene3D(m_ctx, m_out, w, withMargins(w.settings(), parent), &control))
                 m_skipped.insert(why);
+            if (!control.path.isEmpty())
+                m_sceneBoxes.push_back(std::move(control));
             return;
         }
         if (isNonOrthGraph(w)) {
@@ -838,6 +842,7 @@ private:
     std::vector<KeyBox> m_keys;
     std::vector<LineBox> m_lines;
     std::vector<AxisBox> m_axisBoxes;
+    std::vector<SceneBox> m_sceneBoxes;
     // (an axis' box once: the first time it is drawn)
     void addAxisBox(Axis& a, const QRectF& bounds) {
         if (auto box = a.controlBox(bounds))

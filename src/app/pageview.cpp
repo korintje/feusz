@@ -147,6 +147,7 @@ void PageView::rebuild() {
     m_keys = std::move(r.keyBoxes);
     m_lines = std::move(r.lineBoxes);
     m_axes = std::move(r.axisBoxes);
+    m_scenes = std::move(r.sceneBoxes);
     m_drag = -1;
 }
 
@@ -257,6 +258,30 @@ QPointF PageView::axisHandle(const render::AxisBox& b, int i) const {
     return b.horizontal ? QPointF(along[i], b.axispos - off) : QPointF(b.axispos + off, along[i]);
 }
 
+const render::SceneBox* PageView::selectedScene() const {
+    for (const render::SceneBox& s : m_scenes)
+        if (s.path == m_selected)
+            return &s;
+    return nullptr;
+}
+
+std::optional<render::SceneBox> PageView::sceneBox() const {
+    if (m_drag >= 21)
+        return m_dragScene;
+    if (const render::SceneBox* s = selectedScene())
+        return *s;
+    return std::nullopt;
+}
+
+QRectF PageView::sceneControl(int mode) const {
+    // (Veusz places its icons 0, 20, 40 and 68 pixels along)
+    const render::SceneBox* s = selectedScene();
+    if (!s)
+        return {};
+    static constexpr int along[4] = {0, 20, 40, 68};
+    return QRectF(viewPos(s->bounds.topLeft()) + QPointF(along[mode], 0), QSizeF(16, 16));
+}
+
 std::optional<QRectF> PageView::keyBox() const {
     if (m_drag == 12)
         return m_dragBox;
@@ -297,6 +322,11 @@ int PageView::handleAt(QPointF pos, int* item) const {
         const QPointF d = viewPos(point) - pos;
         return std::abs(d.x()) <= near && std::abs(d.y()) <= near;
     };
+    // a scene's rotation controls (above its margin box's corner)
+    if (selectedScene() && m_hasPage)
+        for (int i = 0; i < 4; ++i)
+            if (sceneControl(i).contains(pos))
+                return 21 + i;
     // an axis' handles, or its line (Veusz _GraphAxisLine)
     if (const render::AxisBox* a = selectedAxis(); a && m_hasPage) {
         for (int i = 0; i < (a->zoomable ? 4 : 2); ++i)
@@ -393,7 +423,10 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_drag = h;
         m_dragItem = item;
         m_dragStart = pagePos(event->position());
-        if (h >= 16)
+        m_lastPos = event->position();
+        if (h >= 21)
+            m_dragScene = *selectedScene();
+        else if (h >= 16)
             m_dragAxis = *selectedAxis();
         else if (h >= 13)
             m_dragLine = m_lines[size_t(item)];
@@ -411,6 +444,13 @@ void PageView::mousePressEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    if (m_drag >= 21) {
+        m_dragScene.rotate(event->position() - m_lastPos, m_drag - 21,
+                           event->modifiers() & Qt::ControlModifier);
+        m_lastPos = event->position();
+        update();
+        return;
+    }
     if (m_drag >= 16) {
         // (from the axis as it was, each time)
         const render::AxisBox& a = *selectedAxis();
@@ -473,7 +513,12 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
             setCursor(Qt::SizeAllCursor);
         else if (h == 11 || h == 14 || h == 15)
             setCursor(Qt::CrossCursor);
-        else if (h >= 16) {
+        else if (h >= 21) {
+            // (Veusz's for its icons)
+            static const Qt::CursorShape shapes[4] = {Qt::SizeAllCursor, Qt::SizeVerCursor,
+                                                      Qt::SizeHorCursor, Qt::SizeBDiagCursor};
+            setCursor(shapes[h - 21]);
+        } else if (h >= 16) {
             // (Veusz _GraphAxisLine.curs, curs_zoom)
             const bool horz = selectedAxis()->horizontal;
             if (h == 20)
@@ -510,7 +555,22 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
     const int drag = std::exchange(m_drag, -1);
-    if (drag >= 16) {
+    if (drag >= 21) {
+        if (m_dragScene.rotM != selectedScene()->rotM) {
+            // Veusz _SceneRotationItem.updateWidget()
+            const std::array<double, 3> a = m_dragScene.angles();
+            try {
+                auto op = std::make_unique<OperationMultiple>(tr("rotate scene"));
+                const char* names[3] = {"xRotation", "yRotation", "zRotation"};
+                for (int i = 0; i < 3; ++i)
+                    op->add(OperationSettingSet::value(m_dragScene.path + QLatin1Char('/') +
+                                                           QLatin1String(names[i]),
+                                                       a[size_t(i)]));
+                m_doc->applyOperation(std::move(op));
+            } catch (const Error&) {
+            }
+        }
+    } else if (drag >= 16) {
         applyAxis(m_dragAxis);
     } else if (drag >= 13) {
         const render::LineBox& l = m_lines[size_t(m_dragItem)];
@@ -757,6 +817,31 @@ void PageView::paintEvent(QPaintEvent*) {
     p.setBrush(Qt::NoBrush);
     p.drawRect(pageRect);
 
+    // a scene's box and rotation controls (Veusz _SceneRotationItem)
+    if (const std::optional<render::SceneBox> scene = sceneBox()) {
+        const QColor c = palette().color(QPalette::Highlight);
+        const std::array<QPointF, 8> pts = scene->corners();
+        static constexpr int edges[12][2] = {{0, 1}, {1, 3}, {3, 2}, {0, 2}, {4, 5}, {5, 7},
+                                             {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        for (int i = 0; i < 12; ++i) {
+            // (the axes' edges wider, named at their ends)
+            const char* name = i == 0 ? "x" : i == 3 ? "y" : i == 8 ? "z" : nullptr;
+            p.setPen(QPen(c, name ? 3 : 1));
+            const QPointF b = viewPos(pts[size_t(edges[i][1])]);
+            p.drawLine(viewPos(pts[size_t(edges[i][0])]), b);
+            if (name)
+                p.drawText(b + QPointF(3, -3), QLatin1String(name));
+        }
+        // arrows: all ways, up and down, left and right, round
+        static constexpr char16_t glyphs[4] = {0x2725, 0x2195, 0x2194, 0x21bb};
+        for (int i = 0; i < 4; ++i) {
+            const QRectF r = sceneControl(i);
+            p.setPen(QPen(c, 1));
+            p.setBrush(palette().color(QPalette::Base));
+            p.drawRoundedRect(r, 3, 3);
+            p.drawText(r, Qt::AlignCenter, QString(QChar(glyphs[i])));
+        }
+    }
     // a margin box: its edges and corners (Veusz _GraphMarginBox)
     if (const std::optional<QRectF> box = marginBox()) {
         const QColor c = palette().color(QPalette::Highlight);

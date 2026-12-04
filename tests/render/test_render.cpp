@@ -438,6 +438,53 @@ private slots:
         }
     }
 
+    // Veusz ControlSceneRotation: a scene's box, rotation by each control
+    // and the angles of a rotation
+    void sceneControls() {
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Add('scene3d', name='s', autoadd=False)\nTo('s')\n"
+                                        "Set('xRotation', 30.)\nSet('yRotation', 20.)\n"
+                                        "Set('zRotation', 10.)\n"
+                                        "Add('graph3d', name='g', autoadd=True)\n"))
+                    .ok);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(r.sceneBoxes.size(), size_t(1));
+        SceneBox s = r.sceneBoxes[0];
+        QCOMPARE(s.path, QStringLiteral("/p/s"));
+        // its angles back from its rotation (Veusz rotM_to_angles())
+        const std::array<double, 3> a = s.angles();
+        QCOMPARE(a[0], 30.0);
+        QCOMPARE(a[1], 20.0);
+        QCOMPARE(a[2], 10.0);
+        // the box drawn within the scene
+        for (const QPointF& p : s.corners())
+            QVERIFY(s.bounds.adjusted(-1, -1, 1, 1).contains(p));
+
+        // from no rotation: a degree per pixel, about one axis each
+        s.rotM = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        SceneBox t = s;
+        t.rotate(QPointF(0, 10), 1, false); // up and down: about x
+        QCOMPARE(t.angles()[0], -10.0);
+        QCOMPARE(t.angles()[1], 0.0);
+        t = s;
+        t.rotate(QPointF(10, 0), 2, false); // left and right: about y
+        QCOMPARE(t.angles()[1], -10.0);
+        t = s;
+        t.rotate(QPointF(10, 0), 3, false); // round: about z
+        QCOMPARE(t.angles()[2], -10.0);
+        t = s;
+        t.rotate(QPointF(5, 10), 0, false); // all ways: x and y
+        QVERIFY(t.angles()[0] < 0 && t.angles()[1] < 0);
+        t = s;
+        t.rotate(QPointF(5, 10), 0, true); // with Ctrl: x and z
+        QVERIFY(t.angles()[0] < 0 && t.angles()[2] < 0);
+        t = s;
+        t.rotate(QPointF(0, 0), 0, false);
+        QVERIFY(t.rotM == s.rotM);
+    }
+
     // Veusz Distance.convertInverse(): back to the units of the setting
     void distancesInverse() {
         const double maxdim = 500;

@@ -45,6 +45,7 @@ struct RenderResult {
     std::vector<KeyBox> keyBoxes;
     std::vector<LineBox> lineBoxes;
     std::vector<AxisBox> axisBoxes;
+    std::vector<SceneBox> sceneBoxes;
 };
 
 class TextMetrics;
