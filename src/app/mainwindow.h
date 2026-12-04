@@ -44,6 +44,9 @@ public:
     // an empty string on success, otherwise the problem.
     QString exportPage(const QString& filename);
 
+    // Veusz slotDataImport(): the import dialog (not modal; one at a time)
+    void showImportDialog();
+
 protected:
     void closeEvent(QCloseEvent* event) override;
 

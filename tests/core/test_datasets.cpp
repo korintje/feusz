@@ -8,6 +8,7 @@
 #include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/linkedfile.h"
 #include "core/operations.h"
 #include "core/pyrepr.h"
 #include "core/readhdf5.h"
@@ -142,6 +143,42 @@ private slots:
         Document again;
         QVERIFY(loadCommandScript(again, dataSaveText(doc, tmp.path()), tmp.path()).ok);
         QCOMPARE(dataAndContents(again, tmp.path()), expected);
+    }
+
+    // The import dialog's extras: tags given to datasets imported from
+    // files (not to those from strings), the values a file import could
+    // not convert, and previews of the start of a file
+    void importTags() {
+        QTemporaryDir tmp;
+        const QString dat = tmp.filePath(QStringLiteral("a.dat"));
+        const QString csv = tmp.filePath(QStringLiteral("b.csv"));
+        {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 2\n3 x\n");
+            QFile g(csv);
+            QVERIFY(g.open(QIODevice::WriteOnly));
+            g.write("c\n5\n");
+        }
+        Document doc;
+        CommandInterface ci(doc);
+        ci.setImportTags({QStringLiteral("t1"), QStringLiteral("t2")});
+        ci.ImportFile(dat, QStringLiteral("x y"));
+        QCOMPARE(ci.lastInvalidConversions().value(QStringLiteral("y")), 1);
+        QCOMPARE(ci.lastInvalidConversions().value(QStringLiteral("x")), 0);
+        ci.ImportFileCSV(csv, {});
+        ci.ImportString(QStringLiteral("s"), QStringLiteral("1 2"));
+        const auto& sets = doc.datasets();
+        const QStringList tags{QStringLiteral("t1"), QStringLiteral("t2")};
+        QCOMPARE(sets.at(QStringLiteral("x")).tags, tags);
+        QCOMPARE(sets.at(QStringLiteral("c")).tags, tags);
+        QVERIFY(sets.at(QStringLiteral("s")).tags.isEmpty());
+        ci.setImportTags({});
+        ci.ImportFile(dat, QStringLiteral("z"));
+        QVERIFY(doc.datasets().at(QStringLiteral("z")).tags.isEmpty());
+
+        QCOMPARE(readTextFile(dat, QStringLiteral("utf_8"), 3), QStringLiteral("1 2"));
+        QCOMPARE(readTextFile(dat), QStringLiteral("1 2\n3 x\n"));
     }
 
     // Veusz' bundled import plugins, read natively (importplugins.h)

@@ -575,6 +575,7 @@ QStringList CommandInterface::ImportFile(const QString& filename, const QString&
     opts.prefix = prefix;
     opts.suffix = suffix;
     SimpleReadResult r = simpleRead(descriptor, readTextFile(realname, encoding), opts);
+    m_invalids = r.invalidConversions;
 
     std::shared_ptr<const LinkedFile> link;
     if (linked) {
@@ -599,7 +600,7 @@ QStringList CommandInterface::ImportFile(const QString& filename, const QString&
     }
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
-            renamed(std::move(r.datasets), renames), QStringLiteral("import data"), QStringList{},
+            renamed(std::move(r.datasets), renames), QStringLiteral("import data"), m_importTags,
             std::move(link)))
         .toStringList();
 }
@@ -655,7 +656,7 @@ QStringList CommandInterface::ImportFileCSV(const QString& filename, const CsvIm
     }
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
-            renamed(std::move(read), a.renames), QStringLiteral("import CSV data"), QStringList{},
+            renamed(std::move(read), a.renames), QStringLiteral("import CSV data"), m_importTags,
             std::move(link)))
         .toStringList();
 }
@@ -763,7 +764,7 @@ QStringList CommandInterface::ImportFile2D(const QString& filename, const QVaria
     }
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
-            renamed(std::move(read), a.renames), QStringLiteral("import 2D data"), QStringList{},
+            renamed(std::move(read), a.renames), QStringLiteral("import 2D data"), m_importTags,
             std::move(link)))
         .toStringList();
 }
@@ -791,7 +792,7 @@ QStringList CommandInterface::ImportFileND(const QString& filename, const QStrin
     OperationDatasetsSet::Datasets sets(read.begin(), read.end());
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
-            std::move(sets), QStringLiteral("import nD data"), QStringList{}, std::move(link)))
+            std::move(sets), QStringLiteral("import nD data"), m_importTags, std::move(link)))
         .toStringList();
 }
 
@@ -833,7 +834,7 @@ QStringList CommandInterface::ImportFilePlugin(const QString& plugin, const QStr
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
             renamed(std::move(read), a.renames), QStringLiteral("import using plugin"),
-            QStringList{}, std::move(link)))
+            m_importTags, std::move(link)))
         .toStringList();
 }
 
@@ -892,7 +893,7 @@ QStringList CommandInterface::ImportFileFITS(const QString& filename, const Fits
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
             renamed(std::move(read), a.renames), QStringLiteral("import FITS file"),
-            QStringList{}, std::move(link)))
+            m_importTags, std::move(link)))
         .toStringList();
 }
 
@@ -993,7 +994,7 @@ QStringList CommandInterface::ImportFileHDF5(const QString& filename, const Hdf5
     return m_doc
         .applyOperation(std::make_unique<OperationDatasetsSet>(
             renamed(std::move(read), a.renames), QStringLiteral("import HDF5 file"),
-            QStringList{}, std::move(link)))
+            m_importTags, std::move(link)))
         .toStringList();
 }
 
