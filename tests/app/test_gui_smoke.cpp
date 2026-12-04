@@ -469,6 +469,88 @@ private slots:
         QTRY_COMPARE(view->shapeBoxes()[0].angle, 90.0);
     }
 
+    // Veusz ControlKey: a key is dragged anywhere in it; dropped near a
+    // place keys are aligned to it takes its name, elsewhere fractions
+    void dragKey() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("key.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=True)\nTo('graph1')\n"
+                    "Add('xy', name='xy1')\nTo('xy1')\n"
+                    "Set('xData', [1, 2, 3])\nSet('yData', [1, 2, 3])\n"
+                    "Set('key', 'A line')\nTo('..')\n"
+                    "Add('key', name='key1')\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        QVERIFY(!view->keyBox());
+        view->setSelectedPath(QStringLiteral("/page1/graph1/key1"));
+        QVERIFY(view->keyBox());
+        const QRectF box = *view->keyBox();
+        QVERIFY(view->selectedKey());
+        const QRectF graph = view->selectedKey()->parent; // (within its axes)
+        const double th = view->selectedKey()->textheight;
+
+        auto value = [&](const QString& name) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/graph1/key1/") + name)
+                        e = p->itemWidget(*it, 1);
+            if (auto* l = qobject_cast<QLineEdit*>(e))
+                return l->text();
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        // (selected in the tree too, for its settings)
+        emit view->widgetClicked(QStringLiteral("/page1/graph1/key1"));
+        QTRY_COMPARE(value(QStringLiteral("horzPosn")), QStringLiteral("right"));
+        auto drag = [&](QPointF by) {
+            const QPointF from = view->keyBox()->center();
+            QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+            QTest::mouseMove(view, view->viewPos(from + by).toPoint());
+            QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(from + by).toPoint());
+        };
+
+        // to a fifth right of and above the graph's middle (its centre
+        // snaps): manual, as fractions from the left and bottom
+        const QPointF to = graph.center() + QPointF(graph.width(), -graph.height()) / 5;
+        drag(to - box.center());
+        QTRY_COMPARE(value(QStringLiteral("horzPosn")), QStringLiteral("manual"));
+        QCOMPARE(value(QStringLiteral("vertPosn")), QStringLiteral("manual"));
+        const QRectF manual = *view->keyBox();
+        QVERIFY(std::abs(manual.center().x() - to.x()) < 3 / view->zoomFactor());
+        const double hm = value(QStringLiteral("horzManual")).toDouble();
+        QVERIFY2(std::abs(hm - (manual.left() - graph.left()) / graph.width()) < 1e-3,
+                 qPrintable(value(QStringLiteral("horzManual"))));
+        QAction* undo = action(&w, QStringLiteral("&Undo move key"));
+        QVERIFY(undo);
+
+        // to the top left, a few pixels short of it: snapped
+        const QPointF target =
+            graph.topLeft() + QPointF(th, th) + QPointF(4, 4) / view->zoomFactor();
+        drag(target - view->keyBox()->topLeft());
+        QTRY_COMPARE(value(QStringLiteral("horzPosn")), QStringLiteral("left"));
+        QCOMPARE(value(QStringLiteral("vertPosn")), QStringLiteral("top"));
+        QTRY_VERIFY(std::abs(view->keyBox()->left() - (graph.left() + th)) < 1e-6);
+
+        undo->trigger();
+        QTRY_COMPARE(value(QStringLiteral("horzPosn")), QStringLiteral("manual"));
+        undo->trigger();
+        QTRY_COMPARE(value(QStringLiteral("horzPosn")), QStringLiteral("right"));
+        QCOMPARE(*view->keyBox(), box);
+    }
+
     // Veusz controls FloatSlider and Notes
     void sliderAndNotes() {
         QTemporaryDir tmp;

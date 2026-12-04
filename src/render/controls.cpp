@@ -116,6 +116,41 @@ void ShapeBox::dragRotator(QPointF point) {
     angle = std::round(deg * 100) / 100;
 }
 
+QPointF KeyBox::place(const QString& h, const QString& v) const {
+    const double th = textheight;
+    const QSizeF d = bounds.size();
+    const double x = h == QLatin1String("left") ? parent.left() + th
+                     : h == QLatin1String("centre")
+                         ? parent.left() + 0.5 * (parent.width() - d.width())
+                         : parent.right() - th - d.width();
+    const double y = v == QLatin1String("top") ? parent.top() + th
+                     : v == QLatin1String("centre")
+                         ? parent.top() + 0.5 * (parent.height() - d.height())
+                         : parent.bottom() - th - d.height();
+    return {x, y};
+}
+
+std::optional<std::pair<QString, QString>> KeyBox::snap(const QRectF& moved,
+                                                        double tolerance) const {
+    // (Veusz takes the first of a dict's places: here left to right, top
+    // to bottom)
+    const QRectF near(moved.left() - tolerance, moved.top() - tolerance, 2 * tolerance,
+                      2 * tolerance);
+    for (const char* h : {"left", "centre", "right"})
+        for (const char* v : {"top", "centre", "bottom"})
+            if (near.contains(place(QLatin1String(h), QLatin1String(v))))
+                return std::pair{QString::fromLatin1(h), QString::fromLatin1(v)};
+    return std::nullopt;
+}
+
+KeyBox::Settings KeyBox::settings(const QRectF& moved, double tolerance) const {
+    if (const auto s = snap(moved, tolerance))
+        return {s->first, s->second, 0, 0};
+    return {QStringLiteral("manual"), QStringLiteral("manual"),
+            (moved.left() - parent.left()) / parent.width(),
+            (parent.bottom() - moved.bottom()) / parent.height()};
+}
+
 QPointF Placement::position(QPointF point) const {
     if (axes)
         return {x(point.x()), y(point.y())};

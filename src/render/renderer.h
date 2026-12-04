@@ -39,6 +39,7 @@ struct RenderResult {
     std::vector<MarginBox> marginBoxes;
     std::vector<LabelBox> labelBoxes;
     std::vector<ShapeBox> shapeBoxes;
+    std::vector<KeyBox> keyBoxes;
 };
 
 class TextMetrics;
