@@ -3,8 +3,10 @@
 // a file path to save a rendering of the window for visual review.
 #include "core/dataset.h"
 #include "core/document.h"
+#include "core/readhdf5.h"
 #include "databrowser.h"
 #include "importdialog.h"
+#include "importtreemodel.h"
 #include "mainwindow.h"
 #include "pageview.h"
 #include "propertyeditor.h"
@@ -37,6 +39,7 @@
 #include <QWheelEvent>
 
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <optional>
 
@@ -1050,6 +1053,119 @@ private slots:
             ->setCurrentText(QStringLiteral("QDP import"));
         QVERIFY(!plugins->findChild<QSpinBox*>(QStringLiteral("offset")));
         QVERIFY(plugins->findChild<QPlainTextEdit*>(QStringLiteral("names")));
+    }
+
+    // Veusz convertTextToSlice() and convertSliceToText()
+    void importSlices() {
+        using feusz::app::sliceToText;
+        using feusz::app::textToSlice;
+        QCOMPARE(sliceToText(*textToSlice(QStringLiteral("1, :4 , ::-1"), 3)),
+                 QStringLiteral("1, :4, ::-1"));
+        QCOMPARE(sliceToText(*textToSlice(QStringLiteral("2:20:2"), 1)), QStringLiteral("2:20:2"));
+        QVERIFY(!textToSlice(QStringLiteral(":"), 1)->isValid()); // (all of it: none)
+        QVERIFY(!textToSlice(QString(), 2)->isValid());
+        QVERIFY(!textToSlice(QStringLiteral(":, :"), 1));    // (dimensions)
+        QVERIFY(!textToSlice(QStringLiteral("a:2"), 1));     // (not numbers)
+        QVERIFY(!textToSlice(QStringLiteral("1:2:3:4"), 1)); // (too many parts)
+    }
+
+    // Veusz ImportTabHDF5 with Veusz' HDF5 self-test file: datasets and
+    // groups checked, a name, a slice and 2D options given
+    void importHdf5() {
+        if (!feusz::hdf5Supported())
+            QSKIP("Feusz was built without HDF5");
+        using Model = feusz::app::ImportTreeModel;
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.findChild<QAction*>(QStringLiteral("DataImport"))->trigger();
+        auto* d = w.findChild<ImportDialog*>();
+        d->setFileName(QStringLiteral(FEUSZ_SELFTEST_DIR) + QStringLiteral("/hdftest.hdf5"));
+        d->guessTab();
+        auto* tab = d->tabs()->currentWidget();
+        QCOMPARE(tab->objectName(), QStringLiteral("Hdf5Tab"));
+        QVERIFY(d->importButton()->isEnabled());
+        auto* tree = tab->findChild<QTreeView*>(QStringLiteral("ImportTree"));
+        auto* model = qobject_cast<Model*>(tree->model());
+        QVERIFY(model);
+        const auto find = [&](const QString& name) -> Model::Node* {
+            Model::Node* found = nullptr;
+            const std::function<void(Model::Node*)> walk = [&](Model::Node* n) {
+                if (n->info.fullName == name)
+                    found = n;
+                for (const auto& c : n->children)
+                    walk(c.get());
+            };
+            walk(model->root());
+            return found;
+        };
+        const auto at = [&](const QString& name, int column) {
+            return model->indexOf(find(name), column);
+        };
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(at(QStringLiteral("/nd"), Model::Shape).data().toString(),
+                 QString::fromUtf8("4×4×4"));
+        // a dataset, imported as another name (from its vsz_name if given)
+        QCOMPARE(at(QStringLiteral("/group/c"), Model::ImportName).data().toString(),
+                 QStringLiteral("b (+-)"));
+        QVERIFY(model->setData(at(QStringLiteral("/group/a"), Model::ToImport), Qt::Checked,
+                               Qt::CheckStateRole));
+        QVERIFY(model->setData(at(QStringLiteral("/group/a"), Model::ImportName),
+                               QStringLiteral("x"), Qt::EditRole));
+        // a group: all of it, its datasets then not checked themselves
+        QVERIFY(model->setData(at(QStringLiteral("/dategrp/idxdate"), Model::ToImport), Qt::Checked,
+                               Qt::CheckStateRole));
+        QVERIFY(model->setData(at(QStringLiteral("/dategrp"), Model::ToImport), Qt::Checked,
+                               Qt::CheckStateRole));
+        QVERIFY(!find(QStringLiteral("/dategrp/idxdate"))->toImport);
+        QCOMPARE(at(QStringLiteral("/dategrp/idxdate"), Model::ToImport)
+                     .data(Qt::CheckStateRole)
+                     .toInt(),
+                 int(Qt::Checked));
+        QVERIFY(!(model->flags(at(QStringLiteral("/dategrp/idxdate"), Model::ToImport)) &
+                  Qt::ItemIsUserCheckable));
+        // a 3D dataset sliced to 2D, with a range: 2D options shown
+        QVERIFY(!model->setData(at(QStringLiteral("/nd"), Model::Slice), QStringLiteral("1"),
+                                Qt::EditRole)); // (dimensions)
+        QVERIFY(model->setData(at(QStringLiteral("/nd"), Model::Slice), QStringLiteral("1, :, :"),
+                               Qt::EditRole));
+        QCOMPARE(find(QStringLiteral("/nd"))->dims(), 2);
+        QVERIFY(model->setData(at(QStringLiteral("/nd"), Model::ToImport), Qt::Checked,
+                               Qt::CheckStateRole));
+        tree->setCurrentIndex(at(QStringLiteral("/nd"), Model::Name));
+        QVERIFY(tab->findChild<QCheckBox*>(QStringLiteral("TwoDAsOneD"))->isVisibleTo(tab));
+        const QStringList ends = {QStringLiteral("MinX"), QStringLiteral("MinY"),
+                                  QStringLiteral("MaxX"), QStringLiteral("MaxY")};
+        const QStringList values = {QStringLiteral("0"), QStringLiteral("0"), QStringLiteral("2"),
+                                    QStringLiteral("3")};
+        for (int i = 0; i < 4; ++i)
+            tab->findChild<QLineEdit*>(ends[i])->setText(values[i]);
+        if (const QString shot = qEnvironmentVariable("FEUSZ_SMOKE_SCREENSHOT"); !shot.isEmpty())
+            QVERIFY(d->grab().save(QFileInfo(shot).path() + QLatin1Char('/') +
+                                   QFileInfo(shot).completeBaseName() +
+                                   QStringLiteral("-hdf5.png")));
+        // (options of 1D numbers instead)
+        tree->setCurrentIndex(at(QStringLiteral("/group/a"), Model::Name));
+        QVERIFY(!tab->findChild<QCheckBox*>(QStringLiteral("TwoDAsOneD"))->isVisibleTo(tab));
+        QVERIFY(tab->findChild<QComboBox*>(QStringLiteral("OneDDate"))->isVisibleTo(tab));
+        QVERIFY(find(QStringLiteral("/nd"))->options.contains(QStringLiteral("twodranges")));
+        QCOMPARE(model->items(), (QStringList{QStringLiteral("/dategrp"),
+                                              QStringLiteral("/group/a"), QStringLiteral("/nd")}));
+
+        d->findChild<QCheckBox*>(QStringLiteral("Linked"))->setChecked(false);
+        d->importButton()->click();
+        QCOMPARE(tab->findChild<QLabel*>(QStringLiteral("ImportStatus"))->text(),
+                 QStringLiteral("Import complete (5 datasets)"));
+        QCOMPARE(d->lastResult(), QStringList{QStringLiteral("Import complete (5 datasets)")});
+        auto* data = w.findChild<DataBrowser*>()->view();
+        QStringList names;
+        for (int i = 0; i < data->topLevelItemCount(); ++i)
+            names << data->topLevelItem(i)->text(0);
+        QCOMPARE(names, (QStringList{QStringLiteral("idxdate"), QStringLiteral("nd"),
+                                     QStringLiteral("numdate"), QStringLiteral("txtdate"),
+                                     QStringLiteral("x")}));
+        // (sliced to 2D)
+        QCOMPARE(data->topLevelItem(1)->text(1), QStringLiteral("2"));
     }
 
     // Veusz Dataset.description()

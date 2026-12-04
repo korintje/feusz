@@ -9,6 +9,8 @@
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/readcsv.h"
+#include "core/readhdf5.h"
+#include "importtreemodel.h"
 #include "render/data2d.h"
 
 #include <QCheckBox>
@@ -19,6 +21,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -31,6 +34,8 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTimer>
+#include <QTreeView>
 #include <QVBoxLayout>
 
 #include <array>
@@ -842,6 +847,293 @@ private:
     QPlainTextEdit* m_preview;
 };
 
+// What the HDF5 and FITS tabs share: the file's contents as a tree
+// (Veusz fits_hdf5_tree.setupTreeView()), options for the dataset
+// selected, and a status line for results and problems
+class TreeTab : public ImportTab {
+public:
+    explicit TreeTab(QWidget* parent) : ImportTab(parent) {
+        m_status = new QLabel(this);
+        m_status->setObjectName(QStringLiteral("ImportStatus"));
+        m_tree = new QTreeView(this);
+        m_tree->setObjectName(QStringLiteral("ImportTree"));
+        m_tree->setItemDelegateForColumn(ImportTreeModel::ImportName,
+                                         new ImportNameDelegate(m_tree));
+        m_tree->setEditTriggers(QAbstractItemView::AllEditTriggers);
+        m_statusTimer = new QTimer(this);
+        m_statusTimer->setSingleShot(true);
+        m_statusTimer->setInterval(4000);
+        connect(m_statusTimer, &QTimer::timeout, m_status, &QLabel::clear);
+    }
+
+    ImportTreeModel* model() const { return m_model; }
+    QTreeView* tree() const { return m_tree; }
+
+    void reset() override {}
+    void showResult(const QStringList& lines) override { showStatus(lines.join(QLatin1Char(' '))); }
+    void showError(const QString& message) override { showStatus(tr("Error: %1").arg(message)); }
+
+protected:
+    void showStatus(const QString& text) {
+        // (cleared after a while, as by Veusz)
+        m_status->setText(text);
+        m_statusTimer->start();
+    }
+    // the tree of `root`, or of a message (Veusz showError())
+    void setTree(std::unique_ptr<ImportTreeModel> model) {
+        saveOptions();
+        m_selected = nullptr;
+        m_tree->setModel(model.get());
+        delete m_model;
+        m_model = model.release();
+        m_model->setParent(this);
+        m_tree->expandAll();
+        for (int c : {ImportTreeModel::Name, ImportTreeModel::DataType, ImportTreeModel::Shape})
+            m_tree->resizeColumnToContents(c);
+        connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
+                [this](const QModelIndex& current) { selected(m_model->node(current)); });
+        selected(nullptr);
+    }
+    // Veusz newCurrentSel(): the options of the node selected are shown
+    void selected(ImportTreeModel::Node* node) {
+        saveOptions();
+        m_selected = node && node->isData() ? node : nullptr;
+        showOptions(m_selected);
+    }
+    // Veusz updateOptions(): the options shown are kept with their node
+    void saveOptions() {
+        if (m_selected)
+            readOptions(*m_selected);
+    }
+    // (for the tab's option widgets: those for `node`, if any, shown)
+    virtual void showOptions(const ImportTreeModel::Node* node) = 0;
+    virtual void readOptions(ImportTreeModel::Node& node) = 0;
+
+    // the options' maps, as the imports take them (None if empty)
+    struct Maps {
+        QVariantMap namemap, slices;
+    };
+    Maps maps() const {
+        Maps m;
+        for (const ImportTreeModel::Node* n : m_model->dataNodes()) {
+            if (const QString name = n->importName.trimmed(); !name.isEmpty())
+                m.namemap.insert(n->info.fullName, name);
+            if (n->slice.isValid())
+                m.slices.insert(n->info.fullName, n->slice);
+        }
+        return m;
+    }
+    static QVariant noneIfEmpty(const QVariantMap& m) { return m.isEmpty() ? QVariant() : m; }
+
+    QLabel* m_status;
+    QTreeView* m_tree;
+    QTimer* m_statusTimer;
+    ImportTreeModel* m_model = nullptr;
+    ImportTreeModel::Node* m_selected = nullptr;
+};
+
+// Veusz dialog_hdf5.ImportTabHDF5
+class Hdf5Tab final : public TreeTab {
+public:
+    explicit Hdf5Tab(QWidget* parent) : TreeTab(parent) {
+        setObjectName(QStringLiteral("Hdf5Tab"));
+        // options for text datasets
+        m_textGroup = new QGroupBox(tr("Text options"), this);
+        m_textDate = new QComboBox(m_textGroup);
+        m_textDate->setObjectName(QStringLiteral("TextDate"));
+        m_textDate->setEditable(true);
+        m_textDate->addItems({tr("No"), QStringLiteral("YYYY-MM-DD|T|hh:mm:ss"),
+                              QStringLiteral("DD/MM/YY| |hh:mm:ss"),
+                              QStringLiteral("M/D/YY| |hh:mm:ss")});
+        m_textDate->setToolTip(tr("If you want to treat this dataset as date/times, choose a "
+                                  "text format for this."));
+        auto* tl = new QFormLayout(m_textGroup);
+        tl->addRow(tr("Import as date/time"), m_textDate);
+        // ... 1D numbers
+        m_onedGroup = new QGroupBox(tr("1D options"), this);
+        m_onedDate = new QComboBox(m_onedGroup);
+        m_onedDate->setObjectName(QStringLiteral("OneDDate"));
+        m_onedDate->addItems({tr("No"), tr("Veusz format (seconds since start of 2009)"),
+                              tr("Unix format (seconds since start of 1970)")});
+        auto* ol = new QFormLayout(m_onedGroup);
+        ol->addRow(tr("Import as date/time"), m_onedDate);
+        // ... 2D numbers
+        m_twodGroup = new QGroupBox(tr("2D options"), this);
+        m_twodAsOned = new QCheckBox(tr("Import as 1D dataset with error bars"), m_twodGroup);
+        m_twodAsOned->setObjectName(QStringLiteral("TwoDAsOneD"));
+        auto* validator = new QDoubleValidator(this);
+        validator->setNotation(QDoubleValidator::ScientificNotation);
+        const QStringList names = {QStringLiteral("MinX"), QStringLiteral("MinY"),
+                                   QStringLiteral("MaxX"), QStringLiteral("MaxY")};
+        for (int i = 0; i < 4; ++i) {
+            m_ranges[i] = new QLineEdit(m_twodGroup);
+            m_ranges[i]->setObjectName(names[i]);
+            m_ranges[i]->setValidator(validator);
+        }
+        auto* wl = new QGridLayout(m_twodGroup);
+        wl->addWidget(m_twodAsOned, 0, 0, 1, 5);
+        wl->addWidget(new QLabel(tr("Range:"), m_twodGroup), 1, 0);
+        const QString arrow(QChar(0x2192));
+        wl->addWidget(new QLabel(tr("x ="), m_twodGroup), 1, 1);
+        wl->addWidget(m_ranges[0], 1, 2);
+        wl->addWidget(new QLabel(arrow, m_twodGroup), 1, 3);
+        wl->addWidget(m_ranges[2], 1, 4);
+        wl->addWidget(new QLabel(tr("y ="), m_twodGroup), 2, 1);
+        wl->addWidget(m_ranges[1], 2, 2);
+        wl->addWidget(new QLabel(arrow, m_twodGroup), 2, 3);
+        wl->addWidget(m_ranges[3], 2, 4);
+
+        auto* layout = new QVBoxLayout(this);
+        layout->addWidget(m_status);
+        layout->addWidget(m_tree, 1);
+        layout->addWidget(m_textGroup);
+        layout->addWidget(m_onedGroup);
+        layout->addWidget(m_twodGroup);
+        setTree(std::make_unique<ImportTreeModel>(QString()));
+    }
+
+    QStringList fileTypes() const override {
+        return {QStringLiteral(".hdf"), QStringLiteral(".hdf5"), QStringLiteral(".h5"),
+                QStringLiteral(".he5")};
+    }
+    bool preview(const QString& filename, const QString&) override {
+        // Veusz doPreview(): the file as a tree
+        if (!hdf5Supported()) {
+            setTree(std::make_unique<ImportTreeModel>(tr("Feusz was built without HDF5")));
+            return false;
+        }
+        try {
+            if (filename.isEmpty() || !QFileInfo(filename).isReadable())
+                throw Error(QString());
+            setTree(std::make_unique<ImportTreeModel>(hdf5Tree(filename)));
+            return true;
+        } catch (const Error&) {
+            setTree(std::make_unique<ImportTreeModel>(tr("Cannot open file")));
+            return false;
+        }
+    }
+    QStringList import(CommandInterface& ci, const Args& a) override {
+        // Veusz doImport()
+        saveOptions();
+        const Maps m = maps();
+        QVariantMap twodranges, dates;
+        QVariantList asOned;
+        for (const ImportTreeModel::Node* n : m_model->dataNodes()) {
+            const QString name = n->info.fullName;
+            if (n->options.contains(QStringLiteral("twodranges")))
+                twodranges.insert(name, n->options.value(QStringLiteral("twodranges")));
+            if (n->options.contains(QStringLiteral("twod_as_oned")))
+                asOned << name;
+            if (n->options.contains(QStringLiteral("convert_datetime")))
+                dates.insert(name, n->options.value(QStringLiteral("convert_datetime")));
+        }
+        CommandInterface::Hdf5Import args;
+        QVariantList items;
+        for (const QString& i : m_model->items())
+            items << i;
+        args.items = items;
+        args.namemap = noneIfEmpty(m.namemap);
+        args.slices = noneIfEmpty(m.slices);
+        args.twodranges = noneIfEmpty(twodranges);
+        if (!asOned.isEmpty())
+            args.twodAsOned = QVariant::fromValue(PySet{asOned});
+        args.convertDatetime = noneIfEmpty(dates);
+        args.prefix = a.prefix;
+        args.suffix = a.suffix;
+        args.linked = a.linked;
+        const QStringList names = ci.ImportFileHDF5(a.filename, args);
+        return {tr("Import complete (%1 datasets)").arg(names.size())};
+    }
+
+private:
+    void showOptions(const ImportTreeModel::Node* n) override {
+        const QString which = !n                               ? QString()
+                              : n->dims() == 2 && n->numeric() ? QStringLiteral("twod")
+                              : n->dims() == 1 && n->numeric() ? QStringLiteral("oned")
+                              : n->text()                      ? QStringLiteral("text")
+                                                               : QString();
+        m_which = which;
+        m_textGroup->setVisible(which == QLatin1String("text"));
+        m_onedGroup->setVisible(which == QLatin1String("oned"));
+        m_twodGroup->setVisible(which == QLatin1String("twod"));
+        if (!n)
+            return;
+        const QVariant date = n->options.value(QStringLiteral("convert_datetime"));
+        if (which == QLatin1String("oned")) {
+            // Veusz showOptionsOneD()
+            m_onedDate->setCurrentIndex(date == QStringLiteral("veusz")  ? 1
+                                        : date == QStringLiteral("unix") ? 2
+                                                                         : 0);
+        } else if (which == QLatin1String("twod")) {
+            // Veusz showOptionsTwoD()
+            const QVariantList ranges =
+                n->options.value(QStringLiteral("twodranges")).value<PyTuple>().items;
+            for (int i = 0; i < 4; ++i)
+                m_ranges[i]->setText(i < ranges.size() && ranges[i].isValid()
+                                         ? QLocale().toString(ranges[i].toDouble())
+                                         : QString());
+            m_twodAsOned->setChecked(n->options.value(QStringLiteral("twod_as_oned")).toBool());
+        } else if (which == QLatin1String("text")) {
+            // Veusz showOptionsText()
+            if (!date.isValid()) {
+                m_textDate->setCurrentIndex(0);
+            } else {
+                if (m_textDate->findText(date.toString()) == -1)
+                    m_textDate->addItem(date.toString());
+                m_textDate->setEditText(date.toString());
+            }
+        }
+    }
+    void readOptions(ImportTreeModel::Node& n) override {
+        const QString dateKey = QStringLiteral("convert_datetime");
+        if (m_which == QLatin1String("oned")) {
+            // Veusz updateOptionsOneD()
+            const int i = m_onedDate->currentIndex();
+            if (i == 0)
+                n.options.remove(dateKey);
+            else
+                n.options.insert(dateKey,
+                                 i == 1 ? QStringLiteral("veusz") : QStringLiteral("unix"));
+        } else if (m_which == QLatin1String("twod")) {
+            // Veusz updateOptionsTwoD(): all four ends, or none
+            QVariantList ranges;
+            int given = 0;
+            for (QLineEdit* e : m_ranges) {
+                bool ok = false;
+                const double v = QLocale().toDouble(e->text(), &ok);
+                ranges << (ok ? QVariant(v) : QVariant());
+                given += ok ? 1 : 0;
+            }
+            if (given == 0)
+                n.options.remove(QStringLiteral("twodranges"));
+            else if (given == 4)
+                n.options.insert(QStringLiteral("twodranges"),
+                                 QVariant::fromValue(PyTuple{ranges}));
+            if (m_twodAsOned->isChecked())
+                n.options.insert(QStringLiteral("twod_as_oned"), true);
+            else
+                n.options.remove(QStringLiteral("twod_as_oned"));
+        } else if (m_which == QLatin1String("text")) {
+            // Veusz updateOptionsText() (by the text: typing into the box
+            // leaves its index as it was)
+            const QString text = m_textDate->currentText().trimmed();
+            if (text.isEmpty() || text == m_textDate->itemText(0))
+                n.options.remove(dateKey);
+            else
+                n.options.insert(dateKey, text);
+        }
+    }
+
+    QString m_which; // the options shown: "oned", "twod", "text" or none
+    QGroupBox* m_textGroup;
+    QComboBox* m_textDate;
+    QGroupBox* m_onedGroup;
+    QComboBox* m_onedDate;
+    QGroupBox* m_twodGroup;
+    QCheckBox* m_twodAsOned;
+    std::array<QLineEdit*, 4> m_ranges{}; // min x, min y, max x, max y
+};
+
 } // namespace
 
 void ImportTab::showError(const QString& message) {
@@ -914,6 +1206,7 @@ ImportDialog::ImportDialog(Document* doc, QWidget* parent)
     m_tabs->addTab(new CsvTab(m_tabs), tr("CS&V"));
     m_tabs->addTab(new TwoDTab(m_tabs), tr("&2D"));
     m_tabs->addTab(new NDTab(m_tabs), tr("&ND"));
+    m_tabs->addTab(new Hdf5Tab(m_tabs), tr("HDF&5"));
     m_tabs->addTab(new PluginTab(m_tabs), tr("Plugins"));
 
     m_linked = new QCheckBox(tr("&Link datasets to file"), this);
