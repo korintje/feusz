@@ -64,6 +64,14 @@ public:
     // Veusz ControlLine: the selected line's positions (their ends), as
     // dragged so far; the ends are dragged alone, the line by both
     std::vector<render::LineBox> lineBoxes() const;
+    // Veusz ControlAxisLine: the selected axis, as dragged so far; its
+    // ends move it along, its line across, and the handles beside the
+    // line (if it is linear or log) zoom its range (a double click resets
+    // that end to Auto)
+    std::optional<render::AxisBox> axisBox() const;
+    // where handle `i` of `box` is (points): 0 and 1 its ends, 2 and 3
+    // its range's, 15 view pixels off the line (above or right of it)
+    QPointF axisHandle(const render::AxisBox& box, int i) const;
 
     // How the page's size follows the view's
     enum class Fit { None, Page, Width, Height };
@@ -87,6 +95,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
@@ -98,7 +107,8 @@ private:
     // the label box `*item` (an index into m_labels), 6 to 9 for a
     // corner, 10 to move and 11 to rotate the shape box `*item` (into
     // m_shapes), 12 to move the key box `*item` (into m_keys), 13 to
-    // move the line `*item` (into m_lines), 14 and 15 for its ends, or -1
+    // move the line `*item` (into m_lines), 14 and 15 for its ends, 16
+    // to 19 for the selected axis' handles 0 to 3, 20 for its line, or -1
     int handleAt(QPointF pos, int* item = nullptr) const;
     // Veusz BoxShape.updateControlItem(): the shape as `moved`
     void applyShape(const render::ShapeBox& moved);
@@ -106,6 +116,10 @@ private:
     void applyKey(const render::KeyBox& key, const QRectF& moved);
     // Veusz Line.updateControlItem()
     void applyLine(const render::LineBox& moved);
+    // Veusz Axis.updateControlItem()
+    void applyAxis(const render::AxisBox& moved);
+    void resetAxis(const render::AxisBox& box, int handle);
+    const render::AxisBox* selectedAxis() const;
     // how near (points) a key's corner snaps to a place: 10 view pixels
     double keySnap() const { return 10 / scale(); }
     // Veusz TextLabel.updateControlItem(): the label at `cross`
@@ -131,7 +145,9 @@ private:
     std::vector<render::ShapeBox> m_shapes;
     std::vector<render::KeyBox> m_keys;
     std::vector<render::LineBox> m_lines;
-    render::LineBox m_dragLine;   // the line so far
+    render::LineBox m_dragLine; // the line so far
+    std::vector<render::AxisBox> m_axes;
+    render::AxisBox m_dragAxis;   // the axis so far
     int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
     render::ShapeBox m_dragShape; // the shape so far
     int m_drag = -1;              // handle dragged (handleAt()), or -1

@@ -4,6 +4,7 @@
 // drawing of the axis line, ticks, grid lines and labels.
 #pragma once
 
+#include "render/controls.h"
 #include "render/displaylist.h"
 
 #include <QRectF>
@@ -66,7 +67,10 @@ public:
 
     // Veusz computePlottedRange() (with the ticks); done once
     void computePlottedRange();
-    std::array<double, 2> plottedRange() { computePlottedRange(); return m_range; }
+    std::array<double, 2> plottedRange() {
+        computePlottedRange();
+        return m_range;
+    }
 
     // Veusz updateAxisLocation()
     void updateLocation(const QRectF& bounds, std::optional<double> otherPosition = {});
@@ -81,6 +85,9 @@ public:
     double toGraph(double coord) const;
     double parr1() const { return m_parr1; }
     double parr2() const { return m_parr2; }
+    // Veusz ControlAxisLine (after draw()): its ends, line and range, in
+    // the graph's `bounds`; nullopt if it is hidden
+    std::optional<AxisBox> controlBox(const QRectF& bounds);
 
     void drawGrid(DisplayList& out, const QRectF& bounds, bool onTop);
     void draw(DisplayList& out, const QRectF& bounds, const std::optional<QRectF>& outer);
@@ -107,8 +114,7 @@ private:
     void drawTicks(DisplayList& out, const QString& group, const std::vector<double>& coords,
                    bool major);
     void lines(DisplayList& out, const std::vector<double>& a1, const std::vector<double>& b1,
-               const std::vector<double>& a2, const std::vector<double>& b2,
-               const Stroke& stroke);
+               const std::vector<double>& a2, const std::vector<double>& b2, const Stroke& stroke);
     bool suppressText(const QRectF& parent, const std::optional<QRectF>& outer) const;
     // function axes
     std::vector<double> function(const std::vector<double>& t) const;

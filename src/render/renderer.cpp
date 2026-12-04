@@ -69,7 +69,7 @@ public:
         return {std::move(m_out),    QStringList(m_skipped.begin(), m_skipped.end()),
                 std::move(m_boxes),  std::move(m_labels),
                 std::move(m_shapes), std::move(m_keys),
-                std::move(m_lines)};
+                std::move(m_lines),  std::move(m_axisBoxes)};
     }
 
     // Veusz Widget.draw(): the widget, then its children in reverse order
@@ -112,8 +112,10 @@ public:
             return;
         }
         if (isAxisWidget(w)) {
-            if (Axis* a = drawableAxis(w))
+            if (Axis* a = drawableAxis(w)) {
                 a->draw(m_out, parent, outer);
+                addAxisBox(*a, parent);
+            }
             return;
         }
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
@@ -748,6 +750,7 @@ private:
                 if (Axis* a = drawableAxis(c)) {
                     const OwnerScope owner(m_out, c.path());
                     a->draw(m_out, b, outer);
+                    addAxisBox(*a, b);
                     drawn.insert(a);
                     a->drawAutoMirror(m_out, b, allAxes);
                 }
@@ -763,6 +766,7 @@ private:
             if (!drawn.count(a)) {
                 const OwnerScope owner(m_out, a->widget().path());
                 a->draw(m_out, b, outer);
+                addAxisBox(*a, b);
                 a->drawAutoMirror(m_out, b, allAxes);
             }
         }
@@ -833,6 +837,14 @@ private:
     std::vector<ShapeBox> m_shapes;
     std::vector<KeyBox> m_keys;
     std::vector<LineBox> m_lines;
+    std::vector<AxisBox> m_axisBoxes;
+    // (an axis' box once: the first time it is drawn)
+    void addAxisBox(Axis& a, const QRectF& bounds) {
+        if (auto box = a.controlBox(bounds))
+            if (std::none_of(m_axisBoxes.begin(), m_axisBoxes.end(),
+                             [&](const AxisBox& x) { return x.path == box->path; }))
+                m_axisBoxes.push_back(std::move(*box));
+    }
     std::set<QString> m_skipped;
     std::map<const Widget*, std::unique_ptr<Axis>> m_axes;
     std::map<const Widget*, QString> m_unknownRange;

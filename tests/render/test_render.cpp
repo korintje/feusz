@@ -348,6 +348,96 @@ private slots:
         QCOMPARE(pp[3].exact, 1.0);
     }
 
+    // Veusz ControlAxisLine: an axis' ends, line and range dragged, and
+    // the settings they give
+    void axisControls() {
+        AxisBox h;
+        h.horizontal = true;
+        h.maxposn = QRectF(0, 0, 200, 100);
+        h.minpos = h.minorig = h.minzoom = 0;
+        h.maxpos = h.maxorig = h.maxzoom = 200;
+        h.axispos = h.axisorig = 100;
+        h.zoomable = true;
+        h.inverse = {false, 0, 200, 0, 10};
+        QVERIFY(!h.moved() && !h.zoomed());
+        AxisBox t = h;
+        QCOMPARE(t.dragHandle(0, 50), 0);
+        QVERIFY(t.moved());
+        auto f = t.fractions();
+        QCOMPARE(f.lower, 0.25);
+        QCOMPARE(f.upper, 1.0);
+        QCOMPARE(f.other, 0.0);
+        // crossing ends swap (and stay in the graph)
+        t = h;
+        QCOMPARE(t.dragHandle(0, 250), 1);
+        QCOMPARE(t.minpos, 200.0);
+        QCOMPARE(t.maxpos, 200.0);
+        // the line across, within the graph
+        t = h;
+        t.dragLine(50);
+        QCOMPARE(t.fractions().other, 0.5);
+        t.dragLine(-10);
+        QCOMPARE(t.axispos, 0.0);
+        QCOMPARE(t.fractions().other, 1.0);
+        // the range's ends: values there, rounded
+        t = h;
+        t.dragHandle(2, 20);
+        t.dragHandle(3, 180);
+        QVERIFY(t.zoomed() && !t.moved());
+        const auto r = t.range(0.5);
+        QCOMPARE(r.min, 1.0);
+        QCOMPARE(r.max, 9.0);
+        QCOMPARE(r.minRounded, 1.0);
+        QCOMPARE(r.maxRounded, 9.0);
+        QCOMPARE(t.resetSetting(2), 0);
+        QCOMPARE(t.resetSetting(3), 1);
+        // (an axis running backwards resets the other)
+        t.inverse = {false, 0, 200, 10, 0};
+        QCOMPARE(t.resetSetting(2), 1);
+        QCOMPARE(t.range(0.5).min, 1.0); // (lowest first)
+
+        // vertical: fractions from the bottom; its top end down to the
+        // middle is upperPosition 0.5
+        AxisBox v;
+        v.horizontal = false;
+        v.maxposn = QRectF(0, 0, 200, 100);
+        v.minpos = v.minorig = 0;
+        v.maxpos = v.maxorig = 100;
+        v.axispos = v.axisorig = 0;
+        v.dragHandle(0, 50);
+        f = v.fractions();
+        QCOMPARE(f.lower, 0.0);
+        QCOMPARE(f.upper, 0.5);
+        QCOMPARE(f.other, 0.0);
+
+        Document doc;
+        QVERIFY(
+            loadCommandScript(doc, QStringLiteral("Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                                  "Add('graph', name='g', autoadd=True)\nTo('g')\n"
+                                                  "Set('y/log', True)\n"
+                                                  "Set('x/min', 0.)\nSet('x/max', 4.)\n"
+                                                  "Set('y/min', 1.)\nSet('y/max', 100.)\n"))
+                .ok);
+        const RenderResult res = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(res.axisBoxes.size(), size_t(2));
+        for (const AxisBox& b : res.axisBoxes) {
+            QVERIFY(b.zoomable);
+            if (b.path == QLatin1String("/p/g/x")) {
+                QVERIFY(b.horizontal);
+                QCOMPARE(b.minpos, b.maxposn.left());
+                QCOMPARE(b.maxpos, b.maxposn.right());
+                QCOMPARE(b.axispos, b.maxposn.bottom());
+                QVERIFY(std::abs(b.inverse((b.minpos + b.maxpos) / 2) - 2) < 1e-9);
+            } else {
+                QCOMPARE(b.path, QStringLiteral("/p/g/y"));
+                QVERIFY(!b.horizontal);
+                QCOMPARE(b.axispos, b.maxposn.left());
+                // log: the middle is 10
+                QVERIFY(std::abs(b.inverse((b.minpos + b.maxpos) / 2) - 10) < 1e-9);
+            }
+        }
+    }
+
     // Veusz Distance.convertInverse(): back to the units of the setting
     void distancesInverse() {
         const double maxdim = 500;
