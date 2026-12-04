@@ -47,6 +47,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPrintDialog>
+#include <QPrinter>
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QStatusBar>
@@ -212,6 +214,11 @@ void MainWindow::createActions() {
     file->addAction(tr("&Export..."), QKeySequence(tr("Ctrl+Shift+E")), this,
                     &MainWindow::exportDialog);
     file->addSeparator();
+    // Veusz file.print
+    QAction* print =
+        file->addAction(tr("&Print…"), QKeySequence::Print, this, &MainWindow::printDialog);
+    print->setObjectName(QStringLiteral("FilePrint"));
+    print->setStatusTip(tr("Print the document"));
     // Veusz file.close
     QAction* closeWindow =
         file->addAction(tr("Close Window"), QKeySequence(tr("Ctrl+W")), this, &QWidget::close);
@@ -486,7 +493,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     m_tree->expandAll();
     connect(m_doc.get(), &Document::historyChanged, this, &MainWindow::updateActions);
     connect(m_doc.get(), &Document::changed, this, [this] {
-        setWindowModified(m_doc->isModified());
+        updateTitle();
         updateActions();
     });
 }
@@ -495,8 +502,9 @@ void MainWindow::updateTitle() {
     const QString name = m_filename.isEmpty() ? tr("Untitled") : QFileInfo(m_filename).fileName();
     setWindowTitle(tr("%1[*] - Feusz").arg(name));
     setWindowModified(m_doc->isModified());
+    // Veusz slotModifiedDoc(): a saved document with changes to lose
     if (m_fileReload)
-        m_fileReload->setEnabled(!m_filename.isEmpty());
+        m_fileReload->setEnabled(!m_filename.isEmpty() && m_doc->isModified());
 }
 
 namespace {
@@ -980,6 +988,63 @@ void MainWindow::onSelectionChanged() {
     m_pageView->setPagePath(page ? page->path() : QString());
     m_pageView->setSelectedPath(path);
     updateActions();
+}
+
+QString MainWindow::printPages(QPagedPaintDevice& device, const std::vector<int>& pages) {
+    // Veusz printPages(): hidden pages are not printed
+    std::vector<const Widget*> all;
+    for (const auto& c : m_doc->root()->children())
+        if (c->typeName() == QLatin1String("page"))
+            all.push_back(c.get());
+    std::vector<render::DisplayList> lists;
+    for (int page : pages) {
+        if (page < 0 || page >= int(all.size()))
+            continue;
+        const Setting* hide = all[size_t(page)]->settings().setting(QStringLiteral("hide"));
+        if (hide && hide->value().toBool())
+            continue;
+        lists.push_back(render::renderPage(*m_doc, *all[size_t(page)]).list);
+    }
+    std::vector<const render::DisplayList*> ptrs;
+    for (const auto& l : lists)
+        ptrs.push_back(&l);
+    return render::paintPages(ptrs, device);
+}
+
+void MainWindow::printDialog() {
+    // Veusz document.printDialog()
+    const QStringList pages = pagePaths();
+    bool anyVisible = false;
+    for (const QString& p : pages) {
+        const Setting* hide = m_doc->findSetting(p + QStringLiteral("/hide"));
+        anyVisible = anyVisible || !(hide && hide->value().toBool());
+    }
+    if (!anyVisible) {
+        QMessageBox::warning(this, tr("Error - Feusz"), tr("No pages to print"));
+        return;
+    }
+    QPrinter printer(QPrinter::HighResolution);
+    printer.setColorMode(QPrinter::Color);
+    printer.setCreator(tr("Feusz %1").arg(QApplication::applicationVersion()));
+    if (!m_filename.isEmpty())
+        printer.setDocName(m_filename);
+    QPrintDialog dialog(&printer, this);
+    dialog.setMinMax(1, int(pages.size()));
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    int from = 1, to = int(pages.size());
+    if (dialog.printRange() == QAbstractPrintDialog::PageRange) {
+        from = dialog.fromPage();
+        to = dialog.toPage();
+    }
+    // (Veusz repeats the pages for each copy; Feusz does only if the
+    // printer will not make the copies itself)
+    const int copies = printer.supportsMultipleCopies() ? 1 : printer.copyCount();
+    const QString error = printPages(
+        printer,
+        render::printOrder(from, to, printer.pageOrder() == QPrinter::LastPageFirst, copies));
+    if (!error.isEmpty())
+        QMessageBox::critical(this, tr("Error - Feusz"), error);
 }
 
 QString MainWindow::exportPage(const QString& filename) {
