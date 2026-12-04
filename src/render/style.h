@@ -31,6 +31,11 @@ class TextMetrics;
 // negative. Returns nullopt for text that is not a distance.
 std::optional<double> distanceToPt(const QString& text, double maxdim);
 
+// Veusz Distance.convertInverse(): `pt` points as a distance in the units
+// of `current` (fractions and plain numbers as percentages; cm if
+// `current` is not a distance), e.g. "1.25cm"
+QString distanceFromPt(double pt, const QString& current, double maxdim);
+
 // Veusz document colours (document/colors.py): named colours, "#rrggbb",
 // "#rrggbbaa", themeN of the document's colour theme, foreground,
 // background, transparent, and the document's AddCustom colours.

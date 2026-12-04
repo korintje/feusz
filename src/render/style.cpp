@@ -51,6 +51,34 @@ std::optional<double> distanceToPt(const QString& text, double maxdim) {
     return v > 1.0 ? v : maxdim * v;
 }
 
+QString distanceFromPt(double pt, const QString& current, double maxdim) {
+    static const QRegularExpression unitRe(
+        QStringLiteral(R"(^ *(?:\.?[0-9]+|[0-9]+\.[0-9]*) *)"
+                       R"((cm|pt|mm|inch|in|"|%|/ *(?:\.?[0-9]+|[0-9]+\.[0-9]*)|) *$)"));
+    const QRegularExpressionMatch m = unitRe.match(current);
+    QString unit = m.hasMatch() ? m.captured(1) : QStringLiteral("cm");
+    if (unit.startsWith(QLatin1Char('/')))
+        unit = QStringLiteral("/");
+    // Veusz _idistval(): "%.3f" without trailing zeros or point
+    auto text = [](double v, const QString& suffix) {
+        QString s = QString::number(v, 'f', 3);
+        while (s.endsWith(QLatin1Char('0')))
+            s.chop(1);
+        if (s.endsWith(QLatin1Char('.')))
+            s.chop(1);
+        return s + suffix;
+    };
+    if (unit == QLatin1String("cm"))
+        return text(pt / (720.0 / 25.4), QStringLiteral("cm"));
+    if (unit == QLatin1String("mm"))
+        return text(pt / (72.0 / 25.4), QStringLiteral("mm"));
+    if (unit == QLatin1String("pt"))
+        return text(pt, QStringLiteral("pt"));
+    if (unit == QLatin1String("in") || unit == QLatin1String("inch") || unit == QLatin1String("\""))
+        return text(pt / 72.0, QStringLiteral("in"));
+    return text(maxdim > 0 ? pt * 100.0 / maxdim : 0.0, QStringLiteral("%"));
+}
+
 // --------------------------------------------------------------------------
 // Colours (Veusz document/colors.py)
 

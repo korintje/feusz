@@ -3,9 +3,12 @@
 
 #include "core/document.h"
 #include "core/error.h"
+#include "core/operations.h"
+#include "core/setting.h"
 #include "core/widget.h"
 #include "render/painter.h"
 #include "render/renderer.h"
+#include "render/style.h"
 
 #include <QAbstractScrollArea>
 #include <QMouseEvent>
@@ -21,6 +24,7 @@ namespace feusz::app {
 PageView::PageView(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc) {
     setAutoFillBackground(true);
     setBackgroundRole(QPalette::Mid);
+    setMouseTracking(true); // (for the cursors over handles)
     connect(doc, &Document::changed, this, [this] {
         rebuild();
         updateSize(); // (the page size may have changed)
@@ -117,7 +121,10 @@ void PageView::rebuild() {
         page = nullptr;
     }
     m_hasPage = page && page->typeName() == QLatin1String("page");
-    m_list = m_hasPage ? render::renderPage(*m_doc, *page).list : render::DisplayList();
+    render::RenderResult r = m_hasPage ? render::renderPage(*m_doc, *page) : render::RenderResult();
+    m_list = std::move(r.list);
+    m_boxes = std::move(r.marginBoxes);
+    m_drag = -1;
 }
 
 void PageView::setSelectedPath(const QString& path) {
@@ -168,12 +175,133 @@ QString PageView::widgetAtPos(QPointF pos) const {
     return path.isEmpty() ? m_pagePath : path;
 }
 
+const render::MarginBox* PageView::selectedBox() const {
+    for (const render::MarginBox& b : m_boxes)
+        if (b.path == m_selected)
+            return &b;
+    return nullptr;
+}
+
+std::optional<QRectF> PageView::marginBox() const {
+    if (m_drag >= 0)
+        return m_dragBox;
+    if (const render::MarginBox* b = selectedBox())
+        return b->bounds;
+    return std::nullopt;
+}
+
+namespace {
+
+// Veusz _GraphMarginBox.mapcornertoposn: top left, top right, bottom
+// left, bottom right
+QPointF corner(const QRectF& r, int i) {
+    return QPointF(i % 2 ? r.right() : r.left(), i / 2 ? r.bottom() : r.top());
+}
+
+double distanceToSegment(QPointF p, QPointF a, QPointF b) {
+    const QPointF d = b - a;
+    const double len2 = QPointF::dotProduct(d, d);
+    const double t = len2 > 0 ? std::clamp(QPointF::dotProduct(p - a, d) / len2, 0.0, 1.0) : 0.0;
+    const QPointF n = a + t * d - p;
+    return std::sqrt(QPointF::dotProduct(n, n));
+}
+
+} // namespace
+
+int PageView::handleAt(QPointF pos) const {
+    const render::MarginBox* b = selectedBox();
+    if (!b || !m_hasPage)
+        return -1;
+    constexpr double near = 5; // view pixels
+    for (int i = 0; i < 4; ++i) {
+        const QPointF c = viewPos(corner(b->bounds, i)) - pos;
+        if (std::abs(c.x()) <= near && std::abs(c.y()) <= near)
+            return i;
+    }
+    static const int edges[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};
+    for (const auto& e : edges)
+        if (distanceToSegment(pos, viewPos(corner(b->bounds, e[0])),
+                              viewPos(corner(b->bounds, e[1]))) <= 3)
+            return 4;
+    return -1;
+}
+
 void PageView::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton)
         return QWidget::mousePressEvent(event);
+    if (const int h = handleAt(event->position()); h >= 0) {
+        m_drag = h;
+        m_dragStart = pagePos(event->position());
+        m_dragBox = selectedBox()->bounds;
+        return;
+    }
     const QString path = widgetAtPos(event->position());
     if (!path.isEmpty())
         emit widgetClicked(path);
+}
+
+void PageView::mouseMoveEvent(QMouseEvent* event) {
+    const render::MarginBox* b = selectedBox();
+    if (m_drag < 0 || !b) {
+        // the handles' cursors (Veusz _GraphMarginBox.updateCornerPosns())
+        const int h = handleAt(event->position());
+        if (h == 0 || h == 3)
+            setCursor(Qt::SizeFDiagCursor);
+        else if (h == 1 || h == 2)
+            setCursor(Qt::SizeBDiagCursor);
+        else if (h == 4)
+            setCursor(Qt::SizeAllCursor);
+        else
+            unsetCursor();
+        return;
+    }
+    const QPointF p = pagePos(event->position());
+    const QRectF& max = b->maximum;
+    if (m_drag == 4) {
+        // Veusz updateFromLine(): moved, not out of the parent's space
+        const double dx = std::clamp(p.x() - m_dragStart.x(), max.left() - b->bounds.left(),
+                                     max.right() - b->bounds.right());
+        const double dy = std::clamp(p.y() - m_dragStart.y(), max.top() - b->bounds.top(),
+                                     max.bottom() - b->bounds.bottom());
+        m_dragBox = b->bounds.translated(dx, dy);
+    } else {
+        // Veusz updateFromCorner(): the corner follows (corners may cross),
+        // the box trimmed to the parent's space
+        const QPointF opposite = corner(b->bounds, 3 - m_drag);
+        m_dragBox = QRectF(opposite, p).normalized().intersected(max);
+    }
+    update();
+}
+
+void PageView::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton || m_drag < 0)
+        return QWidget::mouseReleaseEvent(event);
+    m_drag = -1;
+    if (const render::MarginBox* b = selectedBox(); b && m_dragBox != b->bounds)
+        applyMargins(*b, m_dragBox); // (the document's change redraws)
+    update();
+}
+
+void PageView::applyMargins(const render::MarginBox& box, const QRectF& moved) {
+    const QSizeF page = m_list.pageSize();
+    const double maxdim = std::max(page.width(), page.height());
+    const std::pair<const char*, double> margins[] = {
+        {"leftMargin", moved.left() - box.maximum.left()},
+        {"rightMargin", box.maximum.right() - moved.right()},
+        {"topMargin", moved.top() - box.maximum.top()},
+        {"bottomMargin", box.maximum.bottom() - moved.bottom()}};
+    try {
+        auto op = std::make_unique<OperationMultiple>(tr("resize margins"));
+        for (const auto& [name, pt] : margins) {
+            const QString path = box.path + QLatin1Char('/') + QLatin1String(name);
+            const Setting* s = m_doc->resolveSetting(nullptr, path);
+            const QString text = render::distanceFromPt(pt, s->toUIText(), maxdim);
+            op->add(OperationSettingSet::value(path, s->fromUIText(text)));
+        }
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error&) {
+        // (a setting that is not a distance: left as it was)
+    }
 }
 
 void PageView::paintEvent(QPaintEvent*) {
@@ -201,11 +329,21 @@ void PageView::paintEvent(QPaintEvent*) {
     p.setBrush(Qt::NoBrush);
     p.drawRect(pageRect);
 
-    // the selected widget (not the page itself)
-    if (!m_selected.isEmpty() && m_selected != m_pagePath) {
-        const QRectF box = render::drawnBounds(m_list, m_selected);
-        if (!box.isNull()) {
-            const QRectF view(pageRect.topLeft() + box.topLeft() * scale, box.size() * scale);
+    // a margin box: its edges and corners (Veusz _GraphMarginBox)
+    if (const std::optional<QRectF> box = marginBox()) {
+        const QColor c = palette().color(QPalette::Highlight);
+        p.setPen(QPen(c, 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(viewPos(box->topLeft()), viewPos(box->bottomRight())));
+        p.setPen(QPen(c, 1));
+        p.setBrush(c.lighter(150));
+        for (int i = 0; i < 4; ++i)
+            p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(3, 3), QSizeF(6, 6)));
+    } else if (!m_selected.isEmpty() && m_selected != m_pagePath) {
+        // the selected widget (not the page itself)
+        const QRectF drawn = render::drawnBounds(m_list, m_selected);
+        if (!drawn.isNull()) {
+            const QRectF view(pageRect.topLeft() + drawn.topLeft() * scale, drawn.size() * scale);
             p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
             p.drawRect(view.adjusted(-2, -2, 2, 2));
         }

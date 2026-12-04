@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 #include "pageview.h"
 #include "propertyeditor.h"
+#include "render/style.h"
 #include "settingicons.h"
 
 #include <QAction>
@@ -223,6 +224,96 @@ private slots:
                  (QStringList{QStringLiteral("1.7pt"), QStringLiteral("1.7cm"),
                               QStringLiteral("1.7mm"), QStringLiteral("1.7in"),
                               QStringLiteral("1.7%"), QStringLiteral("1/1.7")}));
+    }
+
+    // Veusz ControlMarginBox: a selected graph is resized by its corners
+    // and moved by its edges; its margins keep their units
+    void dragMarginBox() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("graph.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                    "Set('leftMargin', '2cm')\nSet('rightMargin', '2cm')\n"
+                    "Set('topMargin', '2cm')\nSet('bottomMargin', '20mm')\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        QVERIFY(!view->marginBox()); // (the page is selected)
+        tree->setCurrentIndex(model->index(0, 0, model->index(0, 0, model->index(0, 0))));
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1/graph1"));
+        QVERIFY(view->marginBox());
+        const QRectF box = *view->marginBox();
+        const double cm = 720.0 / 25.4;
+
+        auto setting = [&](const QString& name) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/graph1/") + name)
+                        e = p->itemWidget(*it, 1);
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        auto drag = [&](QPointF from, QPointF to) {
+            QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+            QTest::mouseMove(view, view->viewPos(to).toPoint());
+            QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(to).toPoint());
+        };
+        auto near = [&](const QString& text, double expected) {
+            // within a view pixel
+            const auto pt = feusz::render::distanceToPt(text, 1000);
+            return pt && std::abs(*pt - expected) <= 1.5 / view->zoomFactor();
+        };
+
+        // the top left corner, 1cm in and down: left and top margins grow
+        drag(box.topLeft(), box.topLeft() + QPointF(cm, cm));
+        QTRY_VERIFY(setting(QStringLiteral("leftMargin")).endsWith(QLatin1String("cm")));
+        QVERIFY2(near(setting(QStringLiteral("leftMargin")), 3 * cm),
+                 qPrintable(setting(QStringLiteral("leftMargin"))));
+        QVERIFY(near(setting(QStringLiteral("topMargin")), 3 * cm));
+        QCOMPARE(setting(QStringLiteral("rightMargin")), QStringLiteral("2cm"));
+        QCOMPARE(setting(QStringLiteral("bottomMargin")), QStringLiteral("20mm")); // (in mm)
+
+        // one step to undo
+        QAction* undo = action(&w, QStringLiteral("&Undo resize margins"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_COMPARE(setting(QStringLiteral("leftMargin")), QStringLiteral("2cm"));
+        QCOMPARE(*view->marginBox(), box);
+
+        // the top edge, 1cm left: moved, as large as it was
+        const QPointF top((box.left() + box.right()) / 2, box.top());
+        drag(top, top - QPointF(cm, 0));
+        QTRY_VERIFY(near(setting(QStringLiteral("leftMargin")), cm));
+        QVERIFY(near(setting(QStringLiteral("rightMargin")), 3 * cm));
+        QCOMPARE(setting(QStringLiteral("topMargin")), QStringLiteral("2cm"));
+        // not out of the page: 5cm further left stops at its edge
+        const QRectF moved = *view->marginBox();
+        const QPointF top2((moved.left() + moved.right()) / 2, moved.top());
+        drag(top2, top2 - QPointF(5 * cm, 0));
+        QTRY_COMPARE(setting(QStringLiteral("leftMargin")), QStringLiteral("0cm"));
+        QVERIFY(near(setting(QStringLiteral("rightMargin")), 4 * cm));
+
+        // away from the handles, a click still selects: the graph inside
+        // (its background), the page outside
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->viewPos(box.center()).toPoint());
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1/graph1"));
+        QTest::mouseClick(view, Qt::LeftButton, {},
+                          view->viewPos(QPointF(box.right() + cm, box.center().y())).toPoint());
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1"));
+        QVERIFY(!view->marginBox());
     }
 
     // Veusz controls FloatSlider and Notes

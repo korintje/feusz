@@ -126,6 +126,43 @@ private slots:
 #endif
     }
 
+    // Veusz Distance.convertInverse(): back to the units of the setting
+    void distancesInverse() {
+        const double maxdim = 500;
+        QCOMPARE(distanceFromPt(720.0 / 25.4 * 1.25, QStringLiteral("1.7cm"), maxdim),
+                 QStringLiteral("1.25cm"));
+        QCOMPARE(distanceFromPt(72.0 / 25.4 * 3, QStringLiteral("5 mm"), maxdim),
+                 QStringLiteral("3mm"));
+        QCOMPARE(distanceFromPt(2.5, QStringLiteral("1pt"), maxdim), QStringLiteral("2.5pt"));
+        QCOMPARE(distanceFromPt(36, QStringLiteral("1inch"), maxdim), QStringLiteral("0.5in"));
+        QCOMPARE(distanceFromPt(36, QStringLiteral("2\""), maxdim), QStringLiteral("0.5in"));
+        // fractions and plain numbers become percentages
+        QCOMPARE(distanceFromPt(50, QStringLiteral("10%"), maxdim), QStringLiteral("10%"));
+        QCOMPARE(distanceFromPt(50, QStringLiteral("1/4"), maxdim), QStringLiteral("10%"));
+        QCOMPARE(distanceFromPt(1, QStringLiteral("0.1"), maxdim), QStringLiteral("0.2%"));
+        // three decimals, no trailing zeros; cm for what is not a distance
+        QCOMPARE(distanceFromPt(10, QStringLiteral("Auto"), maxdim), QStringLiteral("0.353cm"));
+        QCOMPARE(distanceFromPt(0, QStringLiteral("1cm"), maxdim), QStringLiteral("0cm"));
+        QCOMPARE(distanceFromPt(-72, QStringLiteral("1in"), maxdim), QStringLiteral("-1in"));
+
+        // the renderer gives the boxes of widgets placed by margins
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Set('width', '10cm')\nSet('height', '5cm')\n"
+                                        "Add('graph', name='g', autoadd=False)\nTo('g')\n"
+                                        "Set('leftMargin', '1cm')\nSet('rightMargin', '2cm')\n"
+                                        "Set('topMargin', '0.5cm')\n"
+                                        "Set('bottomMargin', '1cm')\n"))
+                    .ok);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(r.marginBoxes.size(), size_t(1));
+        const double cm = 720.0 / 25.4;
+        QCOMPARE(r.marginBoxes[0].path, QStringLiteral("/p/g"));
+        QCOMPARE(r.marginBoxes[0].maximum, QRectF(0, 0, 10 * cm, 5 * cm));
+        QCOMPARE(r.marginBoxes[0].bounds, QRectF(QPointF(cm, 0.5 * cm), QPointF(8 * cm, 4 * cm)));
+    }
+
     void distances() {
         const double maxdim = 500;
         QCOMPARE(distanceToPt(QStringLiteral("1cm"), maxdim).value(), 720.0 / 25.4);
