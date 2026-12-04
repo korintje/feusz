@@ -32,6 +32,13 @@ struct SettingSpec {
     QVariantList choices;  // Veusz vallist (Choice-like settings)
     QVariant minval;
     QVariant maxval;
+    // FloatSlider: page step and tick interval of its slider, and the value
+    // of one slider position
+    struct Slider {
+        double step = 10;
+        double tick = 50;
+        double scale = 1;
+    } slider;
     int dimensions = 0; // DatasetExtended: dataset dimensions (0: any)
     QString datatype;   // Dataset settings: "numeric", "text", ... or "all"
     QString direction;  // Axis: "horizontal", "vertical", ... or "both"
