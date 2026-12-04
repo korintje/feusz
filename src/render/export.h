@@ -8,6 +8,7 @@
 #include <QImage>
 #include <QString>
 
+#include <optional>
 #include <vector>
 
 class QPagedPaintDevice;
@@ -17,21 +18,46 @@ namespace feusz::render {
 // A display list as a bitmap at `dpi` (Veusz' default export resolution
 // is 100). The page background is part of the list; elsewhere the image
 // is `background`.
-QImage renderImage(const DisplayList& list, double dpi, const QColor& background = Qt::transparent);
+QImage renderImage(const DisplayList& list, double dpi, const QColor& background = Qt::transparent,
+                   bool antialias = true);
 
-// The file formats exportList() writes, by extension.
+// The file formats exportList() writes, by extension (bitmap formats
+// those this Qt can write).
 QStringList exportFormats(); // e.g. "png", "pdf", "svg"
 
 struct ExportOptions {
     double dpi = 100; // bitmaps
     int quality = 85; // JPEG
     QString title;    // PDF and SVG
+    // Veusz export_antialias and export_background (bitmaps): where
+    // nothing is drawn, PNG files are transparent if the colour is, and
+    // others take it opaque
+    bool antialias = true;
+    QColor background = QColor(255, 255, 255, 0);
 };
 
 // Writes `list` to `filename`; the format follows its extension. Returns
 // an empty string on success, otherwise the problem.
 QString exportList(const DisplayList& list, const QString& filename,
                    const ExportOptions& options = {});
+// ... and several pages to one PDF file (Veusz multipageformats), each
+// at its own size; other formats take one page only
+QString exportLists(const std::vector<const DisplayList*>& lists, const QString& filename,
+                    const ExportOptions& options = {});
+
+// Veusz ExportDialog.accept(): the file name for page `page` (counted
+// from 1) named `pageName`, from `templ` with %PAGE%, %PAGE00%, %PAGE000%
+// and %PAGENAME%; for several pages in one file (`page` 0) they become
+// `none`
+QString exportFileName(const QString& templ, int page, const QString& pageName,
+                       const QString& none = QStringLiteral("none"));
+// ... whether `templ` has one of those, as one file a page needs
+bool hasPagePlaceholder(const QString& templ);
+// Veusz getPagePages(): "1-2, 4" as page numbers counted from 0, those of
+// `visible` only (in the order given), or nullopt with the problem in
+// `error` (invalid or out of `pageCount`)
+std::optional<std::vector<int>> parsePageList(const QString& text, int pageCount,
+                                              const std::vector<int>& visible, QString& error);
 
 // Veusz printPages(): the pages drawn onto `device` (a printer or PDF
 // writer), one a sheet, at their actual size from the top left of each
