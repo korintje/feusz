@@ -345,18 +345,20 @@ void MainWindow::createActions() {
 
     // Veusz PlotWindow's view actions (and shortcuts)
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    view->addAction(tr("Zoom &In"), QKeySequence(tr("Ctrl++")), this,
-                    [this] { m_pageView->zoomIn(); });
-    view->addAction(tr("Zoom &Out"), QKeySequence(tr("Ctrl+-")), this,
-                    [this] { m_pageView->zoomOut(); });
-    view->addAction(tr("Zoom 1:1"), QKeySequence(tr("Ctrl+1")), this,
-                    [this] { m_pageView->setZoomFactor(1); });
-    view->addAction(tr("Zoom to width"), this,
-                    [this] { m_pageView->setFit(PageView::Fit::Width); });
-    view->addAction(tr("Zoom to height"), this,
-                    [this] { m_pageView->setFit(PageView::Fit::Height); });
-    view->addAction(tr("Zoom to page"), QKeySequence(tr("Ctrl+0")), this,
-                    [this] { m_pageView->setFit(PageView::Fit::Page); });
+    m_zoomActions = {
+        view->addAction(tr("Zoom &In"), QKeySequence(tr("Ctrl++")), this,
+                        [this] { m_pageView->zoomIn(); }),
+        view->addAction(tr("Zoom &Out"), QKeySequence(tr("Ctrl+-")), this,
+                        [this] { m_pageView->zoomOut(); }),
+        view->addAction(tr("Zoom 1:1"), QKeySequence(tr("Ctrl+1")), this,
+                        [this] { m_pageView->setZoomFactor(1); }),
+        view->addAction(tr("Zoom to width"), this,
+                        [this] { m_pageView->setFit(PageView::Fit::Width); }),
+        view->addAction(tr("Zoom to height"), this,
+                        [this] { m_pageView->setFit(PageView::Fit::Height); }),
+        view->addAction(tr("Zoom to page"), QKeySequence(tr("Ctrl+0")), this,
+                        [this] { m_pageView->setFit(PageView::Fit::Page); }),
+    };
     view->addSeparator();
     m_prevPage = view->addAction(tr("&Previous page"), QKeySequence(tr("Ctrl+PgUp")), this,
                                  [this] { showPage(-1); });
@@ -605,6 +607,13 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     });
     connect(m_pageView, &PageView::widgetClicked, this, &MainWindow::selectPath);
     connect(m_pageView, &PageView::pointPicked, this, &MainWindow::showPicked);
+    // Veusz PlotWindow.contextMenuEvent()
+    m_pageView->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_pageView, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        QMenu* menu = createPageMenu();
+        menu->exec(m_pageView->mapToGlobal(pos));
+        delete menu;
+    });
     if (m_pickerLabel)
         m_pickerLabel->setText(tr("No point selected"));
     createDocks();
@@ -1271,6 +1280,28 @@ void MainWindow::showPage(int step) {
     const int page = shownPage() + step;
     if (page >= 0 && page < pages.size())
         selectPath(pages[page]);
+}
+
+QMenu* MainWindow::createPageMenu() {
+    auto* menu = new QMenu(this);
+    QMenu* zoom = menu->addMenu(tr("Zoom"));
+    zoom->addActions(m_zoomActions);
+    menu->addSeparator();
+    menu->addAction(m_prevPage);
+    menu->addAction(m_nextPage);
+    menu->addSeparator();
+    // Veusz actionForceUpdate(): drawn again
+    menu->addAction(tr("Force update"), this, [this] { m_pageView->refresh(); });
+    menu->addAction(findChild<QAction*>(QStringLiteral("ViewFullScreen")));
+    menu->addSeparator();
+    // Veusz actionAntialias()
+    QAction* aa = menu->addAction(tr("Antialias"), this, [this](bool checked) {
+        Preferences::instance().setValue(QStringLiteral("plot_antialias"), checked);
+        m_pageView->update();
+    });
+    aa->setCheckable(true);
+    aa->setChecked(Preferences::instance().value(QStringLiteral("plot_antialias")).toBool());
+    return menu;
 }
 
 void MainWindow::showPicked(const QString& text) {
