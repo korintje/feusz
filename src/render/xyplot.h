@@ -20,10 +20,14 @@ namespace feusz::render {
 class Axis;
 class Context;
 
+struct PickSet;
+
 // Draws `xy` against its axes in the bounds `posn`. Returns why Feusz
-// cannot draw it yet (nothing is drawn then), or an empty string.
+// cannot draw it yet (nothing is drawn then), or an empty string. Its
+// points for the data picker go to `pick` (Veusz PointPlotter._pickable():
+// with both xData and yData; its bounds are left)
 QString drawXY(const Context& ctx, DisplayList& out, const Widget& xy, Axis& xaxis, Axis& yaxis,
-               const QRectF& posn);
+               const QRectF& posn, PickSet* pick = nullptr);
 
 // Veusz PointPlotter.getAxisLabels(): adds to `out` the labels of the
 // points (positions in data coordinates) for an axis of that direction.

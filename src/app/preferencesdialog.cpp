@@ -4,6 +4,7 @@
 #include "core/preferences.h"
 #include "core/spec.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -13,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -82,6 +84,31 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     l->addStretch();
     tabs->addTab(newDocs, tr("New documents"));
 
+    // Veusz "Picker" tab
+    auto* picker = new QWidget(tabs);
+    m_pickerConsole = new QCheckBox(tr("Print picked points to internal console"), picker);
+    m_pickerConsole->setObjectName(QStringLiteral("PickerToConsole"));
+    m_pickerConsole->setChecked(prefs.value(QStringLiteral("picker_to_console")).toBool());
+#ifndef FEUSZ_WITH_PYTHON
+    m_pickerConsole->setEnabled(false); // (no console in this build)
+#endif
+    m_pickerClipboard = new QCheckBox(tr("Copy picked points to clipboard"), picker);
+    m_pickerClipboard->setObjectName(QStringLiteral("PickerToClipboard"));
+    m_pickerClipboard->setChecked(prefs.value(QStringLiteral("picker_to_clipboard")).toBool());
+    m_pickerSigFigs = new QSpinBox(picker);
+    m_pickerSigFigs->setObjectName(QStringLiteral("PickerSigFigs"));
+    m_pickerSigFigs->setRange(1, 20);
+    m_pickerSigFigs->setValue(prefs.value(QStringLiteral("picker_sig_figs")).toInt());
+    auto* figs = new QHBoxLayout;
+    figs->addWidget(new QLabel(tr("Number of significant figures to show"), picker));
+    figs->addWidget(m_pickerSigFigs);
+    auto* pl = new QVBoxLayout(picker);
+    pl->addWidget(m_pickerConsole);
+    pl->addWidget(m_pickerClipboard);
+    pl->addLayout(figs);
+    pl->addStretch();
+    tabs->addTab(picker, tr("Picker"));
+
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -95,6 +122,9 @@ void PreferencesDialog::accept() {
     prefs.setValue(QStringLiteral("stylesheet_default"), m_stylesheet->text().trimmed());
     prefs.setValue(QStringLiteral("custom_default"), m_custom->text().trimmed());
     prefs.setValue(QStringLiteral("colortheme_default"), m_theme->currentText());
+    prefs.setValue(QStringLiteral("picker_to_console"), m_pickerConsole->isChecked());
+    prefs.setValue(QStringLiteral("picker_to_clipboard"), m_pickerClipboard->isChecked());
+    prefs.setValue(QStringLiteral("picker_sig_figs"), m_pickerSigFigs->value());
     QDialog::accept();
 }
 

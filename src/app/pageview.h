@@ -92,16 +92,25 @@ public:
     void zoomOut();
 
     // Veusz PlotWindow clickmode: what clicking the page does; selecting
-    // widgets, or changing the ranges of the axes of the graph clicked:
-    // zooming in (or into a rectangle drawn), zooming out, recentring
-    // there or setting them back to Auto
-    enum class ClickMode { Select, GraphZoom, GraphZoomOut, GraphRecenter, GraphReset };
+    // widgets, reading data points (the picker), or changing the ranges
+    // of the axes of the graph clicked: zooming in (or into a rectangle
+    // drawn), zooming out, recentring there or setting them back to Auto
+    enum class ClickMode { Select, Pick, GraphZoom, GraphZoomOut, GraphRecenter, GraphReset };
     ClickMode clickMode() const { return m_clickMode; }
     void setClickMode(ClickMode mode);
+
+    // Veusz pickeritem and pickerinfo: the point picked, shown by a cross
+    // while the view has the focus (none: no set)
+    const render::PickInfo& pickedPoint() const { return m_pick; }
+    const std::vector<render::PickSet>& pickSets() const { return m_picks; }
+    // Veusz doPick(): the point nearest `pos` (view coordinates)
+    void pick(QPointF pos);
 
 signals:
     void widgetClicked(const QString& path);
     void zoomChanged(double factor);
+    // Veusz sigPointPicked: as text (Veusz slotUpdatePickerLabel())
+    void pointPicked(const QString& text);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -111,12 +120,16 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
 
 private:
     void rebuild();
     // a click (from where the button was pressed, to where it was
     // released; view coordinates) in one of the graph modes
     void graphClick(QPointF from, QPointF to);
+    // Veusz emitPicked(): shows and reports `info`
+    void setPicked(const render::PickInfo& info);
     const render::MarginBox* selectedBox() const;
     // what dragging from `pos` does: a corner (0 to 3, as Veusz
     // _GraphMarginBox.mapcornertoposn), 4 to move a margin box, 5 to move
@@ -181,6 +194,11 @@ private:
     ClickMode m_clickMode = ClickMode::Select;
     std::optional<QPointF> m_zoomStart; // (view) the zoom rectangle drawn
     QPointF m_zoomEnd;
+    std::vector<render::PickSet> m_picks;
+    render::PickInfo m_pick;
+    QString m_pickPath;     // (its set's widget)
+    double m_pickX = 0;     // (points) where up and down look from
+    bool m_picking = false; // the button pressed in Pick mode
 };
 
 } // namespace feusz::app

@@ -95,6 +95,24 @@ private slots:
         p.reset(QStringLiteral("main_recentfiles"));
         QVERIFY(p.recentFiles().isEmpty());
     }
+
+    // the data picker's: Veusz' defaults, significant figures 1 to 20
+    void pickerPreferences() {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("p.json"));
+        Preferences p(file);
+        QCOMPARE(p.value(QStringLiteral("picker_to_console")), QVariant(true));
+        QCOMPARE(p.value(QStringLiteral("picker_to_clipboard")), QVariant(false));
+        QCOMPARE(p.value(QStringLiteral("picker_sig_figs")), QVariant(5));
+        p.setValue(QStringLiteral("picker_sig_figs"), 20);
+        QVERIFY_THROWS_EXCEPTION(feusz::Error, p.setValue(QStringLiteral("picker_sig_figs"), 0));
+        QVERIFY_THROWS_EXCEPTION(feusz::Error, p.setValue(QStringLiteral("picker_sig_figs"), 21));
+        QCOMPARE(Preferences(file).value(QStringLiteral("picker_sig_figs")), QVariant(20));
+        write(file, R"({"format": "feusz-preferences", "version": 1,
+                        "values": {"picker_sig_figs": 99, "picker_to_console": 1}})");
+        QCOMPARE(Preferences(file).value(QStringLiteral("picker_sig_figs")), QVariant(5));
+        QCOMPARE(Preferences(file).value(QStringLiteral("picker_to_console")), QVariant(true));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPreferences)

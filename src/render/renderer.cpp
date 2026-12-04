@@ -22,6 +22,8 @@
 #include "render/vectorfield.h"
 #include "render/xyplot.h"
 
+#include <QHash>
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -66,11 +68,11 @@ public:
     RenderResult finish() {
         while (m_out.openClips() > 0)
             m_out.endClip();
-        return {std::move(m_out),       QStringList(m_skipped.begin(), m_skipped.end()),
-                std::move(m_boxes),     std::move(m_labels),
-                std::move(m_shapes),    std::move(m_keys),
-                std::move(m_lines),     std::move(m_axisBoxes),
-                std::move(m_sceneBoxes)};
+        return {std::move(m_out),        QStringList(m_skipped.begin(), m_skipped.end()),
+                std::move(m_boxes),      std::move(m_labels),
+                std::move(m_shapes),     std::move(m_keys),
+                std::move(m_lines),      std::move(m_axisBoxes),
+                std::move(m_sceneBoxes), std::move(m_pickSets)};
     }
 
     // Veusz Widget.draw(): the widget, then its children in reverse order
@@ -599,8 +601,9 @@ private:
         m_ctx.setAutoColor(it == m_autoIndex.end() ? QStringLiteral("foreground")
                                                    : m_ctx.colors().indexName(it->second + 1));
         QString why;
+        PickSet pick;
         if (w.typeName() == QLatin1String("function") || w.typeName() == QLatin1String("fit"))
-            why = drawFunction(m_ctx, m_out, w, *xa, *ya, posn);
+            why = drawFunction(m_ctx, m_out, w, *xa, *ya, posn, &pick);
         else if (w.typeName() == QLatin1String("bar"))
             why =
                 drawBar(m_ctx, m_out, w, *xa, *ya, posn, it == m_autoIndex.end() ? -1 : it->second);
@@ -615,10 +618,14 @@ private:
         else if (w.typeName() == QLatin1String("histo"))
             why = drawHisto(m_ctx, m_out, w, *xa, *ya, posn);
         else
-            why = drawXY(m_ctx, m_out, w, *xa, *ya, posn);
+            why = drawXY(m_ctx, m_out, w, *xa, *ya, posn, &pick);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
         if (!why.isEmpty())
             m_skipped.insert(why);
+        else if (!pick.path.isEmpty()) {
+            pick.bounds = posn;
+            m_pickSets.push_back(std::move(pick));
+        }
     }
 
     // Veusz TextLabel.draw() and the shapes': with "axes" positioning,
@@ -842,6 +849,7 @@ private:
     std::vector<KeyBox> m_keys;
     std::vector<LineBox> m_lines;
     std::vector<AxisBox> m_axisBoxes;
+    std::vector<PickSet> m_pickSets;
     std::vector<SceneBox> m_sceneBoxes;
     // (an axis' box once: the first time it is drawn)
     void addAxisBox(Axis& a, const QRectF& bounds) {
@@ -863,7 +871,21 @@ RenderResult renderPage(const Document& doc, const Widget& page, const RenderOpt
     PageRenderer r(doc, pageSize(doc, page), options);
     const QRectF all(QPointF(0, 0), pageSize(doc, page));
     r.draw(page, all, all);
-    return r.finish();
+    RenderResult result = r.finish();
+    // the pick sets in the order of the tree (Veusz draws children in
+    // reverse)
+    QHash<QString, int> order;
+    std::function<void(const Widget&)> visit = [&](const Widget& w) {
+        order.insert(w.path(), int(order.size()));
+        for (const auto& c : w.children())
+            visit(*c);
+    };
+    visit(page);
+    std::stable_sort(result.pickSets.begin(), result.pickSets.end(),
+                     [&](const PickSet& a, const PickSet& b) {
+                         return order.value(a.path) < order.value(b.path);
+                     });
+    return result;
 }
 
 } // namespace feusz::render

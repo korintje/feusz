@@ -1836,6 +1836,89 @@ private slots:
         QCOMPARE(w.findChild<PageView*>()->clickMode(), PageView::ClickMode::Select);
     }
 
+    // Veusz view.pick: the point nearest a click read, then the arrow keys
+    // move along the plotter and to the one above or below; shown in the
+    // status bar and (by the preferences) copied to the clipboard
+    void dataPicker() {
+        auto& prefs = feusz::Preferences::instance();
+        {
+            feusz::app::PreferencesDialog d;
+            auto* figs = d.findChild<QSpinBox*>(QStringLiteral("PickerSigFigs"));
+            QCOMPARE(figs->value(), 5);
+            QCOMPARE(figs->maximum(), 20);
+            QVERIFY(d.findChild<QCheckBox*>(QStringLiteral("PickerToConsole"))->isChecked());
+            auto* clip = d.findChild<QCheckBox*>(QStringLiteral("PickerToClipboard"));
+            QVERIFY(!clip->isChecked());
+            clip->setChecked(true);
+            figs->setValue(3);
+            d.accept();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("picker_sig_figs")), QVariant(3));
+        QApplication::clipboard()->clear();
+
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0});
+        ci.SetData(QStringLiteral("b"), QVariantList{2.0, 4.0, 8.0});
+        ci.SetData(QStringLiteral("c"), QVariantList{1.0, 2.0, 3.0});
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("name"), QStringLiteral("one")},
+                                      {QStringLiteral("xData"), QStringLiteral("a")},
+                                      {QStringLiteral("yData"), QStringLiteral("b")}});
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("name"), QStringLiteral("two")},
+                                      {QStringLiteral("xData"), QStringLiteral("a")},
+                                      {QStringLiteral("yData"), QStringLiteral("c")}});
+        ci.Set(QStringLiteral("/page1/graph1/x/min"), 0.0);
+        ci.Set(QStringLiteral("/page1/graph1/x/max"), 4.0);
+        ci.Set(QStringLiteral("/page1/graph1/y/min"), 0.0);
+        ci.Set(QStringLiteral("/page1/graph1/y/max"), 10.0);
+        auto* view = w.findChild<PageView*>();
+        QCOMPARE(view->pickSets().size(), size_t(2));
+        auto* label = w.findChild<QLabel*>(QStringLiteral("PickerLabel"));
+        QVERIFY(label->isHidden());
+
+        w.findChild<QAction*>(QStringLiteral("ViewPick"))->trigger();
+        QCOMPARE(view->clickMode(), PageView::ClickMode::Pick);
+        QVERIFY(!label->isHidden());
+        QCOMPARE(label->text(), QStringLiteral("No point selected"));
+        const feusz::render::PickSet& one = view->pickSets()[0];
+        const QPoint p = view->viewPos(QPointF(one.px[1] + 2, one.py[1] - 2)).toPoint();
+        QTest::mousePress(view, Qt::LeftButton, {}, p);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, p);
+        QCOMPARE(view->pickedPoint().set, 0);
+        QCOMPARE(label->text(), QStringLiteral("one: a[2] = 2, b[2] = 4"));
+        QCOMPARE(QApplication::clipboard()->text(), label->text());
+
+        QTest::keyClick(view, Qt::Key_Right);
+        QCOMPARE(label->text(), QStringLiteral("one: a[3] = 3, b[3] = 8"));
+        QCOMPARE(QApplication::clipboard()->text(),
+                 QStringLiteral("one: a[2] = 2, b[2] = 4\none: a[3] = 3, b[3] = 8"));
+        QTest::keyClick(view, Qt::Key_Right); // (the last point: stays)
+        QCOMPARE(label->text(), QStringLiteral("one: a[3] = 3, b[3] = 8"));
+        QTest::keyClick(view, Qt::Key_Down);
+        QCOMPARE(label->text(), QStringLiteral("two: a[3] = 3, c[3] = 3"));
+        QTest::keyClick(view, Qt::Key_Down); // (nothing below)
+        QCOMPARE(view->pickedPoint().set, 1);
+        QTest::keyClick(view, Qt::Key_Up);
+        QCOMPARE(label->text(), QStringLiteral("one: a[3] = 3, b[3] = 8"));
+
+        // a change to the document keeps the point; another mode hides it
+        ci.Set(QStringLiteral("/page1/graph1/y/max"), 20.0);
+        QCOMPARE(view->pickedPoint().set, 0);
+        QCOMPARE(view->pickedPoint().index, qsizetype(2));
+        QCOMPARE(view->pickedPoint().pos,
+                 QPointF(view->pickSets()[0].px[2], view->pickSets()[0].py[2]));
+        w.findChild<QAction*>(QStringLiteral("ViewSelect"))->trigger();
+        QVERIFY(!view->pickedPoint());
+        QVERIFY(label->isHidden());
+
+        prefs.reset(QStringLiteral("picker_to_clipboard"));
+        prefs.reset(QStringLiteral("picker_sig_figs"));
+    }
+
     // Veusz view.fullscreen: the page shown in its own window, which page
     // keys turn and Escape (or the action again) closes
     void fullScreen() {
