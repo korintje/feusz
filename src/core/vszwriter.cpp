@@ -2,6 +2,7 @@
 #include "core/vszwriter.h"
 
 #include "core/document.h"
+#include "core/error.h"
 #include "core/expression.h"
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
@@ -47,7 +48,15 @@ QString settingSaveText(const Setting& s, const QString& rootname, bool saveAll)
     }
     if (!def.ref.isEmpty())
         return QStringLiteral("SetToReference('%1', %2)\n").arg(path, pyReprString(def.ref));
-    return QStringLiteral("Set('%1', %2)\n").arg(path, pyRepr(def.value));
+    // (Veusz holds the default normalised: a Float default of 10 is 10.0)
+    QVariant value = def.value;
+    if (sp.cls == QLatin1String("Float") || sp.cls == QLatin1String("FloatSlider")) {
+        try {
+            value = s.normalize(value);
+        } catch (const Error&) {
+        }
+    }
+    return QStringLiteral("Set('%1', %2)\n").arg(path, pyRepr(value));
 }
 
 } // namespace
@@ -150,6 +159,25 @@ QString customsSaveText(const Document& doc) {
                         .arg(pyReprString(QString::fromLatin1(ctype)), pyReprString(name),
                              pyRepr(value));
     return text;
+}
+
+QString styleSheetSaveText(const Document& doc) {
+    // Veusz exportStyleSheet(): stylesheet.saveText(True, rootname='')
+    for (const auto& node : doc.root()->settings().children())
+        if (node->isGroup() && node->name() == QLatin1String("StyleSheet"))
+            return settingsSaveText(*static_cast<const SettingsGroup*>(node.get()),
+                                    QStringLiteral("StyleSheet/"), true);
+    return {};
+}
+
+QString styleSheetFileText(const Document& doc) {
+    // Veusz Document.exportStyleSheet()
+    return QStringLiteral("# Feusz exported stylesheet (version %1)\n# Saved at %2\n\n")
+               .arg(QCoreApplication::applicationVersion().isEmpty()
+                        ? QStringLiteral("dev")
+                        : QCoreApplication::applicationVersion(),
+                    QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)) +
+           styleSheetSaveText(doc);
 }
 
 QString customsFileText(const Document& doc) {

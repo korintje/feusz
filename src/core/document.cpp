@@ -127,6 +127,13 @@ std::unique_ptr<Widget> Document::makeWidget(const QString& type, const QString&
 }
 
 QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
+    // (in a batch, listeners hear of the change once, at its end)
+    if (m_batch) {
+        QVariant result = op->apply(*this); // throws -> nothing recorded
+        m_batch->addApplied(std::move(op));
+        ++m_changeset;
+        return result;
+    }
     emit aboutToChange();
     QVariant result;
     try {
@@ -134,11 +141,6 @@ QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
     } catch (...) {
         emit changeAborted();
         throw;
-    }
-    if (m_batch) {
-        m_batch->addApplied(std::move(op));
-        markChanged();
-        return result;
     }
     m_undo.push_back(std::move(op));
     if (m_undoLimit > 0)
@@ -153,6 +155,7 @@ QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
 void Document::beginBatch(const QString& descr) {
     if (m_batch)
         throw Error(QStringLiteral("Operations are already being batched"));
+    emit aboutToChange();
     m_batch = std::make_unique<OperationMultiple>(descr);
 }
 
@@ -160,8 +163,11 @@ void Document::endBatch() {
     if (!m_batch)
         return;
     std::unique_ptr<OperationMultiple> batch = std::move(m_batch);
-    if (batch->isEmpty())
+    if (batch->isEmpty()) {
+        emit changeAborted();
         return;
+    }
+    markChanged();
     m_undo.push_back(std::move(batch));
     if (m_undoLimit > 0)
         while (static_cast<int>(m_undo.size()) > m_undoLimit)
@@ -174,9 +180,10 @@ void Document::abortBatch() {
     if (!m_batch)
         return;
     std::unique_ptr<OperationMultiple> batch = std::move(m_batch);
-    if (batch->isEmpty())
+    if (batch->isEmpty()) {
+        emit changeAborted();
         return;
-    emit aboutToChange();
+    }
     batch->revert(*this);
     markChanged();
 }

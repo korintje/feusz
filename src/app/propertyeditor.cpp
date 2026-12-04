@@ -82,9 +82,14 @@ PropertyEditor::PropertyEditor(Document* doc, Mode mode, QWidget* parent)
 PropertyEditor::~PropertyEditor() = default;
 
 void PropertyEditor::setWidgetPath(const QString& path) {
-    if (path == m_widgetPath)
+    setGroup(path, {});
+}
+
+void PropertyEditor::setGroup(const QString& path, const QString& group) {
+    if (path == m_widgetPath && group == m_group)
         return;
     m_widgetPath = path;
+    m_group = group;
     rebuild();
 }
 
@@ -102,11 +107,21 @@ void PropertyEditor::rebuild() {
         return;
     }
 
-    for (const auto& node : w->settings().children()) {
+    const SettingsGroup* top = &w->settings();
+    for (const QString& name : m_group.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        const SettingsGroup* next = nullptr;
+        for (const auto& node : top->children())
+            if (node->isGroup() && node->name() == name)
+                next = static_cast<const SettingsGroup*>(node.get());
+        if (!next)
+            return;
+        top = next;
+    }
+    for (const auto& node : top->children()) {
         if (node->isGroup()) {
             // StyleSheet is edited through its own dialog in Veusz
             if (m_mode == Mode::Formatting &&
-                !(w->isRoot() && node->name() == QLatin1String("StyleSheet")))
+                !(w->isRoot() && m_group.isEmpty() && node->name() == QLatin1String("StyleSheet")))
                 addGroup(nullptr, *static_cast<SettingsGroup*>(node.get()));
         } else {
             auto* s = static_cast<Setting*>(node.get());

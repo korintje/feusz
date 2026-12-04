@@ -10,6 +10,8 @@ feusz_add_test(test_pyrepr)
 feusz_add_test(test_spec)
 feusz_add_test(test_document)
 feusz_add_test(test_vszio)
+target_compile_definitions(test_vszio PRIVATE
+    FEUSZ_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 feusz_add_test(test_golden)
 target_compile_definitions(test_golden PRIVATE
     FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")

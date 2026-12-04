@@ -51,6 +51,10 @@ public:
 
     // Path of the widget being edited ("" for none).
     void setWidgetPath(const QString& path);
+    // Edit only the settings group `group` ("StyleSheet/xy": a path of
+    // group names) of the widget at `path` (Veusz SettingsProxySingle,
+    // as the stylesheet dialog uses); an empty group is the whole widget.
+    void setGroup(const QString& path, const QString& group);
 
 signals:
     void errorMessage(const QString& msg);
@@ -80,6 +84,7 @@ private:
     Document* m_doc;
     Mode m_mode;
     QString m_widgetPath;
+    QString m_group;
     QStringList m_expanded;                      // relative group paths kept open across rebuilds
     std::unique_ptr<render::DocColors> m_colors; // the document's, per rebuild
 };
