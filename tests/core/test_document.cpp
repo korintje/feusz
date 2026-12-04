@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/clipboard.h"
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -210,6 +211,118 @@ private slots:
         QCOMPARE(doc.findSetting(QStringLiteral("/page1/graph1/x/Label/color")),
                  doc.resolveSetting(nullptr, QStringLiteral("/page1/graph1/x/Label/color")));
         QCOMPARE(doc.findSetting(QStringLiteral("/page1/nothing")), nullptr);
+    }
+
+    // Veusz generateWidgetsMime() (references from Veusz 4.2.1) and
+    // OperationWidgetPaste: names kept unless taken, the nearest parent
+    // that can hold each widget, one undo step; text that is not literal
+    // calls is refused
+    void widgetClipboard() {
+        Document doc;
+        CommandInterface ci(doc);
+        const auto add = [&](const char* type, const char* name) {
+            ci.Add(QLatin1String(type), KwArgs{{QStringLiteral("name"), QString::fromLatin1(name)},
+                                               {QStringLiteral("autoadd"), false}});
+        };
+        add("page", "page1");
+        ci.To(QStringLiteral("page1"));
+        add("graph", "graph1");
+        ci.To(QStringLiteral("graph1"));
+        add("axis", "x");
+        add("xy", "my xy");
+        ci.Set(QStringLiteral("my xy/marker"), QStringLiteral("square"));
+        ci.Set(QStringLiteral("my xy/xData"), QStringLiteral("a"));
+        Widget* g = doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1"));
+        Widget* xy = doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1/my xy"));
+        const QString graphMime = widgetsMimeText({g});
+        QCOMPARE(graphMime,
+                 QStringLiteral("1\ngraph\n'graph1'\n'/page1/graph1'\n6\n"
+                                "Add('axis', name='x', autoadd=False)\n"
+                                "Add('xy', name='my xy', autoadd=False)\nTo('my xy')\n"
+                                "Set('marker', 'square')\nSet('xData', 'a')\nTo('..')\n"));
+        const QString twoMime = widgetsMimeText({xy, g});
+        QCOMPARE(twoMime, QStringLiteral("2\nxy\n'my xy'\n'/page1/graph1/my xy'\n2\n"
+                                         "graph\n'graph1'\n'/page1/graph1'\n6\n"
+                                         "Set('marker', 'square')\nSet('xData', 'a')\n"
+                                         "Add('axis', name='x', autoadd=False)\n"
+                                         "Add('xy', name='my xy', autoadd=False)\nTo('my xy')\n"
+                                         "Set('marker', 'square')\nSet('xData', 'a')\nTo('..')\n"));
+        const auto parsed = mimeWidgets(twoMime);
+        QVERIFY(parsed);
+        QCOMPARE(parsed->size(), size_t(2));
+        QCOMPARE((*parsed)[0].name, QStringLiteral("my xy"));
+        QCOMPARE((*parsed)[1].path, QStringLiteral("/page1/graph1"));
+        QVERIFY(!mimeWidgets(QStringLiteral("hello")));
+
+        // pastable at the graph's axis (the graph and page hold them), not
+        // at the root
+        Widget* axis = doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1/x"));
+        QVERIFY(isWidgetMimePastable(doc, axis, twoMime));
+        QVERIFY(!isWidgetMimePastable(doc, doc.root(), graphMime));
+        QCOMPARE(suitableParent(doc, QStringLiteral("xy"), axis), g);
+
+        const QStringList pasted = pasteWidgets(doc, QStringLiteral("/page1/graph1/x"), twoMime);
+        QCOMPARE(pasted, (QStringList{QStringLiteral("/page1/graph1/xy1"),
+                                      QStringLiteral("/page1/graph2")}));
+        QCOMPARE(doc.undoDescription(), QStringLiteral("paste widget"));
+        Widget* pastedXy = doc.resolveWidget(nullptr, QStringLiteral("/page1/graph2/my xy"));
+        QCOMPARE(pastedXy->settings().findSetting(QStringLiteral("marker"))->value().toString(),
+                 QStringLiteral("square"));
+        doc.undo();
+        QCOMPARE(doc.resolveWidget(nullptr, QStringLiteral("/page1"))->children().size(),
+                 size_t(1));
+        QCOMPARE(g->children().size(), size_t(2));
+        doc.redo();
+        QCOMPARE(g->children().size(), size_t(3));
+
+        // only literal calls: nothing is run, nothing changes
+        const QString undoBefore = doc.undoDescription();
+        const QString evil =
+            QStringLiteral("1\nxy\n'e'\n'/e'\n1\nSet('marker', __import__('os').getcwd())\n");
+        QVERIFY_THROWS_EXCEPTION(Error, pasteWidgets(doc, QStringLiteral("/page1/graph1"), evil));
+        QVERIFY(!g->child(QStringLiteral("e")));
+        QCOMPARE(doc.undoDescription(), undoBefore);
+        // a widget that cannot go anywhere here
+        QVERIFY_THROWS_EXCEPTION(Error, pasteWidgets(doc, QStringLiteral("/"), graphMime));
+    }
+
+    // Veusz Widget.moveChild(): up and down through the flattened tree,
+    // into other parents (renamed on a clash), and back with undo
+    void widgetMoveUpDown() {
+        Document doc;
+        CommandInterface ci(doc);
+        const auto add = [&](const char* type, const char* name) {
+            ci.Add(QLatin1String(type), KwArgs{{QStringLiteral("name"), QString::fromLatin1(name)},
+                                               {QStringLiteral("autoadd"), false}});
+        };
+        add("page", "page1");
+        ci.To(QStringLiteral("/page1"));
+        add("graph", "graph1");
+        add("graph", "graph2");
+        ci.To(QStringLiteral("/page1/graph1"));
+        add("axis", "x");
+        add("xy", "xy1");
+        ci.To(QStringLiteral("/page1/graph2"));
+        add("xy", "xy1");
+        Widget* page = doc.resolveWidget(nullptr, QStringLiteral("/page1"));
+        Widget* xy = doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1/xy1"));
+
+        // down: past the end of graph1, into graph2 (first), renamed
+        auto op = moveUpDownOperation(doc, *xy, 1);
+        QVERIFY(op);
+        QCOMPARE(doc.applyOperation(std::move(op)).toString(), QStringLiteral("/page1/graph2/xy2"));
+        Widget* g2 = doc.resolveWidget(nullptr, QStringLiteral("/page1/graph2"));
+        QCOMPARE(g2->children().front()->name(), QStringLiteral("xy2"));
+        doc.undo();
+        QCOMPARE(doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1"))->childIndex(xy), 1);
+        QCOMPARE(xy->name(), QStringLiteral("xy1"));
+
+        // up within graph1: before the axis
+        QCOMPARE(doc.applyOperation(moveUpDownOperation(doc, *xy, -1)).toString(),
+                 QStringLiteral("/page1/graph1/xy1"));
+        QCOMPARE(doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1"))->childIndex(xy), 0);
+        // graphs move among pages' children; the first page cannot go up
+        QVERIFY(!moveUpDownOperation(doc, *page, -1));
     }
 };
 

@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copying, pasting and moving widgets (Veusz veusz/document/mime.py and
+// Widget.moveChild()). The clipboard text is Veusz' widget mime format,
+// so widgets copied in Veusz paste into Feusz and the other way round.
+//
+// Veusz runs pasted text with its Python interpreter; Feusz runs it with
+// the command reader, which accepts only calls with literal arguments
+// (plan v3 §6): pasted text never executes Python.
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace feusz {
+
+class Document;
+class Operation;
+class Widget;
+
+// Veusz widgetmime
+inline constexpr char kWidgetMimeType[] = "text/x-vnd.veusz-widget-3";
+
+// Veusz generateWidgetsMime(): the number of widgets, then the type,
+// name, path and number of lines of each, then the commands making them.
+QString widgetsMimeText(const std::vector<const Widget*>& widgets);
+
+// Veusz convertImgtoWidgetMime(): an image (PNG or other bitmap data, or
+// SVG if `svg`) as the mime text of an embedded image widget
+QString imageWidgetMimeText(const QByteArray& data, bool svg);
+
+struct MimeWidget {
+    QString type, name, path;
+};
+// The widgets in mime text; nullopt if the text is not in the format
+std::optional<std::vector<MimeWidget>> mimeWidgets(const QString& text);
+
+// Veusz getSuitableParent(): `initial` or its nearest ancestor that can
+// hold a widget of `type`, or null
+Widget* suitableParent(const Document& doc, const QString& type, Widget* initial);
+
+// Veusz isWidgetMimePastable()
+bool isWidgetMimePastable(const Document& doc, Widget* parent, const QString& text);
+
+// Veusz OperationWidgetPaste: the widgets of `text` added under `parent`
+// (or the nearest ancestor that can hold each), named as copied unless
+// that name is taken, at `index` if not -1 (later ones after it). One
+// undoable step ("paste widget"). Returns the paths of the new widgets.
+// Throws feusz::Error (the document is then unchanged).
+QStringList pasteWidgets(Document& doc, const QString& parentPath, const QString& text,
+                         int index = -1);
+
+// Veusz OperationWidgetMoveUpDown / Widget.moveChild(): the operation
+// moving `widget` one place up (-1) or down (+1) in the flattened tree,
+// into the next place that can hold it (possibly in another parent,
+// renamed if its name is taken there); null if there is none.
+std::unique_ptr<Operation> moveUpDownOperation(const Document& doc, const Widget& widget,
+                                               int direction);
+
+} // namespace feusz
