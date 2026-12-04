@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/textlabel.h"
 
+#include "core/dataset.h"
+#include "core/document.h"
+#include "core/setting.h"
+#include "core/widget.h"
 #include "render/axis.h"
 #include "render/numberformat.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/text.h"
 
-#include "core/dataset.h"
-#include "core/document.h"
-#include "core/setting.h"
-#include "core/widget.h"
-
 #include <QPainterPath>
 
+#include <cmath>
 #include <optional>
 
 namespace feusz::render {
@@ -35,7 +35,7 @@ int alignVert(const QString& a) {
 } // namespace
 
 QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
-                  Axis* xa, Axis* ya) {
+                  Axis* xa, Axis* ya, std::vector<LabelBox>* boxes) {
     const SettingsGroup& s = w.settings();
     const SettingsGroup& text = group(w, QStringLiteral("Text"));
     if (settingBool(text, QStringLiteral("hide")))
@@ -56,6 +56,16 @@ QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const Q
     if (!xd || !yd)
         return {};
     std::vector<double> xp, yp;
+    // Veusz isnotdataset: only positions given as numbers can be dragged;
+    // and (in Feusz) only on axes that are linear or log
+    const auto literal = [&](const char* name) {
+        const Setting* st = s.setting(QLatin1String(name));
+        return st && st->value().typeId() != QMetaType::QString;
+    };
+    LabelBox box;
+    box.path = w.path();
+    box.posn = posn;
+    bool movable = boxes && literal("xPos") && literal("yPos");
     if (settingString(s, QStringLiteral("positioning"), QStringLiteral("relative")) ==
         QLatin1String("axes")) {
         if (!xa || !ya)
@@ -64,6 +74,16 @@ QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const Q
         ya->updateLocation(posn);
         xp = xa->dataToPlotter(xd->data);
         yp = ya->dataToPlotter(yd->data);
+        box.axes = true;
+        const auto inverse = [&](Axis& a, double p0, double p1, AxisInverse& inv) {
+            if (a.isFunction() || a.isBroken() || !a.unsupported().isEmpty())
+                return false;
+            const std::vector<double> v = a.plotterToData({p0, p1});
+            inv = {a.log(), p0, p1, v[0], v[1]};
+            return std::isfinite(v[0]) && std::isfinite(v[1]) && p0 != p1;
+        };
+        movable = movable && inverse(*xa, posn.left(), posn.right(), box.x) &&
+                  inverse(*ya, posn.bottom(), posn.top(), box.y);
     } else {
         for (double x : xd->data)
             xp.push_back(posn.left() + posn.width() * x);
@@ -81,13 +101,14 @@ QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const Q
     }
     const SettingsGroup& border = group(w, QStringLiteral("Border"));
     const SettingsGroup& background = group(w, QStringLiteral("Background"));
-    const bool borderOrFill =
-        !settingBool(border, QStringLiteral("hide")) || !settingBool(background, QStringLiteral("hide"));
+    const bool borderOrFill = !settingBool(border, QStringLiteral("hide")) ||
+                              !settingBool(background, QStringLiteral("hide"));
     const Font font = ctx.font(text);
     const QColor color = ctx.textColor(text);
     const double margin = ctx.distance(s, QStringLiteral("margin"));
     const int ah = alignHorz(settingString(s, QStringLiteral("alignHorz"), QStringLiteral("left")));
-    const int av = alignVert(settingString(s, QStringLiteral("alignVert"), QStringLiteral("bottom")));
+    const int av =
+        alignVert(settingString(s, QStringLiteral("alignVert"), QStringLiteral("bottom")));
     const double angle = settingNumber(s, QStringLiteral("angle"), 0);
     const size_t n = std::min(xp.size(), yp.size());
     for (size_t i = 0; i < n; ++i) {
@@ -106,6 +127,15 @@ QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const Q
             ctx.fillPath(out, background, path, ctx.stroke(border));
         }
         r.render(out);
+        if (movable && std::isfinite(xp[i]) && std::isfinite(yp[i])) {
+            // Veusz tbounds: the text, with the margin round a border
+            const auto b = r.bounds();
+            const double m = borderOrFill ? margin : 0;
+            box.index = int(i);
+            box.bounds = QRectF(QPointF(b[0] - m, b[1] - m), QPointF(b[2] + m, b[3] + m));
+            box.cross = QPointF(xp[i], yp[i]);
+            boxes->push_back(box);
+        }
     }
     if (clip)
         out.endClip();

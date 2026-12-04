@@ -316,6 +316,76 @@ private slots:
         QVERIFY(!view->marginBox());
     }
 
+    // Veusz ControlMovableBox: a label's positions are dragged with their
+    // text; the new position is rounded to what a pixel changes
+    void dragLabel() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("label.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Set('width', '10cm')\nSet('height', '5cm')\n"
+                    "Add('label', name='label1', autoadd=False)\nTo('label1')\n"
+                    "Set('label', 'Some text')\n"
+                    "Set('xPos', [0.25])\nSet('yPos', [0.5])\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        QVERIFY(view->labelBoxes().empty()); // (the page is selected)
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        tree->setCurrentIndex(model->index(0, 0, model->index(0, 0, model->index(0, 0))));
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1/label1"));
+        QCOMPARE(view->labelBoxes().size(), size_t(1));
+        const QRectF box = view->labelBoxes()[0];
+        const double cm = 720.0 / 25.4;
+        QVERIFY(!view->marginBox());
+
+        auto value = [&](const QString& name) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/label1/") + name)
+                        e = p->itemWidget(*it, 1);
+            if (auto* l = qobject_cast<QLineEdit*>(e))
+                return l->text();
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        QCOMPARE(value(QStringLiteral("xPos")), QStringLiteral("0.25"));
+
+        // its text, 1cm right and 1cm up: 0.1 and 0.2 of the page further
+        const QPointF from = box.center(), to = from + QPointF(cm, -cm);
+        QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+        QTest::mouseMove(view, view->viewPos(to).toPoint());
+        QVERIFY(view->labelBoxes()[0] != box); // (shown where it is going)
+        QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(to).toPoint());
+        QTRY_VERIFY(value(QStringLiteral("xPos")) != QStringLiteral("0.25"));
+        bool ok = false;
+        const double x = value(QStringLiteral("xPos")).toDouble(&ok);
+        QVERIFY2(ok && std::abs(x - 0.35) < 0.005, qPrintable(value(QStringLiteral("xPos"))));
+        const double y = value(QStringLiteral("yPos")).toDouble(&ok);
+        QVERIFY2(ok && std::abs(y - 0.7) < 0.005, qPrintable(value(QStringLiteral("yPos"))));
+        // rounded: no more than 4 decimals at this size
+        QVERIFY(value(QStringLiteral("xPos")).size() <= 6);
+        // the box follows
+        QTRY_VERIFY(std::abs(view->labelBoxes()[0].left() - (box.left() + cm)) < 2);
+
+        QAction* undo = action(&w, QStringLiteral("&Undo move label"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_COMPARE(value(QStringLiteral("xPos")), QStringLiteral("0.25"));
+        QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
+    }
+
     // Veusz controls FloatSlider and Notes
     void sliderAndNotes() {
         QTemporaryDir tmp;

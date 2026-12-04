@@ -4,6 +4,7 @@
 // are still drawn.
 #pragma once
 
+#include "render/controls.h"
 #include "render/displaylist.h"
 
 #include <QStringList>
@@ -36,6 +37,7 @@ struct RenderResult {
     DisplayList list;
     QStringList skippedTypes; // widget types not drawn yet, sorted
     std::vector<MarginBox> marginBoxes;
+    std::vector<LabelBox> labelBoxes;
 };
 
 class TextMetrics;

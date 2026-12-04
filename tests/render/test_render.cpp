@@ -9,6 +9,7 @@
 #include "render/colormap.h"
 #include "render/contour.h"
 #include "render/contourtrace.h"
+#include "render/controls.h"
 #include "render/displaylist.h"
 #include "render/export.h"
 #include "render/histo.h"
@@ -124,6 +125,52 @@ private slots:
 #ifdef FEUSZ_WITH_PYTHON
         python::installExpressionEvaluator();
 #endif
+    }
+
+    // what dragging a label needs: Veusz round2delt() (values from Veusz
+    // 4.2.1), axes inverted, the label's boxes
+    void labelControls() {
+        QCOMPARE(round2delt(0.123456, 0.124987), 0.123);
+        QCOMPARE(round2delt(12.3456, 12.4), 12.3);
+        QCOMPARE(round2delt(1234.5, 1236.1), 1234.0);
+        QCOMPARE(round2delt(-0.5123, -0.5168), -0.512);
+        QCOMPARE(round2delt(0.000123456, 0.000123999), 0.0001234);
+        QCOMPARE(round2delt(5.0, 5.01), 5.0);
+        QCOMPARE(round2delt(0.99999, 1.00001), 0.9); // (cut, not rounded)
+        QVERIFY(std::isnan(round2delt(NAN, 1)));
+
+        const AxisInverse lin{false, 10, 110, 0, 50};
+        QCOMPARE(lin(60), 25.0);
+        const AxisInverse lg{true, 0, 100, 1, 100};
+        QVERIFY(std::abs(lg(50) - 10) < 1e-9);
+
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('d', [0.1])\n"
+                                        "Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Set('width', '10cm')\nSet('height', '5cm')\n"
+                                        "Add('label', name='l', autoadd=False)\nTo('l')\n"
+                                        "Set('label', 'Text')\n"
+                                        "Set('xPos', [0.25, 0.75])\nSet('yPos', [0.5, 0.5])\n"
+                                        "To('..')\n"
+                                        "Add('label', name='ds', autoadd=False)\nTo('ds')\n"
+                                        "Set('label', 'Data')\nSet('xPos', 'd')\n"))
+                    .ok);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        // two for the first label; none for the one placed by a dataset
+        QCOMPARE(r.labelBoxes.size(), size_t(2));
+        const double cm = 720.0 / 25.4;
+        const LabelBox& b = r.labelBoxes[1];
+        QCOMPARE(b.path, QStringLiteral("/p/l"));
+        QCOMPARE(b.index, 1);
+        QVERIFY(!b.axes);
+        QCOMPARE(b.cross, QPointF(7.5 * cm, 2.5 * cm));
+        QVERIFY(b.bounds.width() > 0 && b.bounds.height() > 0);
+        // (left aligned, its baseline at the position)
+        QVERIFY(std::abs(b.bounds.left() - b.cross.x()) < 1e-9);
+        const QPointF pos = b.position(QPointF(5 * cm, 1 * cm));
+        QVERIFY(std::abs(pos.x() - 0.5) < 1e-12);
+        QVERIFY(std::abs(pos.y() - 0.8) < 1e-12);
     }
 
     // Veusz Distance.convertInverse(): back to the units of the setting

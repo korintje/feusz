@@ -28,6 +28,8 @@ add_library(feusz_render STATIC
     shapes.h shapes.cpp
     textlabel.h
     textlabel.cpp
+    controls.h
+    controls.cpp
     vectorfield.h vectorfield.cpp
     xyplot.h xyplot.cpp
     renderer.h renderer.cpp
