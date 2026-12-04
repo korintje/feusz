@@ -2,8 +2,11 @@
 #pragma once
 
 #include "render/displaylist.h"
+#include "render/renderer.h"
 
 #include <QWidget>
+
+#include <optional>
 
 class QAbstractScrollArea;
 
@@ -38,8 +41,14 @@ public:
     // The path of the widget drawn at `pos` (view coordinates), or of
     // the page where nothing is; empty outside the page
     QString widgetAtPos(QPointF pos) const;
-    // Where a point of the page (in points) is in the view
+    // Where a point of the page (in points) is in the view, and back
     QPointF viewPos(QPointF point) const { return pageRect().topLeft() + point * scale(); }
+    QPointF pagePos(QPointF pos) const { return (pos - pageRect().topLeft()) / scale(); }
+
+    // Veusz ControlMarginBox: the box (points) of the selected widget if
+    // it is placed by margins (a graph, grid or scene), as dragged so far;
+    // its corners resize it and its edges move it
+    std::optional<QRectF> marginBox() const;
 
     // How the page's size follows the view's
     enum class Fit { None, Page, Width, Height };
@@ -61,11 +70,19 @@ signals:
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
 private:
     void rebuild();
+    const render::MarginBox* selectedBox() const;
+    // what dragging from `pos` does: a corner (0 to 3, as Veusz
+    // _GraphMarginBox.mapcornertoposn), 4 to move, or -1
+    int handleAt(QPointF pos) const;
+    // Veusz ControlMarginBox.setWidgetMargins()
+    void applyMargins(const render::MarginBox& box, const QRectF& moved);
     // the size the view gets for the page's size: minimum sizes make the
     // scroll area show scroll bars where the page is larger than it
     void updateSize();
@@ -80,6 +97,10 @@ private:
     render::DisplayList m_list;
     bool m_hasPage = false;
     QString m_selected;
+    std::vector<render::MarginBox> m_boxes;
+    int m_drag = -1;     // handle dragged (handleAt()), or -1
+    QPointF m_dragStart; // where (points)
+    QRectF m_dragBox;    // the box so far
     Fit m_fit = Fit::Page;
     double m_zoom = 1;
     double m_lastZoom = 0; // as last told by zoomChanged

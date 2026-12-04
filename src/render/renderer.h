@@ -24,9 +24,18 @@ std::vector<const Widget*> pages(const Document& doc);
 // falls back to the document's size).
 QSizeF pageSize(const Document& doc, const Widget& page);
 
+// Veusz controlgraph.ControlMarginBox: a widget placed by its margins in
+// its parent's space, which the user may move or resize (points)
+struct MarginBox {
+    QString path;   // the widget
+    QRectF bounds;  // where it is (Veusz posn)
+    QRectF maximum; // its parent's space (Veusz maxposn)
+};
+
 struct RenderResult {
     DisplayList list;
     QStringList skippedTypes; // widget types not drawn yet, sorted
+    std::vector<MarginBox> marginBoxes;
 };
 
 class TextMetrics;
