@@ -151,6 +151,23 @@ private:
     std::map<QString, std::optional<DatasetEntry>> m_old;
 };
 
+// Set or delete whole dataset entries, with their own tags and links
+// (reloading linked files); nullopt deletes the dataset.
+class OperationDatasetEntriesSet final : public Operation {
+public:
+    using Entries = std::map<QString, std::optional<DatasetEntry>>;
+    OperationDatasetEntriesSet(Entries entries, QString descr)
+        : m_new(std::move(entries)), m_descr(std::move(descr)) {}
+    QString description() const override { return m_descr; }
+    QVariant apply(Document& doc) override;
+    void revert(Document& doc) override;
+
+private:
+    Entries m_new;
+    QString m_descr;
+    Entries m_old;
+};
+
 // Add a tag to datasets (Veusz OperationDataTag).
 class OperationDataTag final : public Operation {
 public:

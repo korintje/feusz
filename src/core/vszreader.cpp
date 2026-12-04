@@ -1239,6 +1239,10 @@ ScriptRunner::ScriptRunner(Document& doc, Live) : d(std::make_unique<Impl>(doc, 
 
 ScriptRunner::~ScriptRunner() = default;
 
+const QHash<QString, int>& ScriptRunner::invalidConversions() const {
+    return d->ci.lastInvalidConversions();
+}
+
 QStringList ScriptRunner::knownCommands() {
     QStringList out;
     for (const char* c :
