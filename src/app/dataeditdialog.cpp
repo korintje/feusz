@@ -10,6 +10,7 @@
 #include "databrowser.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
+#include "filterdialog.h"
 #include "histodatadialog.h"
 #include "render/data2d.h"
 
@@ -594,7 +595,7 @@ DataEditDialog::~DataEditDialog() = default;
 
 bool DataEditDialog::canRecreate(const Document& doc, const QString& name) {
     return DataCreateDialog::canReEdit(doc, name) || DataCreate2DDialog::canReEdit(doc, name) ||
-           HistoDataDialog::canReEdit(doc, name);
+           HistoDataDialog::canReEdit(doc, name) || FilterDialog::canReEdit(doc, name);
 }
 
 void DataEditDialog::selectDatasets(const QStringList& names) {

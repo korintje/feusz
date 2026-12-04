@@ -21,12 +21,18 @@ class DataBrowser : public QWidget {
     Q_OBJECT
 
 public:
-    explicit DataBrowser(Document* doc, QWidget* parent = nullptr);
+    // `checkable`: each dataset has a check box (Veusz DatasetBrowser
+    // checkable=True, used to choose datasets in dialogs)
+    explicit DataBrowser(Document* doc, QWidget* parent = nullptr, bool checkable = false);
 
     QTreeWidget* view() const { return m_view; }
     // the names of the selected datasets, sorted
     QStringList selectedNames() const;
     void select(const QStringList& names);
+    // Veusz checkedDatasets() / setCheckedDatasets(): sorted names of the
+    // checked datasets that exist; checks kept while the list is rebuilt
+    QStringList checkedNames() const;
+    void setCheckedNames(const QStringList& names);
 
 signals:
     void errorMessage(const QString& message);
@@ -43,6 +49,8 @@ private:
     Document* m_doc;
     QTreeWidget* m_view;
     QStringList m_selected; // as last emitted
+    bool m_checkable;
+    QStringList m_checked;
 };
 
 } // namespace feusz::app
