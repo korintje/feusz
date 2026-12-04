@@ -9,6 +9,7 @@
 #include "core/spec.h"
 #include "core/widget.h"
 #include "render/style.h"
+#include "settingicons.h"
 
 #include <QCheckBox>
 #include <QColorDialog>
@@ -21,6 +22,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPixmap>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QToolButton>
@@ -171,6 +173,29 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
     if (sp.cls == QLatin1String("Axis"))
         return textCombo(path, axisNames(*s), text);
 
+    if (sp.cls == QLatin1String("DistancePt")) {
+        // Veusz controls DistancePt: common sizes in points
+        static const QStringList points{
+            QStringLiteral("0pt"),  QStringLiteral("0.25pt"), QStringLiteral("0.5pt"),
+            QStringLiteral("1pt"),  QStringLiteral("1.5pt"),  QStringLiteral("2pt"),
+            QStringLiteral("3pt"),  QStringLiteral("4pt"),    QStringLiteral("5pt"),
+            QStringLiteral("6pt"),  QStringLiteral("8pt"),    QStringLiteral("10pt"),
+            QStringLiteral("12pt"), QStringLiteral("14pt"),   QStringLiteral("16pt"),
+            QStringLiteral("18pt"), QStringLiteral("20pt"),   QStringLiteral("22pt"),
+            QStringLiteral("24pt"), QStringLiteral("26pt"),   QStringLiteral("28pt"),
+            QStringLiteral("30pt"), QStringLiteral("34pt"),   QStringLiteral("40pt"),
+            QStringLiteral("44pt"), QStringLiteral("50pt"),   QStringLiteral("60pt"),
+            QStringLiteral("70pt")};
+        return textCombo(path, points, text);
+    }
+
+    if (sp.cls == QLatin1String("Distance") || sp.cls == QLatin1String("DistanceOrAuto") ||
+        sp.cls == QLatin1String("DistancePhysical"))
+        return textCombo(path,
+                         distanceChoices(text, sp.cls == QLatin1String("DistanceOrAuto"),
+                                         sp.cls == QLatin1String("DistancePhysical")),
+                         text);
+
     if (sp.cls == QLatin1String("FontFamily")) {
         // Veusz controls FontFamily: the fonts installed
         return textCombo(path, QFontDatabase::families(), text);
@@ -189,7 +214,8 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
         sp.cls == QLatin1String("AxisBound")) {
         auto* combo = new QComboBox;
         for (const QVariant& c : sp.choices)
-            combo->addItem(c.toString());
+            combo->addItem(settingIcon(*m_doc, sp.cls, c.toString()), c.toString());
+        combo->setIconSize(settingIconSize(sp.cls));
         if (sp.cls == QLatin1String("FloatOrAuto") || sp.cls == QLatin1String("AxisBound"))
             combo->addItem(QStringLiteral("Auto"));
         const bool editable = isEditableChoice(sp) || sp.cls == QLatin1String("FloatOrAuto") ||
@@ -241,6 +267,20 @@ QIcon colorIcon(const render::DocColors& colors, const QString& name) {
 }
 
 } // namespace
+
+QStringList PropertyEditor::distanceChoices(const QString& text, bool allowAuto, bool physical) {
+    // Veusz controls Distance.updateComboList(): the number in other units
+    static const QRegularExpression stripnum(QStringLiteral("[0-9]*/|[^0-9.,]"));
+    QString num = text;
+    num.remove(stripnum);
+    QStringList out{num + QStringLiteral("pt"), num + QStringLiteral("cm"),
+                    num + QStringLiteral("mm"), num + QStringLiteral("in")};
+    if (!physical)
+        out << num + QStringLiteral("%") << QStringLiteral("1/") + num;
+    if (allowAuto)
+        out.prepend(QStringLiteral("Auto"));
+    return out;
+}
 
 QWidget* PropertyEditor::colorEditor(const QString& path, const QString& text) {
     auto* box = new QWidget;
