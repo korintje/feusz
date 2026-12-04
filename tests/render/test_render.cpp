@@ -173,6 +173,67 @@ private slots:
         QVERIFY(std::abs(pos.y() - 0.8) < 1e-12);
     }
 
+    // Veusz _GraphResizableBox: a shape's corners, rotator and how
+    // dragging them changes it; the boxes of rects and ellipses
+    void shapeControls() {
+        ShapeBox s;
+        s.center = QPointF(100, 100);
+        s.size = QSizeF(40, 20);
+        QCOMPARE(s.corner(0), QPointF(80, 90));
+        QCOMPARE(s.corner(3), QPointF(120, 110));
+        QCOMPARE(s.rotator(), QPointF(100, 90));
+        // the opposite corner stays
+        ShapeBox t = s;
+        t.dragCorner(QPointF(130, 120), false);
+        QCOMPARE(t.size, QSizeF(50, 30));
+        QCOMPARE(t.center, QPointF(105, 105));
+        QCOMPARE(t.corner(0), s.corner(0));
+        // ... or the centre
+        t = s;
+        t.dragCorner(QPointF(130, 120), true);
+        QCOMPARE(t.size, QSizeF(60, 40));
+        QCOMPARE(t.center, s.center);
+        // rotation: clockwise on the page, from the top
+        t = s;
+        t.dragRotator(QPointF(110, 100));
+        QCOMPARE(t.angle, 90.0);
+        const QPointF c1 = t.corner(1) - QPointF(110, 120);
+        QVERIFY(std::abs(c1.x()) < 1e-9 && std::abs(c1.y()) < 1e-9);
+        t.dragRotator(QPointF(90, 90));
+        QCOMPARE(t.angle, 315.0);
+        // a rotated box keeps its far corner too
+        t.angle = 30;
+        const ShapeBox r = t;
+        t.dragCorner(r.corner(3) + QPointF(5, 7), false);
+        const QPointF far = t.corner(0) - r.corner(0);
+        QVERIFY(std::abs(far.x()) < 1e-9 && std::abs(far.y()) < 1e-9);
+        QCOMPARE(t.angle, 30.0);
+
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('d', [0.1])\n"
+                                        "Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Set('width', '10cm')\nSet('height', '5cm')\n"
+                                        "Add('rect', name='r', autoadd=False)\nTo('r')\n"
+                                        "Set('xPos', [0.5])\nSet('yPos', [0.5])\n"
+                                        "Set('width', [0.2])\nSet('height', [0.4])\n"
+                                        "Set('rotate', [10])\nTo('..')\n"
+                                        "Add('ellipse', name='e', autoadd=False)\nTo('e')\n"
+                                        "Set('width', 'd')\n"))
+                    .ok);
+        const RenderResult res = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(res.shapeBoxes.size(), size_t(1)); // (not the ellipse sized by data)
+        const ShapeBox& b = res.shapeBoxes[0];
+        const double cm = 720.0 / 25.4;
+        QCOMPARE(b.path, QStringLiteral("/p/r"));
+        QCOMPARE(b.center, QPointF(5 * cm, 2.5 * cm));
+        QVERIFY(std::abs(b.size.width() - 2 * cm) < 1e-9);
+        QVERIFY(std::abs(b.size.height() - 2 * cm) < 1e-9);
+        QCOMPARE(b.angle, 10.0);
+        const QPointF pos = b.position(b.center);
+        QVERIFY(std::abs(pos.x() - 0.5) < 1e-12 && std::abs(pos.y() - 0.5) < 1e-12);
+    }
+
     // Veusz Distance.convertInverse(): back to the units of the setting
     void distancesInverse() {
         const double maxdim = 500;

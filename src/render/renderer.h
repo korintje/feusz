@@ -38,6 +38,7 @@ struct RenderResult {
     QStringList skippedTypes; // widget types not drawn yet, sorted
     std::vector<MarginBox> marginBoxes;
     std::vector<LabelBox> labelBoxes;
+    std::vector<ShapeBox> shapeBoxes;
 };
 
 class TextMetrics;

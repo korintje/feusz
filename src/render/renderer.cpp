@@ -67,7 +67,7 @@ public:
         while (m_out.openClips() > 0)
             m_out.endClip();
         return {std::move(m_out), QStringList(m_skipped.begin(), m_skipped.end()),
-                std::move(m_boxes), std::move(m_labels)};
+                std::move(m_boxes), std::move(m_labels), std::move(m_shapes)};
     }
 
     // Veusz Widget.draw(): the widget, then its children in reverse order
@@ -641,7 +641,7 @@ private:
         }
         const QString why = w.typeName() == QLatin1String("label")
                                 ? drawLabel(m_ctx, m_out, w, posn, xa, ya, &m_labels)
-                                : drawShape(m_ctx, m_out, w, posn, xa, ya);
+                                : drawShape(m_ctx, m_out, w, posn, xa, ya, &m_shapes);
         if (!why.isEmpty())
             m_skipped.insert(why);
     }
@@ -828,6 +828,7 @@ private:
     DisplayList m_out;
     std::vector<MarginBox> m_boxes;
     std::vector<LabelBox> m_labels;
+    std::vector<ShapeBox> m_shapes;
     std::set<QString> m_skipped;
     std::map<const Widget*, std::unique_ptr<Axis>> m_axes;
     std::map<const Widget*, QString> m_unknownRange;

@@ -6,9 +6,8 @@
 
 #include <QPointF>
 #include <QRectF>
+#include <QSizeF>
 #include <QString>
-
-#include <optional>
 
 namespace feusz::render {
 
@@ -26,19 +25,47 @@ struct AxisInverse {
     double operator()(double p) const;
 };
 
-// Veusz ControlMovableBox for a text label: one of its positions, which
-// may be dragged
-struct LabelBox {
-    QString path;  // the label
+class Axis;
+
+// Where a widget placed by Veusz FreePlotter is: relative to `posn`, the
+// bounds of its parent, or by axes
+struct Placement {
+    QString path;  // the widget
     int index = 0; // which of its positions
-    QRectF bounds; // its text (points)
-    QPointF cross; // the position (points)
-    // Veusz FreePlotter._getGraphCoords(): relative to `posn`, or by axes
     QRectF posn;
     bool axes = false;
     AxisInverse x, y;
-    // the label's xPos and yPos for a point of the page
+    // Veusz FreePlotter._getGraphCoords(): its xPos and yPos for a point
+    // of the page
     QPointF position(QPointF point) const;
+    // with axes: false if they cannot be inverted (Feusz only inverts
+    // linear and log axes; updateLocation() has been called)
+    bool setAxes(const Axis& xaxis, const Axis& yaxis);
+};
+
+// Veusz ControlMovableBox for a text label: one of its positions, which
+// may be dragged
+struct LabelBox : Placement {
+    QRectF bounds; // its text (points)
+    QPointF cross; // the position (points)
+};
+
+// Veusz ControlResizableBox for a rect or ellipse at one of its positions:
+// a box about `center` (points), rotated clockwise by `angle` degrees
+struct ShapeBox : Placement {
+    QPointF center;
+    QSizeF size;
+    double angle = 0;
+    // corners 0 to 3: top left, top right, bottom left, bottom right
+    // before rotation (Veusz _GraphResizableBox.corners)
+    QPointF corner(int i) const;
+    // the rotation handle, the middle of the top edge
+    QPointF rotator() const;
+    // Veusz _GraphResizableBox.updateFromCorner(): a corner dragged to
+    // `point`; the opposite corner stays, or with `symmetric` the centre
+    void dragCorner(QPointF point, bool symmetric);
+    // ... and the rotator: the angle to `point`, to 0.01 degrees
+    void dragRotator(QPointF point);
 };
 
 } // namespace feusz::render
