@@ -2,17 +2,22 @@
 // Offscreen smoke test of the main window. Set FEUSZ_SMOKE_SCREENSHOT to
 // a file path to save a rendering of the window for visual review.
 #include "mainwindow.h"
+#include "pageview.h"
 #include "propertyeditor.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
 #include <QTreeWidget>
 
+#include <optional>
+
 using feusz::app::MainWindow;
+using feusz::app::PageView;
 using feusz::app::PropertyEditor;
 
 class TestGuiSmoke : public QObject {
@@ -75,6 +80,76 @@ private slots:
         }
     }
 
+    // clicking the page selects the widget drawn there (Veusz
+    // PlotWindow.mousePressEvent()), and the selection is outlined
+    void clickSelects() {
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        // a plot every build draws (no Python)
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("plot.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("SetData('x', [0.0, 1.0, 2.0, 3.0, 4.0])\n"
+                    "SetData('y', [0.0, 1.0, 4.0, 9.0, 16.0])\n"
+                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                    "Add('axis', name='x', autoadd=False)\n"
+                    "Add('axis', name='y', autoadd=False)\nTo('y')\nSet('direction', 'vertical')\n"
+                    "To('..')\nAdd('xy', name='xy1', autoadd=False)\n");
+        }
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QVERIFY(view);
+        // (the view is new with the document: wait until it is laid out)
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        const auto& list = view->displayList();
+
+        // a point on the line of each widget, away from others: a vertex in
+        // the middle of the first stroked path it owns (not the plot line's
+        // start, on the axes), or a quarter along a single segment
+        auto pointOf = [&](const QString& path) -> std::optional<QPointF> {
+            for (size_t i = 0; i < list.items().size(); ++i)
+                if (const auto* p = std::get_if<feusz::render::PathItem>(&list.items()[i]);
+                    p && p->stroke && list.ownerOf(i) == path && p->path.elementCount() > 1) {
+                    const int n = p->path.elementCount();
+                    if (n > 2)
+                        return QPointF(p->path.elementAt(n / 2));
+                    return (3 * QPointF(p->path.elementAt(0)) + QPointF(p->path.elementAt(1))) / 4;
+                }
+            return std::nullopt;
+        };
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        for (const QString path :
+             {QStringLiteral("/page1/graph1/xy1"), QStringLiteral("/page1/graph1/y")}) {
+            const auto point = pointOf(path);
+            QVERIFY2(point, qPrintable(path));
+            QTest::mouseClick(view, Qt::LeftButton, {}, view->viewPos(*point).toPoint());
+            QCOMPARE(view->selectedPath(), path);
+            QCOMPARE(tree->currentIndex().data().toString(), path.section(QLatin1Char('/'), -1));
+        }
+        // nothing drawn there: the page
+        QTest::mouseClick(view, Qt::LeftButton, {}, view->viewPos(QPointF(2, 2)).toPoint());
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1"));
+        // outside the page: the selection stays
+        QTest::mouseClick(view, Qt::LeftButton, {}, QPoint(1, 1));
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1"));
+
+        const QString shot = qEnvironmentVariable("FEUSZ_SMOKE_SCREENSHOT");
+        if (!shot.isEmpty()) {
+            QTest::mouseClick(
+                view, Qt::LeftButton, {},
+                view->viewPos(*pointOf(QStringLiteral("/page1/graph1/xy1"))).toPoint());
+            QTest::qWait(50);
+            QVERIFY(w.grab().save(
+                QString(shot).replace(QLatin1String(".png"), QLatin1String("-click.png"))));
+        }
+    }
+
     void openSaveReopen() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
@@ -85,7 +160,8 @@ private slots:
 
         const QString example = QStringLiteral(FEUSZ_GOLDEN_DIR "/sin.vsz");
         QVERIFY(w.openFile(example, /*interactive=*/false));
-        tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree")); // views are rebuilt per document
+        tree =
+            w.findChild<QTreeView*>(QStringLiteral("WidgetTree")); // views are rebuilt per document
         const int rows = countRows(tree->model());
         QVERIFY(rows > 5);
         QVERIFY(w.windowTitle().startsWith(QLatin1String("sin.vsz")));
@@ -99,8 +175,8 @@ private slots:
         const QString shot = qEnvironmentVariable("FEUSZ_SMOKE_SCREENSHOT");
         if (!shot.isEmpty()) {
             QTest::qWait(50);
-            QVERIFY(w.grab().save(QString(shot).replace(QLatin1String(".png"),
-                                                       QLatin1String("-open.png"))));
+            QVERIFY(w.grab().save(
+                QString(shot).replace(QLatin1String(".png"), QLatin1String("-open.png"))));
         }
 
         // the page shown exports through its display list

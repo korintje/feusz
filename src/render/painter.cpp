@@ -3,8 +3,12 @@
 
 #include "render/text.h"
 
+#include <QFontMetricsF>
+#include <QImage>
 #include <QPaintDevice>
 #include <QPainter>
+
+#include <algorithm>
 
 namespace feusz::render {
 
@@ -72,7 +76,89 @@ struct Replayer {
     void operator()(const ClipEnd&) const { p.restore(); }
 };
 
+// A box (points) holding all the item draws (roughly, for text)
+QRectF itemBounds(const Item& item) {
+    if (const auto* p = std::get_if<PathItem>(&item)) {
+        const double m = p->stroke ? p->stroke->width * std::max(1.0, p->stroke->miterLimit) : 0;
+        return p->path.controlPointRect().adjusted(-m, -m, m, m);
+    }
+    if (const auto* t = std::get_if<TextItem>(&item)) {
+        // measured on a device of 72 dpi, where pixels are points
+        static const QImage device = [] {
+            QImage i(1, 1, QImage::Format_ARGB32_Premultiplied);
+            i.setDotsPerMeterX(qRound(72 / 0.0254));
+            i.setDotsPerMeterY(qRound(72 / 0.0254));
+            return i;
+        }();
+        const QFontMetricsF fm(
+            toQFont(Font{t->family, t->size, t->bold, t->italic, t->underline, t->style}), &device);
+        QTransform tr;
+        tr.translate(t->origin.x(), t->origin.y());
+        tr.rotate(t->angle);
+        return tr.mapRect(fm.boundingRect(t->text));
+    }
+    if (const auto* im = std::get_if<ImageItem>(&item))
+        return im->target;
+    return {};
+}
+
 } // namespace
+
+QString widgetAt(const DisplayList& list, QPointF point, double scale) {
+    constexpr int box = 3;
+    // a colour Veusz' drawing is unlikely to use
+    QImage blank(2 * box + 1, 2 * box + 1, QImage::Format_ARGB32_Premultiplied);
+    blank.fill(QColor(254, 255, 254));
+    const double r = (box + 1) / std::max(scale, 1e-6);
+    const QRectF area(point - QPointF(r, r), point + QPointF(r, r));
+
+    std::vector<const QPainterPath*> clips;
+    QString found;
+    const auto& items = list.items();
+    for (size_t i = 0; i < items.size(); ++i) {
+        const Item& item = items[i];
+        if (const auto* c = std::get_if<ClipBegin>(&item)) {
+            clips.push_back(&c->path);
+            continue;
+        }
+        if (std::holds_alternative<ClipEnd>(item)) {
+            if (!clips.empty())
+                clips.pop_back();
+            continue;
+        }
+        const QString owner = list.ownerOf(i);
+        if (owner.isEmpty() || owner == found || !itemBounds(item).intersects(area))
+            continue;
+        QImage image = blank;
+        {
+            QPainter p(&image);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setRenderHint(QPainter::TextAntialiasing);
+            // the point at the centre of the middle pixel
+            p.translate(box + 0.5, box + 0.5);
+            p.scale(scale, scale);
+            p.translate(-point);
+            for (const QPainterPath* clip : clips)
+                p.setClipPath(*clip, Qt::IntersectClip);
+            std::visit(Replayer{p}, item);
+        }
+        if (image != blank)
+            found = owner;
+    }
+    return found;
+}
+
+QRectF drawnBounds(const DisplayList& list, const QString& path) {
+    QRectF out;
+    const QString prefix = path + QLatin1Char('/');
+    const auto& items = list.items();
+    for (size_t i = 0; i < items.size(); ++i) {
+        const QString owner = list.ownerOf(i);
+        if (owner == path || owner.startsWith(prefix))
+            out = out.united(itemBounds(items[i]));
+    }
+    return out;
+}
 
 void replay(const DisplayList& list, QPainter& painter) {
     painter.save();

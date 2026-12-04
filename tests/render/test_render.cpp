@@ -793,6 +793,91 @@ private slots:
 
     // polar and ternary graphs: points at their radius and angle, or
     // their three fractions
+    // every item records the widget that drew it; views find the widget
+    // drawn at a point as Veusz PaintHelper.identifyWidgetAtPoint() does
+    void owners() {
+        DisplayList inner(QSizeF(100, 100));
+        {
+            const OwnerScope o(inner, QStringLiteral("/p/g/inner"));
+            QPainterPath dot;
+            dot.addRect(70, 70, 10, 10);
+            inner.fillPath(dot, Qt::red);
+        }
+        DisplayList list(QSizeF(100, 100));
+        QPainterPath all;
+        all.addRect(0, 0, 100, 100);
+        list.fillPath(all, Qt::white); // no owner
+        {
+            const OwnerScope page(list, QStringLiteral("/p"));
+            QPainterPath box;
+            box.addRect(10, 10, 50, 50);
+            list.fillPath(box, Qt::blue);
+            {
+                const OwnerScope graph(list, QStringLiteral("/p/g"));
+                QPainterPath line;
+                line.moveTo(20, 20);
+                line.lineTo(40, 20);
+                Stroke s;
+                s.width = 2;
+                list.strokePath(line, s);
+                list.append(inner);                  // keeps its owner
+                list.fillPath(box, Qt::transparent); // not added
+            }
+            QPainterPath clipped;
+            clipped.addRect(80, 10, 10, 10);
+            list.beginClip(all);
+            list.fillPath(clipped, Qt::green);
+            list.endClip();
+        }
+        QCOMPARE(list.items().size(), size_t(7));
+        QCOMPARE(list.ownerOf(0), QString());
+        QCOMPARE(list.ownerOf(1), QStringLiteral("/p"));
+        QCOMPARE(list.ownerOf(2), QStringLiteral("/p/g"));
+        QCOMPARE(list.ownerOf(3), QStringLiteral("/p/g/inner"));
+        QCOMPARE(list.ownerOf(5), QStringLiteral("/p"));
+        QCOMPARE(list.ownerOf(99), QString());
+
+        // the last widget drawing there
+        QCOMPARE(render::widgetAt(list, QPointF(30, 20), 1), QStringLiteral("/p/g"));
+        QCOMPARE(render::widgetAt(list, QPointF(30, 40), 1), QStringLiteral("/p"));
+        QCOMPARE(render::widgetAt(list, QPointF(75, 75), 1), QStringLiteral("/p/g/inner"));
+        QCOMPARE(render::widgetAt(list, QPointF(85, 15), 1), QStringLiteral("/p"));
+        QCOMPARE(render::widgetAt(list, QPointF(95, 95), 1), QString());
+        // seen larger, the box tested is smaller in points: near the line
+        // (2 points) it is found at 1 pixel per point, not at 10
+        QCOMPARE(render::widgetAt(list, QPointF(30, 24), 1), QStringLiteral("/p/g"));
+        QCOMPARE(render::widgetAt(list, QPointF(30, 24), 10), QStringLiteral("/p"));
+
+        // what a widget and its children drew
+        QCOMPARE(render::drawnBounds(list, QStringLiteral("/p/g/inner")), QRectF(70, 70, 10, 10));
+        const QRectF g = render::drawnBounds(list, QStringLiteral("/p/g"));
+        QVERIFY(g.contains(QRectF(20, 20, 60, 60)));
+        QVERIFY(!g.contains(QPointF(85, 15)));
+        QCOMPARE(render::drawnBounds(list, QStringLiteral("/q")), QRectF());
+
+        // the renderer sets them: plotters, and axes drawn by their graph
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('x', [0.0, 1.0, 2.0, 3.0, 4.0])\n"
+                                        "SetData('y', [0.0, 1.0, 4.0, 9.0, 16.0])\n"
+                                        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                        "Add('axis', name='x', autoadd=False)\n"
+                                        "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                                        "Set('direction', 'vertical')\n"
+                                        "To('..')\nAdd('xy', name='xy1', autoadd=False)\n"))
+                    .ok);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        QSet<QString> owners;
+        for (size_t i = 0; i < r.list.items().size(); ++i)
+            owners.insert(r.list.ownerOf(i));
+        // (the page draws nothing itself, by default)
+        QCOMPARE(owners,
+                 (QSet<QString>{QStringLiteral("/page1/graph1"), QStringLiteral("/page1/graph1/x"),
+                                QStringLiteral("/page1/graph1/y"),
+                                QStringLiteral("/page1/graph1/xy1")}));
+    }
+
     // QPainter drawing recorded into a display list (as Veusz' SVG export
     // keeps it): transform, pen and brush; width 0 is a device pixel
     void recorder() {

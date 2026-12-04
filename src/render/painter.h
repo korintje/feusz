@@ -18,4 +18,14 @@ void replay(const DisplayList& list, QPainter& painter);
 // The QPen a Stroke stands for (never cosmetic).
 QPen toQPen(const Stroke& stroke);
 
+// Veusz PaintHelper.identifyWidgetAtPoint(): the path of the widget that
+// drew last at `point` (in points), seen at `scale` device pixels per
+// point: the last whose drawing changes the pixels around it (7 by 7).
+// Empty if nothing was drawn there.
+QString widgetAt(const DisplayList& list, QPointF point, double scale);
+
+// The box (in points) of what the widget at `path` and its children drew;
+// empty if they drew nothing.
+QRectF drawnBounds(const DisplayList& list, const QString& path);
+
 } // namespace feusz::render
