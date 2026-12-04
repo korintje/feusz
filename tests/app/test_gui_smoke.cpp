@@ -15,6 +15,7 @@
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
+#include "filterdialog.h"
 #include "histodatadialog.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
@@ -1308,6 +1309,70 @@ private slots:
         QVERIFY(d.findChild<QRadioButton*>(QStringLiteral("fractions"))->isChecked());
         QVERIFY(!d.reEdit(QStringLiteral("a")));
         QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("hv")));
+    }
+
+    // Veusz FilterDialog: missing settings reported; checked datasets
+    // filtered (with Python); a filter re-edited; checks kept while the
+    // document changes
+    void filterDialog() {
+        {
+            MainWindow w;
+            w.findChild<QAction*>(QStringLiteral("DataFilter"))->trigger();
+            QVERIFY(w.findChild<feusz::app::FilterDialog*>());
+        }
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1.0, 2.0, 3.0, 4.0});
+        ci.SetData(QStringLiteral("y"), QVariantList{5.0, 6.0, 7.0, 8.0});
+        feusz::app::FilterDialog d(&doc);
+        const auto combo = [&](const char* name) {
+            return d.findChild<QComboBox*>(QLatin1String(name));
+        };
+        auto* status = d.findChild<QLabel*>(QStringLiteral("Status"));
+        auto* apply = d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply);
+        apply->click();
+        QCOMPARE(status->text(), QStringLiteral("Prefix and/or suffix must be entered"));
+        combo("Suffix")->setEditText(QStringLiteral("_f"));
+        apply->click();
+        QCOMPARE(status->text(), QStringLiteral("Enter a valid filter expression"));
+        combo("FilterExpr")->setEditText(QStringLiteral("x > 2"));
+        apply->click();
+        QCOMPARE(status->text(), QStringLiteral("Choose at least one dataset to filter"));
+
+        auto* browser = d.findChild<feusz::app::DataBrowser*>(QStringLiteral("FilterDatasets"));
+        QTreeWidget* view = browser->view();
+        QCOMPARE(view->topLevelItemCount(), 2);
+        view->topLevelItem(0)->setCheckState(0, Qt::Checked);
+        view->topLevelItem(1)->setCheckState(0, Qt::Checked);
+        QCOMPARE(browser->checkedNames(), (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
+        d.findChild<QCheckBox*>(QStringLiteral("Invert"))->setChecked(true);
+        apply->click();
+        if (!feusz::expressionEvaluator()) {
+            QVERIFY2(status->text().endsWith(QLatin1String("Invalid filter expression: 'x > 2'")),
+                     qPrintable(status->text()));
+            ci.FilterDatasets(QStringLiteral("x > 2"), {QStringLiteral("x"), QStringLiteral("y")},
+                              QString(), QStringLiteral("_f"), true, false);
+        } else {
+            QCOMPARE(status->text(), QStringLiteral("Filtered 2 datasets"));
+            const auto yf = std::dynamic_pointer_cast<const feusz::Dataset1D>(
+                doc.evaluated(QStringLiteral("y_f")));
+            QCOMPARE(yf->data(), (feusz::Column{5.0, 6.0}));
+        }
+        // checks kept as datasets are added
+        QCOMPARE(view->topLevelItemCount(), 4);
+        QCOMPARE(browser->checkedNames(), (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
+
+        d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Reset)->click();
+        QCOMPARE(status->text(), QStringLiteral("Dialog reset"));
+        QVERIFY(browser->checkedNames().isEmpty());
+        QCOMPARE(view->topLevelItem(0)->checkState(0), Qt::Unchecked);
+        QVERIFY(d.reEdit(QStringLiteral("y_f")));
+        QCOMPARE(combo("FilterExpr")->currentText(), QStringLiteral("x > 2"));
+        QCOMPARE(combo("Suffix")->currentText(), QStringLiteral("_f"));
+        QVERIFY(d.findChild<QCheckBox*>(QStringLiteral("Invert"))->isChecked());
+        QCOMPARE(browser->checkedNames(), (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
+        QVERIFY(!d.reEdit(QStringLiteral("x")));
+        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("x_f")));
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric

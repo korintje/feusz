@@ -59,6 +59,8 @@ public:
     void recreateDataset(const QString& dataset);
     // Veusz slotDataHistogram(): the histogram dialog
     void showHistogramDialog(const QString& dataset = {});
+    // Veusz slotDataFilter(): the filter dialog
+    void showFilterDialog(const QString& dataset = {});
 
 protected:
     void closeEvent(QCloseEvent* event) override;
