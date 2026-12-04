@@ -45,6 +45,8 @@ public:
 
     // the file extensions (lower case, with the dot) it reads
     virtual QStringList fileTypes() const = 0;
+    // Veusz useFiletype(): chosen for a file of extension `ext`
+    virtual void useFileType(const QString& ext) { Q_UNUSED(ext); }
     virtual void reset() = 0;
     // Veusz doPreview(): shows the file; whether it may be imported
     virtual bool preview(const QString& filename, const QString& encoding) = 0;

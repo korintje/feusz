@@ -19,6 +19,7 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QImage>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -1009,6 +1010,46 @@ private slots:
         QCOMPARE(ndPreview->toPlainText(),
                  QString::fromUtf8("Successfully read:\nn: ND (3×2), numeric"));
         QTRY_VERIFY(row(QStringLiteral("n")));
+
+        // a binary file: the Plugins tab and its plugin chosen by the
+        // extension, the plugin's fields given; problems in the preview
+        const QString bin = tmp.filePath(QStringLiteral("bytes.bin"));
+        {
+            QFile f(bin);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("AB\0", 3));
+        }
+        d->reset();
+        d->setFileName(bin);
+        d->guessTab();
+        auto* plugins = d->tabs()->currentWidget();
+        QCOMPARE(plugins->objectName(), QStringLiteral("PluginTab"));
+        QCOMPARE(plugins->findChild<QComboBox*>(QStringLiteral("Plugin"))->currentText(),
+                 QStringLiteral("Binary import"));
+        QVERIFY(plugins->findChild<QLabel*>(QStringLiteral("PluginDescription"))
+                    ->text()
+                    .startsWith(QLatin1String("Binary import (Jeremy Sanders)\n")));
+        auto* pluginPreview = plugins->findChild<QPlainTextEdit*>(QStringLiteral("Preview"));
+        QCOMPARE(pluginPreview->toPlainText(),
+                 QStringLiteral("File length: 3 bytes\n0000  41 42 00   AB."));
+        QVERIFY(d->importButton()->isEnabled());
+        d->importButton()->click();
+        QCOMPARE(pluginPreview->toPlainText(),
+                 QStringLiteral("Please provide a name for the dataset"));
+        plugins->findChild<QLineEdit*>(QStringLiteral("name"))->setText(QStringLiteral("bytes"));
+        plugins->findChild<QComboBox*>(QStringLiteral("datatype"))
+            ->setCurrentText(QStringLiteral("uint8"));
+        plugins->findChild<QSpinBox*>(QStringLiteral("offset"))->setValue(1);
+        d->importButton()->click();
+        QCOMPARE(pluginPreview->toPlainText(),
+                 QStringLiteral("Imported data for datasets:\nbytes: 1D (length 2)"));
+        QTRY_VERIFY(row(QStringLiteral("bytes")));
+        QVERIFY(action(&w, QStringLiteral("&Undo import using plugin")));
+        // (other plugins have their own fields)
+        plugins->findChild<QComboBox*>(QStringLiteral("Plugin"))
+            ->setCurrentText(QStringLiteral("QDP import"));
+        QVERIFY(!plugins->findChild<QSpinBox*>(QStringLiteral("offset")));
+        QVERIFY(plugins->findChild<QPlainTextEdit*>(QStringLiteral("names")));
     }
 
     // Veusz Dataset.description()
