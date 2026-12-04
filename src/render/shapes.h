@@ -4,10 +4,13 @@
 // and arrows (widgets/line.py) and polygons (widgets/polygon.py).
 #pragma once
 
+#include "render/controls.h"
 #include "render/displaylist.h"
 
 #include <QRectF>
 #include <QString>
+
+#include <vector>
 
 namespace feusz {
 class Widget;
@@ -25,7 +28,10 @@ bool isShapeType(const QString& type);
 // its parent. With "axes" positioning `xaxis` and `yaxis` are its axes
 // (nothing is drawn without them). Returns why Feusz cannot draw it
 // (nothing is drawn then), or an empty string.
+// `boxes` (if given) gets the boxes of rects and ellipses users may move,
+// resize and rotate (Veusz ControlResizableBox: if they are placed by
+// numbers, not datasets).
 QString drawShape(const Context& ctx, DisplayList& out, const Widget& shape, const QRectF& posn,
-                  Axis* xaxis, Axis* yaxis);
+                  Axis* xaxis, Axis* yaxis, std::vector<ShapeBox>* boxes = nullptr);
 
 } // namespace feusz::render

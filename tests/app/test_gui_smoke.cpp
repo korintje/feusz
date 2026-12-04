@@ -386,6 +386,89 @@ private slots:
         QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
     }
 
+    // Veusz ControlResizableBox: a rect is resized by its corners, moved by
+    // its edges and rotated by the handle on its top edge
+    void dragShape() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("rect.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Set('width', '10cm')\nSet('height', '5cm')\n"
+                    "Add('rect', name='rect1', autoadd=False)\nTo('rect1')\n"
+                    "Set('xPos', [0.5])\nSet('yPos', [0.5])\n"
+                    "Set('width', [0.2])\nSet('height', [0.4])\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        QVERIFY(view->shapeBoxes().empty());
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        tree->setCurrentIndex(model->index(0, 0, model->index(0, 0, model->index(0, 0))));
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1/rect1"));
+        QCOMPARE(view->shapeBoxes().size(), size_t(1));
+        const feusz::render::ShapeBox box = view->shapeBoxes()[0];
+        const double cm = 720.0 / 25.4;
+
+        auto value = [&](const QString& name) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/rect1/") + name)
+                        e = p->itemWidget(*it, 1);
+            if (auto* l = qobject_cast<QLineEdit*>(e))
+                return l->text();
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        auto near = [&](const char* name, double expected) {
+            bool ok = false;
+            const double v = value(QLatin1String(name)).toDouble(&ok);
+            if (!ok || std::abs(v - expected) > 0.005)
+                qWarning() << name << value(QLatin1String(name));
+            return ok && std::abs(v - expected) <= 0.005;
+        };
+        auto drag = [&](QPointF from, QPointF to) {
+            QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+            QTest::mouseMove(view, view->viewPos(to).toPoint());
+            QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(to).toPoint());
+        };
+
+        // the bottom right corner, 1cm right and down: the top left stays
+        drag(box.corner(3), box.corner(3) + QPointF(cm, cm));
+        QTRY_VERIFY(value(QStringLiteral("width")) != QStringLiteral("0.2"));
+        QVERIFY(near("width", 0.3));
+        QVERIFY(near("height", 0.6));
+        QVERIFY(near("xPos", 0.55));
+        QVERIFY(near("yPos", 0.4));
+        QAction* undo = action(&w, QStringLiteral("&Undo adjust shape"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_COMPARE(value(QStringLiteral("width")), QStringLiteral("0.2"));
+
+        // the left edge, 1cm right: moved
+        const QPointF left = (box.corner(0) + box.corner(2)) / 2;
+        drag(left, left + QPointF(cm, 0));
+        QTRY_VERIFY(near("xPos", 0.6));
+        QVERIFY(near("yPos", 0.5));
+        QCOMPARE(value(QStringLiteral("width")), QStringLiteral("0.2"));
+        undo->trigger();
+        QTRY_COMPARE(value(QStringLiteral("xPos")), QStringLiteral("0.5"));
+
+        // the rotator, to the right of the centre: a quarter turn
+        drag(box.rotator(), box.center + QPointF(2 * cm, 0));
+        QTRY_COMPARE(value(QStringLiteral("rotate")), QStringLiteral("90"));
+        QTRY_COMPARE(view->shapeBoxes()[0].angle, 90.0);
+    }
+
     // Veusz controls FloatSlider and Notes
     void sliderAndNotes() {
         QTemporaryDir tmp;

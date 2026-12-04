@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/controls.h"
 
+#include "render/axis.h"
+
 #include <QString>
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 namespace feusz::render {
 
@@ -57,7 +60,63 @@ double AxisInverse::operator()(double p) const {
     return v0 + f * (v1 - v0);
 }
 
-QPointF LabelBox::position(QPointF point) const {
+bool Placement::setAxes(const Axis& xa, const Axis& ya) {
+    axes = true;
+    const auto inverse = [](const Axis& a, double p0, double p1, AxisInverse& inv) {
+        if (a.isFunction() || a.isBroken() || !a.unsupported().isEmpty() || p0 == p1)
+            return false;
+        const std::vector<double> v = a.plotterToData({p0, p1});
+        inv = {a.log(), p0, p1, v[0], v[1]};
+        return std::isfinite(v[0]) && std::isfinite(v[1]) && (!inv.log || (v[0] > 0 && v[1] > 0));
+    };
+    return inverse(xa, posn.left(), posn.right(), x) && inverse(ya, posn.bottom(), posn.top(), y);
+}
+
+namespace {
+
+constexpr double pi = 3.14159265358979323846;
+
+// (x, y) rotated clockwise on the page by `deg` degrees
+QPointF rotated(QPointF p, double deg) {
+    const double a = deg * pi / 180, s = std::sin(a), c = std::cos(a);
+    return {p.x() * c - p.y() * s, p.x() * s + p.y() * c};
+}
+
+} // namespace
+
+QPointF ShapeBox::corner(int i) const {
+    static constexpr int signs[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+    return center +
+           rotated(QPointF(signs[i][0] * size.width() * 0.5, signs[i][1] * size.height() * 0.5),
+                   angle);
+}
+
+QPointF ShapeBox::rotator() const {
+    return center + rotated(QPointF(0, -size.height() * 0.5), angle);
+}
+
+void ShapeBox::dragCorner(QPointF point, bool symmetric) {
+    const QPointF t = rotated(point - center, -angle); // (rotated back)
+    if (symmetric) {
+        size = QSizeF(std::abs(t.x() * 2), std::abs(t.y() * 2));
+        return;
+    }
+    // how far the corner moved in; the centre moves half as far, to the
+    // side the corner is on, so the other side stays
+    const double mdx = size.width() * 0.5 - std::abs(t.x());
+    const double mdy = size.height() * 0.5 - std::abs(t.y());
+    const QPointF d(0.5 * (t.x() < 0 ? 1 : -1) * mdx, 0.5 * (t.y() < 0 ? 1 : -1) * mdy);
+    center += rotated(d, angle);
+    size = QSizeF(size.width() - mdx, size.height() - mdy);
+}
+
+void ShapeBox::dragRotator(QPointF point) {
+    const QPointF d = point - center;
+    const double deg = std::fmod(std::atan2(d.y(), d.x()) * 180 / pi + 90 + 360, 360.0);
+    angle = std::round(deg * 100) / 100;
+}
+
+QPointF Placement::position(QPointF point) const {
     if (axes)
         return {x(point.x()), y(point.y())};
     return {(point.x() - posn.left()) / posn.width(),

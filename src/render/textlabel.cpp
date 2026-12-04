@@ -74,16 +74,7 @@ QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const Q
         ya->updateLocation(posn);
         xp = xa->dataToPlotter(xd->data);
         yp = ya->dataToPlotter(yd->data);
-        box.axes = true;
-        const auto inverse = [&](Axis& a, double p0, double p1, AxisInverse& inv) {
-            if (a.isFunction() || a.isBroken() || !a.unsupported().isEmpty())
-                return false;
-            const std::vector<double> v = a.plotterToData({p0, p1});
-            inv = {a.log(), p0, p1, v[0], v[1]};
-            return std::isfinite(v[0]) && std::isfinite(v[1]) && p0 != p1;
-        };
-        movable = movable && inverse(*xa, posn.left(), posn.right(), box.x) &&
-                  inverse(*ya, posn.bottom(), posn.top(), box.y);
+        movable = movable && box.setAxes(*xa, *ya);
     } else {
         for (double x : xd->data)
             xp.push_back(posn.left() + posn.width() * x);
