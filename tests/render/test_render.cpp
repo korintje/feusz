@@ -234,6 +234,55 @@ private slots:
         QVERIFY(std::abs(pos.x() - 0.5) < 1e-12 && std::abs(pos.y() - 0.5) < 1e-12);
     }
 
+    // Veusz ControlKey: the places a key snaps to, its settings when
+    // dropped, and its box
+    void keyControls() {
+        KeyBox k;
+        k.parent = QRectF(0, 0, 200, 100);
+        k.bounds = QRectF(150, 70, 40, 20);
+        k.textheight = 5;
+        QCOMPARE(k.place(QStringLiteral("left"), QStringLiteral("top")), QPointF(5, 5));
+        QCOMPARE(k.place(QStringLiteral("centre"), QStringLiteral("centre")), QPointF(80, 40));
+        QCOMPARE(k.place(QStringLiteral("right"), QStringLiteral("bottom")), QPointF(155, 75));
+        // within the tolerance of a place: its names, no manual fractions
+        auto s = k.settings(QRectF(157, 73, 40, 20), 5);
+        QCOMPARE(s.horzPosn, QStringLiteral("right"));
+        QCOMPARE(s.vertPosn, QStringLiteral("bottom"));
+        QCOMPARE(s.horzManual, 0.0);
+        s = k.settings(QRectF(4, 76, 40, 20), 5);
+        QCOMPARE(s.horzPosn, QStringLiteral("left"));
+        QCOMPARE(s.vertPosn, QStringLiteral("bottom"));
+        // elsewhere: manual, from the left and the bottom
+        QVERIFY(!k.snap(QRectF(100, 40, 40, 20), 5));
+        s = k.settings(QRectF(100, 40, 40, 20), 5);
+        QCOMPARE(s.horzPosn, QStringLiteral("manual"));
+        QCOMPARE(s.vertPosn, QStringLiteral("manual"));
+        QCOMPARE(s.horzManual, 0.5);
+        QCOMPARE(s.vertManual, 0.4);
+
+        Document doc;
+        QVERIFY(
+            loadCommandScript(doc, QStringLiteral("Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                                  "Add('graph', name='g', autoadd=True)\nTo('g')\n"
+                                                  "Add('xy', name='xy')\nTo('xy')\n"
+                                                  "Set('xData', [1, 2, 3])\n"
+                                                  "Set('yData', [1, 2, 3])\n"
+                                                  "Set('key', 'A line')\nTo('..')\n"
+                                                  "Add('key', name='k')\n"))
+                .ok);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(r.keyBoxes.size(), size_t(1));
+        const KeyBox& b = r.keyBoxes[0];
+        QCOMPARE(b.path, QStringLiteral("/p/g/k"));
+        QVERIFY(b.textheight > 0 && b.bounds.width() > 0 && b.bounds.height() > 0);
+        // where the default places it, and snapped there again
+        const QPointF at = b.place(QStringLiteral("right"), QStringLiteral("bottom"));
+        QVERIFY(std::abs(b.bounds.left() - at.x()) < 1e-9);
+        QVERIFY(std::abs(b.bounds.top() - at.y()) < 1e-9);
+        QVERIFY(b.parent.contains(b.bounds));
+        QCOMPARE(b.settings(b.bounds, 1).horzPosn, QStringLiteral("right"));
+    }
+
     // Veusz Distance.convertInverse(): back to the units of the setting
     void distancesInverse() {
         const double maxdim = 500;
