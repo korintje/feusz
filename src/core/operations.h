@@ -92,7 +92,9 @@ private:
 // (OperationWidgetMove / OperationWidgetMoveUpDown).
 class OperationWidgetMove final : public Operation {
 public:
-    OperationWidgetMove(QString path, QString newParentPath, int newIndex);
+    // `newName`: the widget renamed as it moves (Veusz moveChild() on a
+    // name clash), if not empty
+    OperationWidgetMove(QString path, QString newParentPath, int newIndex, QString newName = {});
     QString description() const override;
     QVariant apply(Document& doc) override; // returns new path
     void revert(Document& doc) override;
@@ -101,6 +103,8 @@ private:
     QString m_path;
     QString m_newParentPath;
     int m_newIndex;
+    QString m_newName;
+    QString m_oldName;
     QString m_oldParentPath;
     int m_oldIndex = -1;
     QString m_movedPath;
@@ -201,6 +205,11 @@ class OperationMultiple final : public Operation {
 public:
     explicit OperationMultiple(QString descr);
     void add(std::unique_ptr<Operation> op) { m_ops.push_back(std::move(op)); }
+    // an operation already applied to the document (Document batches)
+    void addApplied(std::unique_ptr<Operation> op) {
+        m_ops.push_back(std::move(op));
+        m_applied = m_ops.size();
+    }
     bool isEmpty() const { return m_ops.empty(); }
     QString description() const override { return m_descr; }
     QVariant apply(Document& doc) override;

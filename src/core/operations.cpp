@@ -142,8 +142,10 @@ void OperationWidgetRename::revert(Document& doc) {
 // --------------------------------------------------------------------------
 // OperationWidgetMove
 
-OperationWidgetMove::OperationWidgetMove(QString path, QString newParentPath, int newIndex)
-    : m_path(std::move(path)), m_newParentPath(std::move(newParentPath)), m_newIndex(newIndex) {}
+OperationWidgetMove::OperationWidgetMove(QString path, QString newParentPath, int newIndex,
+                                         QString newName)
+    : m_path(std::move(path)), m_newParentPath(std::move(newParentPath)), m_newIndex(newIndex),
+      m_newName(std::move(newName)) {}
 
 QString OperationWidgetMove::description() const { return QStringLiteral("move"); }
 
@@ -159,12 +161,17 @@ QVariant OperationWidgetMove::apply(Document& doc) {
         if (p == w)
             throw Error(QStringLiteral("Cannot move a widget into itself"));
     Widget* oldParent = w->parent();
-    if (newParent != oldParent && newParent->child(w->name()))
-        throw Error(QStringLiteral("Widget '%1' already exists")
-                        .arg(joinPath(newParent->path(), w->name())));
+    const QString name = m_newName.isEmpty() ? w->name() : m_newName;
+    const Widget* clash = newParent->child(name);
+    if (clash && clash != w)
+        throw Error(
+            QStringLiteral("Widget '%1' already exists").arg(joinPath(newParent->path(), name)));
 
     m_oldParentPath = oldParent->path();
     m_oldIndex = oldParent->childIndex(w);
+    m_oldName = w->name();
+    if (name != m_oldName)
+        w->rename(name); // (the name must be free in the old parent too)
     std::unique_ptr<Widget> taken = oldParent->takeChild(w);
     Widget* moved = newParent->insertChild(std::move(taken), m_newIndex);
     m_movedPath = moved->path();
@@ -175,7 +182,9 @@ void OperationWidgetMove::revert(Document& doc) {
     Widget* w = doc.resolveWidget(nullptr, m_movedPath);
     Widget* oldParent = doc.resolveWidget(nullptr, m_oldParentPath);
     std::unique_ptr<Widget> taken = w->parent()->takeChild(w);
-    oldParent->insertChild(std::move(taken), m_oldIndex);
+    Widget* back = oldParent->insertChild(std::move(taken), m_oldIndex);
+    if (back->name() != m_oldName)
+        back->rename(m_oldName);
 }
 
 // --------------------------------------------------------------------------

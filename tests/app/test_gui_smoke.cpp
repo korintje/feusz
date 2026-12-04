@@ -42,6 +42,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -1531,6 +1532,84 @@ private slots:
         QVERIFY2(out->toPlainText().startsWith(QLatin1String("Reloaded (3)")),
                  qPrintable(out->toPlainText()));
         QCOMPARE(doc.dataset(QStringLiteral("x"))->size(), 3);
+    }
+
+    // Veusz TreeEditDock widget actions: copy and paste (Veusz' clipboard
+    // format), cut, move up and down, hide and show, images pasted as
+    // image widgets; actions enabled as in Veusz
+    void widgetEditActions() {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        const auto action = [&](const char* name) {
+            auto* a = w.findChild<QAction*>(QLatin1String(name));
+            if (!a)
+                qFatal("no action %s", name);
+            return a;
+        };
+        const QModelIndex root = model->index(0, 0);
+        const auto page = [&] { return model->index(0, 0, root); };
+        const auto child = [&](const QModelIndex& parent, int row) {
+            return model->index(row, 0, parent);
+        };
+        const auto name = [&](const QModelIndex& i) { return i.data().toString(); };
+
+        // the root: nothing to copy, nowhere to paste a graph
+        tree->setCurrentIndex(root);
+        QVERIFY(!action("EditCopy")->isEnabled());
+        QVERIFY(!action("EditCut")->isEnabled());
+        QVERIFY(!action("EditMoveup")->isEnabled());
+
+        // copy graph1, paste: graph2 on the page
+        tree->setCurrentIndex(child(page(), 0));
+        QCOMPARE(name(tree->currentIndex()), QStringLiteral("graph1"));
+        QVERIFY(action("EditHide")->isEnabled());
+        QVERIFY(!action("EditShow")->isEnabled());
+        action("EditCopy")->trigger();
+        const QMimeData* data = QApplication::clipboard()->mimeData();
+        QVERIFY(data->hasFormat(QStringLiteral("text/x-vnd.veusz-widget-3")));
+        QVERIFY(QString::fromUtf8(data->data(QStringLiteral("text/x-vnd.veusz-widget-3")))
+                    .startsWith(QLatin1String("1\ngraph\n'graph1'\n'/page1/graph1'\n")));
+        QVERIFY(action("EditPaste")->isEnabled());
+        tree->setCurrentIndex(root);
+        QVERIFY(!action("EditPaste")->isEnabled()); // (a graph needs a page)
+        tree->setCurrentIndex(child(page(), 0));
+        action("EditPaste")->trigger();
+        QCOMPARE(name(tree->currentIndex()), QStringLiteral("graph2"));
+        QCOMPARE(model->rowCount(page()), 2);
+        QCOMPARE(model->rowCount(child(page(), 1)), 2); // (its axes)
+
+        // move graph2 up, before graph1; then down again
+        action("EditMoveup")->trigger();
+        QCOMPARE(name(child(page(), 0)), QStringLiteral("graph2"));
+        QCOMPARE(name(tree->currentIndex()), QStringLiteral("graph2"));
+        action("EditMovedown")->trigger();
+        QCOMPARE(name(child(page(), 1)), QStringLiteral("graph2"));
+
+        // hide and show
+        action("EditHide")->trigger();
+        QVERIFY(action("EditShow")->isEnabled());
+        QVERIFY(!action("EditHide")->isEnabled());
+        action("EditShow")->trigger();
+        QVERIFY(action("EditHide")->isEnabled());
+
+        // cut: gone, and on the clipboard
+        action("EditCut")->trigger();
+        QCOMPARE(model->rowCount(page()), 1);
+        QVERIFY(QString::fromUtf8(QApplication::clipboard()->mimeData()->data(
+                                      QStringLiteral("text/x-vnd.veusz-widget-3")))
+                    .startsWith(QLatin1String("1\ngraph\n'graph2'\n")));
+
+        // a bitmap on the clipboard: an embedded image widget
+        QImage image(4, 3, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QApplication::clipboard()->setImage(image);
+        tree->setCurrentIndex(page());
+        QVERIFY(action("EditPaste")->isEnabled());
+        action("EditPaste")->trigger();
+        QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric
