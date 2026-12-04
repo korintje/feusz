@@ -90,8 +90,7 @@ public:
     void add(Item item);
     void fillPath(const QPainterPath& path, const QColor& color);
     void strokePath(const QPainterPath& path, const Stroke& stroke);
-    void drawPath(const QPainterPath& path, std::optional<Fill> fill,
-                  std::optional<Stroke> stroke);
+    void drawPath(const QPainterPath& path, std::optional<Fill> fill, std::optional<Stroke> stroke);
     void drawText(TextItem text) { add(std::move(text)); }
     void drawImage(const QImage& image, const QRectF& target, bool smooth);
     void beginClip(const QPainterPath& path);
@@ -104,10 +103,33 @@ public:
     // The innermost clip still open, or nullptr
     const QPainterPath* currentClip() const { return m_clips.empty() ? nullptr : &m_clips.back(); }
 
+    // The widget (by its path) drawing the items added from now on, until
+    // the matching popOwner(); owners nest. Views find the widget drawn
+    // at a point with it (painter.h widgetAt()).
+    void pushOwner(const QString& path);
+    void popOwner();
+    // The path of the widget that drew item `i` (empty if none was set)
+    QString ownerOf(size_t i) const;
+
 private:
     QSizeF m_size;
     std::vector<Item> m_items;
     std::vector<QPainterPath> m_clips; // open clips, outermost first
+    std::vector<QString> m_owners;     // distinct owners
+    std::vector<int> m_ownerStack;     // indices into m_owners
+    std::vector<int> m_itemOwners;     // per item: index into m_owners, or -1
+};
+
+// Sets the owner of a display list's items for a scope
+class OwnerScope {
+public:
+    OwnerScope(DisplayList& list, const QString& path) : m_list(list) { list.pushOwner(path); }
+    ~OwnerScope() { m_list.popOwner(); }
+    OwnerScope(const OwnerScope&) = delete;
+    OwnerScope& operator=(const OwnerScope&) = delete;
+
+private:
+    DisplayList& m_list;
 };
 
 } // namespace feusz::render

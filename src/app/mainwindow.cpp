@@ -1,32 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mainwindow.h"
 
-#include "databrowser.h"
-#include "pageview.h"
-#include "propertyeditor.h"
-#include "widgettreemodel.h"
-
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #include "core/widget.h"
+#include "databrowser.h"
+#include "pageview.h"
+#include "propertyeditor.h"
 #include "render/export.h"
+#include "widgettreemodel.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "python/runtime.h"
 #endif
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QSaveFile>
-#include <QDockWidget>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QSaveFile>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
@@ -149,14 +148,14 @@ void MainWindow::createActions() {
     edit->addSeparator();
     m_rename = edit->addAction(tr("Re&name..."), QKeySequence(Qt::Key_F2), this,
                                &MainWindow::renameSelected);
-    m_delete = edit->addAction(tr("&Delete"), QKeySequence::Delete, this,
-                               &MainWindow::deleteSelected);
+    m_delete =
+        edit->addAction(tr("&Delete"), QKeySequence::Delete, this, &MainWindow::deleteSelected);
 
     QMenu* insert = menuBar()->addMenu(tr("&Insert"));
     QToolBar* toolbar = addToolBar(tr("Insert"));
     toolbar->setObjectName(QStringLiteral("InsertToolbar"));
-    const QStringList toolbarTypes = {QStringLiteral("page"), QStringLiteral("graph"),
-                                      QStringLiteral("xy"), QStringLiteral("function"),
+    const QStringList toolbarTypes = {QStringLiteral("page"),  QStringLiteral("graph"),
+                                      QStringLiteral("xy"),    QStringLiteral("function"),
                                       QStringLiteral("label"), QStringLiteral("key")};
     for (const InsertGroup& g : insertGroups()) {
         QMenu* sub = insert->addMenu(tr(g.title));
@@ -164,8 +163,8 @@ void MainWindow::createActions() {
             const WidgetTypeSpec* t = Spec::veusz()->widgetType(type);
             if (!t || !t->allowUserCreation)
                 continue;
-            QAction* a = sub->addAction(tr("Add %1").arg(type), this,
-                                        [this, type] { insertWidget(type); });
+            QAction* a =
+                sub->addAction(tr("Add %1").arg(type), this, [this, type] { insertWidget(type); });
             a->setData(type);
             a->setToolTip(t->description);
             a->setStatusTip(t->description);
@@ -205,6 +204,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
 
     m_pageView = new PageView(m_doc.get(), this);
     setCentralWidget(m_pageView);
+    connect(m_pageView, &PageView::widgetClicked, this, &MainWindow::selectPath);
     createDocks();
     m_tree->expandAll();
     connect(m_doc.get(), &Document::historyChanged, this, &MainWindow::updateActions);
@@ -215,8 +215,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
 }
 
 void MainWindow::updateTitle() {
-    const QString name =
-        m_filename.isEmpty() ? tr("Untitled") : QFileInfo(m_filename).fileName();
+    const QString name = m_filename.isEmpty() ? tr("Untitled") : QFileInfo(m_filename).fileName();
     setWindowTitle(tr("%1[*] - Feusz").arg(name));
     setWindowModified(m_doc->isModified());
 }
@@ -290,7 +289,8 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
 
 bool MainWindow::saveFile(const QString& filename) {
     QSaveFile f(filename);
-    if (!f.open(QIODevice::WriteOnly) || f.write(documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8()) < 0 ||
+    if (!f.open(QIODevice::WriteOnly) ||
+        f.write(documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8()) < 0 ||
         !f.commit()) {
         QMessageBox::warning(this, tr("Save document"),
                              tr("Could not save %1:\n%2").arg(filename, f.errorString()));
@@ -325,8 +325,8 @@ bool MainWindow::save() {
 
 bool MainWindow::saveAs() {
     const QString suggested = suggestedSaveName(m_filename);
-    QString fn = QFileDialog::getSaveFileName(this, tr("Save document"), suggested,
-                                              documentFilter());
+    QString fn =
+        QFileDialog::getSaveFileName(this, tr("Save document"), suggested, documentFilter());
     if (fn.isEmpty())
         return false;
     if (QFileInfo(fn).suffix().isEmpty())
@@ -452,6 +452,7 @@ void MainWindow::onSelectionChanged() {
     if (!page && !m_doc->root()->children().empty())
         page = m_doc->root()->children().front().get();
     m_pageView->setPagePath(page ? page->path() : QString());
+    m_pageView->setSelectedPath(path);
     updateActions();
 }
 
@@ -470,8 +471,9 @@ void MainWindow::exportDialog() {
     const QFileInfo doc(m_filename);
     const QString base = m_filename.isEmpty() ? tr("untitled") : doc.completeBaseName();
     const QString dir = m_filename.isEmpty() ? QString() : doc.absolutePath();
-    const QString filters = tr("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;"
-                               "BMP image (*.bmp);;TIFF image (*.tif *.tiff)");
+    const QString filters =
+        tr("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;"
+           "BMP image (*.bmp);;TIFF image (*.tif *.tiff)");
     const QString filename = QFileDialog::getSaveFileName(
         this, tr("Export page"), QDir(dir).filePath(base + QLatin1Char('.') + lastSuffix), filters);
     if (filename.isEmpty())
@@ -499,7 +501,9 @@ void MainWindow::updateActions() {
         a->setEnabled(insertionParent(a->data().toString()) != nullptr);
 }
 
-void MainWindow::showError(const QString& msg) { statusBar()->showMessage(msg, 8000); }
+void MainWindow::showError(const QString& msg) {
+    statusBar()->showMessage(msg, 8000);
+}
 
 void MainWindow::about() {
     QMessageBox::about(
