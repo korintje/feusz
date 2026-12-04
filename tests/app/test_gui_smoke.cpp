@@ -1617,6 +1617,29 @@ private slots:
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
     }
 
+    // Veusz file.new.*: a page holding the kind of graph chosen, the
+    // first two levels selected; file.reload enabled for a saved file
+    void newDocumentKinds() {
+        MainWindow w;
+        QVERIFY(!w.findChild<QAction*>(QStringLiteral("FileReload"))->isEnabled());
+        const std::pair<const char*, const char*> kinds[] = {{"graph", "/page1/graph1"},
+                                                             {"polar", "/page1/polar1"},
+                                                             {"ternary", "/page1/ternary1"},
+                                                             {"graph3d", "/page1/scene3d1"}};
+        for (const auto& [mode, selected] : kinds) {
+            w.findChild<QAction*>(QStringLiteral("FileNew.") + QLatin1String(mode))->trigger();
+            QVERIFY(!w.document()->isModified());
+            QVERIFY(!w.document()->canUndo());
+            QCOMPARE(w.selectedWidgetPath(), QString::fromLatin1(selected));
+        }
+        QVERIFY(w.document()->resolveWidget(nullptr, QStringLiteral("/page1/scene3d1/graph3d1")));
+
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("a.vsz"));
+        QVERIFY(w.saveFile(file));
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("FileReload"))->isEnabled());
+    }
+
     // Veusz StylesheetDialog: the groups listed, the settings of the one
     // chosen shown for editing; saved and loaded again (.vst)
     void stylesheetDialog() {

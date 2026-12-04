@@ -37,6 +37,9 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
+    Document* document() const { return m_doc.get(); }
+    // path of the widget selected in the tree ("" for none)
+    QString selectedWidgetPath() const;
     // Plan §7.1: Save writes only .fsz files in place; for other files
     // (Veusz' .vsz and .vszh5) it asks, suggesting this .fsz name.
     static bool savesInPlace(const QString& filename);
@@ -74,7 +77,9 @@ private:
     void setDocument(std::unique_ptr<Document> doc);
     void createDocks();
     void createActions();
-    void newDocument();
+    // Veusz makeDefaultDoc(): a page holding a "graph", "polar",
+    // "ternary" or "graph3d" (in a 3D scene)
+    void newDocument(const QString& mode = QStringLiteral("graph"));
     void openDialog();
     void exportDialog();
     bool save();
@@ -103,6 +108,8 @@ private:
     int shownPage() const;
     void onSelectionChanged();
     void updateActions();
+    // Veusz slotFileReload(): the document read again from its file
+    void reloadFile();
     void showError(const QString& msg);
     void about();
 
@@ -125,6 +132,7 @@ private:
     QString m_filename;
 
     QAction* m_undo = nullptr;
+    QAction* m_fileReload = nullptr;
     QAction* m_redo = nullptr;
     QAction* m_delete = nullptr;
     QAction* m_rename = nullptr;
