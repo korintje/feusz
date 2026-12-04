@@ -72,6 +72,11 @@ public:
     // where handle `i` of `box` is (points): 0 and 1 its ends, 2 and 3
     // its range's, 15 view pixels off the line (above or right of it)
     QPointF axisHandle(const render::AxisBox& box, int i) const;
+    // Veusz ControlSceneRotation: the selected 3D scene's box, as rotated
+    // so far, and its controls (view coordinates; 16 pixels square, mode
+    // 0 to 3 as SceneBox::rotate()) along its top left
+    std::optional<render::SceneBox> sceneBox() const;
+    QRectF sceneControl(int mode) const;
 
     // How the page's size follows the view's
     enum class Fit { None, Page, Width, Height };
@@ -108,7 +113,8 @@ private:
     // corner, 10 to move and 11 to rotate the shape box `*item` (into
     // m_shapes), 12 to move the key box `*item` (into m_keys), 13 to
     // move the line `*item` (into m_lines), 14 and 15 for its ends, 16
-    // to 19 for the selected axis' handles 0 to 3, 20 for its line, or -1
+    // to 19 for the selected axis' handles 0 to 3, 20 for its line, 21 to
+    // 24 for the selected scene's rotation controls, or -1
     int handleAt(QPointF pos, int* item = nullptr) const;
     // Veusz BoxShape.updateControlItem(): the shape as `moved`
     void applyShape(const render::ShapeBox& moved);
@@ -119,6 +125,7 @@ private:
     // Veusz Axis.updateControlItem()
     void applyAxis(const render::AxisBox& moved);
     void resetAxis(const render::AxisBox& box, int handle);
+    const render::SceneBox* selectedScene() const;
     const render::AxisBox* selectedAxis() const;
     // how near (points) a key's corner snaps to a place: 10 view pixels
     double keySnap() const { return 10 / scale(); }
@@ -147,7 +154,10 @@ private:
     std::vector<render::LineBox> m_lines;
     render::LineBox m_dragLine; // the line so far
     std::vector<render::AxisBox> m_axes;
-    render::AxisBox m_dragAxis;   // the axis so far
+    render::AxisBox m_dragAxis; // the axis so far
+    std::vector<render::SceneBox> m_scenes;
+    render::SceneBox m_dragScene; // the scene so far
+    QPointF m_lastPos;            // (view) the mouse when last moved
     int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
     render::ShapeBox m_dragShape; // the shape so far
     int m_drag = -1;              // handle dragged (handleAt()), or -1

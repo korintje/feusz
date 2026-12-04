@@ -5,6 +5,7 @@
 // recording into the display list.
 #pragma once
 
+#include "render/controls.h"
 #include "render/displaylist.h"
 
 #include <QRectF>
@@ -20,7 +21,9 @@ class Context;
 
 // Veusz Scene3D.draw(): the scene `scene` in `bounds` (its parent's bounds
 // less its margins). Returns what Feusz could not draw.
-QStringList drawScene3D(Context& ctx, DisplayList& out, const Widget& scene,
-                        const QRectF& bounds);
+// `control` (if given) gets what rotating it by dragging needs (Veusz
+// ControlSceneRotation).
+QStringList drawScene3D(Context& ctx, DisplayList& out, const Widget& scene, const QRectF& bounds,
+                        SceneBox* control = nullptr);
 
 } // namespace feusz::render

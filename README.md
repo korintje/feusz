@@ -16,8 +16,9 @@ runtime.
 > expression datasets, histograms, filtered datasets, Veusz' dataset plugins
 > and custom definitions, an embedded Python that runs documents written as
 > Python programs, and a GUI shell exist (clicking the page selects the
-> widget drawn there; graphs, labels, shapes, lines, keys and axes are moved and resized by
-> dragging; pages can be zoomed and paged through). Rendering has begun: pages
+> widget drawn there; graphs, labels, shapes, lines, keys and axes are
+> moved and resized by dragging, as are pages, and 3D scenes rotated;
+> pages can be zoomed and paged through). Rendering has begun: pages
 > are drawn into display lists, shown in the GUI and exported to PDF,
 > SVG and bitmaps; so far pages, grids, graph frames, text, numeric
 > axes, xy plots (markers, lines, fills, error bars, coloured and sized

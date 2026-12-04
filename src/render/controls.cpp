@@ -2,6 +2,7 @@
 #include "render/controls.h"
 
 #include "render/axis.h"
+#include "render/threed/mmaths.h"
 
 #include <QString>
 
@@ -215,6 +216,67 @@ AxisBox::Range AxisBox::range(double pixel) const {
 int AxisBox::resetSetting(int handle) const {
     const int reset = handle == 2 ? 0 : 1;
     return inverse(minzoom) > inverse(maxzoom) ? 1 - reset : reset;
+}
+
+namespace {
+
+threed::Mat4 mat4(const std::array<double, 16>& a) {
+    threed::Mat4 m;
+    for (unsigned i = 0; i < 16; ++i)
+        m(i / 4, i % 4) = a[i];
+    return m;
+}
+
+} // namespace
+
+std::array<QPointF, 8> SceneBox::corners() const {
+    const threed::Mat4 comb = mat4(camM) * mat4(rotM);
+    threed::Mat3 screen;
+    for (unsigned i = 0; i < 9; ++i)
+        screen(i / 3, i % 3) = screenM[i];
+    std::array<QPointF, 8> out;
+    for (unsigned i = 0; i < 8; ++i) {
+        const threed::Vec4 v(i % 2 ? 0.5 : -0.5, i / 2 % 2 ? 0.5 : -0.5, i / 4 ? 0.5 : -0.5, 1);
+        const threed::Vec2 sp = threed::projVecToScreen(screen, threed::vec4to3(comb * v));
+        out[i] = QPointF(sp(0), sp(1));
+    }
+    return out;
+}
+
+void SceneBox::rotate(QPointF delta, int mode, bool ctrl) {
+    if (delta.isNull())
+        return;
+    const double r = pi / 180;
+    threed::Mat4 d;
+    switch (mode) {
+    case 0:
+        d = ctrl ? threed::rotate3M4(-delta.x() * r, 0, -delta.y() * r)
+                 : threed::rotate3M4(-delta.y() * r, -delta.x() * r, 0);
+        break;
+    case 1:
+        d = threed::rotate3M4(-delta.y() * r, 0, 0);
+        break;
+    case 2:
+        d = threed::rotate3M4(0, -delta.x() * r, 0);
+        break;
+    default:
+        d = threed::rotate3M4(0, 0, -delta.x() * r);
+    }
+    const threed::Mat4 m = d * mat4(rotM);
+    for (unsigned i = 0; i < 16; ++i)
+        rotM[i] = m(i / 4, i % 4);
+}
+
+std::array<double, 3> SceneBox::angles() const {
+    const threed::Mat4 m = mat4(rotM);
+    // (atan2 for the quadrants; for y the larger denominator)
+    const double tz = std::atan2(m(1, 0), m(0, 0));
+    const double tx = std::atan2(m(2, 1), m(2, 2));
+    const double sz = std::sin(tz), cz = std::cos(tz);
+    const double ty = std::abs(cz) > std::abs(sz) ? std::atan2(-m(2, 0), m(0, 0) / cz)
+                                                  : std::atan2(-m(2, 0), m(1, 0) / sz);
+    const auto deg = [](double a) { return std::round(a * 180 / pi * 10) / 10; };
+    return {deg(tx), deg(ty), deg(tz)};
 }
 
 QPointF KeyBox::place(const QString& h, const QString& v) const {
