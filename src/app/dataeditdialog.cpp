@@ -12,6 +12,7 @@
 #include "datacreatedialog.h"
 #include "filterdialog.h"
 #include "histodatadialog.h"
+#include "plugindialog.h"
 #include "render/data2d.h"
 
 #include <QAbstractTableModel>
@@ -595,7 +596,8 @@ DataEditDialog::~DataEditDialog() = default;
 
 bool DataEditDialog::canRecreate(const Document& doc, const QString& name) {
     return DataCreateDialog::canReEdit(doc, name) || DataCreate2DDialog::canReEdit(doc, name) ||
-           HistoDataDialog::canReEdit(doc, name) || FilterDialog::canReEdit(doc, name);
+           HistoDataDialog::canReEdit(doc, name) || FilterDialog::canReEdit(doc, name) ||
+           !PluginDialog::pluginOf(doc, name).isEmpty();
 }
 
 void DataEditDialog::selectDatasets(const QStringList& names) {

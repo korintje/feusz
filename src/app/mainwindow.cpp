@@ -18,6 +18,7 @@
 #include "histodatadialog.h"
 #include "importdialog.h"
 #include "pageview.h"
+#include "plugindialog.h"
 #include "propertyeditor.h"
 #include "render/export.h"
 #include "widgettreemodel.h"
@@ -236,6 +237,37 @@ void MainWindow::createActions() {
 
     // Veusz MainWindow data menu
     QMenu* dataMenu = menuBar()->addMenu(tr("&Data"));
+    // Veusz definePlugins(): the dataset plugins in submenus by their menu
+    // paths (read when first shown: this starts Python)
+    QMenu* opsMenu = dataMenu->addMenu(tr("&Operations"));
+    opsMenu->setObjectName(QStringLiteral("DataOps"));
+    connect(opsMenu, &QMenu::aboutToShow, this, [this, opsMenu] {
+        if (!opsMenu->isEmpty())
+            return;
+        QString error;
+        const auto& plugins = PluginDialog::plugins(&error);
+        if (plugins.empty()) {
+            opsMenu->addAction(error.isEmpty() ? tr("(none)") : error)->setEnabled(false);
+            return;
+        }
+        for (const auto& plugin : plugins) {
+            QMenu* menu = opsMenu;
+            for (qsizetype i = 0; i + 1 < plugin.menu.size(); ++i) {
+                QMenu* sub = nullptr;
+                for (QAction* a : menu->actions())
+                    if (a->menu() && a->text() == plugin.menu[i])
+                        sub = a->menu();
+                menu = sub ? sub : menu->addMenu(plugin.menu[i]);
+            }
+            QString text = plugin.menu.value(plugin.menu.size() - 1, plugin.name);
+            if (plugin.hasParameters)
+                text += QStringLiteral("…");
+            QAction* a =
+                menu->addAction(text, this, [this, name = plugin.name] { showPluginDialog(name); });
+            a->setObjectName(QStringLiteral("DataOps.") + plugin.menu.join(QLatin1Char('.')));
+            a->setStatusTip(plugin.descriptionShort);
+        }
+    });
     QAction* importAction = dataMenu->addAction(tr("&Import…"), QKeySequence(tr("Ctrl+I")), this,
                                                 &MainWindow::showImportDialog);
     importAction->setObjectName(QStringLiteral("DataImport"));
@@ -283,6 +315,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<DataCreate2DDialog*>();
     delete findChild<HistoDataDialog*>();
     delete findChild<FilterDialog*>();
+    delete findChild<PluginDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)
@@ -514,6 +547,42 @@ void MainWindow::recreateDataset(const QString& dataset) {
         showHistogramDialog(dataset);
     else if (FilterDialog::canReEdit(*m_doc, dataset))
         showFilterDialog(dataset);
+    else if (const QString plugin = PluginDialog::pluginOf(*m_doc, dataset); !plugin.isEmpty())
+        showPluginDialog(plugin, dataset);
+}
+
+void MainWindow::showPluginDialog(const QString& plugin, const QString& dataset) {
+    // Veusz handlePlugin(): a dialog, or run at once if the plugin has no
+    // fields
+    const PluginDialog::Info* info = PluginDialog::plugin(plugin);
+    if (!info) {
+        QString error;
+        PluginDialog::plugins(&error);
+        QMessageBox::warning(this, tr("Error in %1").arg(plugin),
+                             error.isEmpty() ? tr("Cannot find dataset plugin '%1'").arg(plugin)
+                                             : error);
+        return;
+    }
+    if (!info->hasParameters && dataset.isEmpty()) {
+        const QString status = PluginDialog::run(this, *m_doc, plugin, {});
+        if (!status.isEmpty())
+            statusBar()->showMessage(status, 3000);
+        return;
+    }
+    auto* d = findChild<PluginDialog*>();
+    if (d && d->pluginName() != plugin) {
+        delete d;
+        d = nullptr;
+    }
+    if (!d) {
+        d = new PluginDialog(m_doc.get(), *info, this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (!dataset.isEmpty())
+        d->reEdit(dataset);
+    d->show();
+    d->raise();
+    d->activateWindow();
 }
 
 void MainWindow::showFilterDialog(const QString& dataset) {
