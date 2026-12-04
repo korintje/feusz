@@ -30,6 +30,12 @@ QString widgetSaveText(const Widget& widget, bool saveAll = false);
 // saved file, if given.
 QString dataSaveText(const Document& doc, const QString& saveDir = {});
 
+// Veusz Evaluate.saveCustomDefinitions(): AddCustom() commands for the
+// custom definitions (imports, definitions, colors, colormaps)
+QString customsSaveText(const Document& doc);
+// Veusz Evaluate.saveCustomFile(): a file of the custom definitions
+QString customsFileText(const Document& doc);
+
 // Complete document file text. `generator` names the writing program in
 // the header comment.
 QString documentSaveText(const Document& doc, const QString& saveDir = {});

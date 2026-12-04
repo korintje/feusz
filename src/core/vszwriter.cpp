@@ -132,18 +132,34 @@ QString dataSaveText(const Document& doc, const QString& saveDir) {
         if (isCustom(stmt))
             emitStatement(stmt);
 
+    text += customsSaveText(doc);
+    return text;
+}
+
+QString customsSaveText(const Document& doc) {
     // Veusz Evaluate.saveCustomDefinitions()
     using Kind = Document::CustomKind;
     const std::pair<Kind, const char*> kinds[] = {{Kind::Import, "import"},
                                                   {Kind::Definition, "definition"},
                                                   {Kind::Color, "color"},
                                                   {Kind::Colormap, "colormap"}};
+    QString text;
     for (const auto& [kind, ctype] : kinds)
         for (const auto& [name, value] : doc.customs(kind))
             text += QStringLiteral("AddCustom(%1, %2, %3)\n")
                         .arg(pyReprString(QString::fromLatin1(ctype)), pyReprString(name),
                              pyRepr(value));
     return text;
+}
+
+QString customsFileText(const Document& doc) {
+    // Veusz Evaluate.saveCustomFile() and Document._writeFileHeader()
+    return QStringLiteral("# Feusz custom definitions (version %1)\n# Saved at %2\n\n")
+               .arg(QCoreApplication::applicationVersion().isEmpty()
+                        ? QStringLiteral("dev")
+                        : QCoreApplication::applicationVersion(),
+                    QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)) +
+           customsSaveText(doc);
 }
 
 } // namespace feusz

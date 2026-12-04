@@ -122,6 +122,13 @@ private:
     std::unique_ptr<Impl> d;
 };
 
+// Veusz OperationLoadStyleSheet / OperationLoadCustom: the commands of
+// `text` run on `doc`, keeping what it has, as one undo step `descr`.
+// Only calls with literal arguments are run (never Python); commands
+// Feusz cannot carry out are errors. Throws feusz::Error (the document
+// is then unchanged).
+void runCommandsOnDocument(Document& doc, const QString& text, const QString& descr);
+
 // Replace the contents of `doc` with the commands of a script. On
 // failure the document is left empty. The undo history is cleared and
 // the document is marked unmodified. Files to import are looked up in
