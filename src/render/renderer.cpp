@@ -66,7 +66,8 @@ public:
     RenderResult finish() {
         while (m_out.openClips() > 0)
             m_out.endClip();
-        return {std::move(m_out), QStringList(m_skipped.begin(), m_skipped.end())};
+        return {std::move(m_out), QStringList(m_skipped.begin(), m_skipped.end()),
+                std::move(m_boxes)};
     }
 
     // Veusz Widget.draw(): the widget, then its children in reverse order
@@ -78,6 +79,10 @@ public:
         const OwnerScope owner(m_out, w.path());
         const QString type = w.typeName();
         Bounds bounds = parent;
+        // Veusz graph.py, grid.py, nonorthgraph.py, scene3d.py: margin boxes
+        if (type == QLatin1String("graph") || type == QLatin1String("grid") ||
+            type == QLatin1String("scene3d") || isNonOrthGraph(w))
+            m_boxes.push_back({w.path(), withMargins(w.settings(), parent), parent});
         if (type == QLatin1String("page")) {
             findAxisRanges(w);
             bounds = drawPage(w);
@@ -821,6 +826,7 @@ private:
 
     Context m_ctx;
     DisplayList m_out;
+    std::vector<MarginBox> m_boxes;
     std::set<QString> m_skipped;
     std::map<const Widget*, std::unique_ptr<Axis>> m_axes;
     std::map<const Widget*, QString> m_unknownRange;
