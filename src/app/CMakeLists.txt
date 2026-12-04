@@ -10,6 +10,7 @@ add_library(feusz_gui STATIC
     histodatadialog.h histodatadialog.cpp
     filterdialog.h filterdialog.cpp
     plugindialog.h plugindialog.cpp
+    reloaddialog.h reloaddialog.cpp
     dataeditdialog.h dataeditdialog.cpp
     importdialog.h importdialog.cpp
     importtreemodel.h importtreemodel.cpp

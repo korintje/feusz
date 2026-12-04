@@ -16,6 +16,7 @@
 // else (variables, loops, imports, expressions) is rejected as needing
 // trusted Python execution, which arrives with the embedded runtime.
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -108,6 +109,9 @@ public:
     void finish(LoadResult& result);
     // After a failure: leave the document empty.
     void abort();
+    // Values the last ImportFile() could not convert, by dataset name
+    // (Veusz OperationDataImport.outinvalids)
+    const QHash<QString, int>& invalidConversions() const;
 
     // Commands a Python document can call (Veusz' safe, import and
     // unsafe commands).

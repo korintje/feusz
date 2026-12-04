@@ -14,6 +14,7 @@
 #include "core/operations.h"
 #include "core/pyrepr.h"
 #include "core/readfits.h"
+#include "core/reload.h"
 #include "core/readhdf5.h"
 #include "core/simpleread.h"
 #include "core/vszreader.h"
@@ -183,6 +184,72 @@ private slots:
 
         QCOMPARE(readTextFile(dat, QStringLiteral("utf_8"), 3), QStringLiteral("1 2"));
         QCOMPARE(readTextFile(dat), QStringLiteral("1 2\n3 x\n"));
+    }
+
+    // Veusz Document.reloadLinkedDatasets(): linked datasets read again
+    // with their tags; unlinked datasets with the same names kept;
+    // conversion errors counted; one undo step; a missing file reported
+    void reloadLinked() {
+        QTemporaryDir tmp;
+        const QString dat = tmp.filePath(QStringLiteral("a.dat"));
+        const auto write = [&](const char* text) {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(text);
+        };
+        write("1 2\n3 4\n");
+        Document doc;
+        CommandInterface ci(doc);
+        ci.ImportFile(dat, QStringLiteral("x y"), false, true);
+        ci.SetData(QStringLiteral("u"), QVariantList{9.0});
+        doc.applyOperation(std::make_unique<OperationDataTag>(QStringLiteral("t"),
+                                                              QStringList{QStringLiteral("x")}));
+        QCOMPARE(linkedFiles(doc).size(), size_t(1));
+        const QSet<QString> other{QStringLiteral("other.dat")};
+        QVERIFY(linkedFiles(doc, &other).empty());
+
+        // the file changed: a new column, one clashing with "u", and a
+        // bad value
+        write("5 6 7 8\n7 z 9 10\n");
+        {
+            // (the link's descriptor is kept: x and y only)
+            const ReloadResult r = reloadLinkedDatasets(doc);
+            QCOMPARE(r.read, (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
+            QCOMPARE(r.errors.value(QStringLiteral("y")), 1);
+            QVERIFY(r.problems.isEmpty());
+        }
+        const auto data = [&](const char* n) {
+            return std::dynamic_pointer_cast<const Dataset1D>(
+                       doc.datasets().at(QLatin1String(n)).dataset)
+                ->data();
+        };
+        QCOMPARE(data("x"), (Column{5.0, 7.0}));
+        QCOMPARE(doc.datasets().at(QStringLiteral("x")).tags, QStringList{QStringLiteral("t")});
+        QVERIFY(doc.datasets().at(QStringLiteral("y")).link);
+        QCOMPARE(doc.datasets().at(QStringLiteral("x")).link,
+                 doc.datasets().at(QStringLiteral("y")).link);
+        QCOMPARE(doc.undoDescription(), QStringLiteral("reload linked datasets"));
+        doc.undo();
+        QCOMPARE(data("x"), (Column{1.0, 3.0}));
+        doc.redo();
+
+        // a descriptor naming an existing unlinked dataset: it is kept
+        ci.ImportFile(dat, QStringLiteral("p q u2"), false, true);
+        ci.SetData(QStringLiteral("q"), QVariantList{0.0}); // (unlinks q)
+        write("1 2 3\n");
+        const ReloadResult r2 = reloadLinkedDatasets(doc);
+        QVERIFY(r2.read.contains(QStringLiteral("p")));
+        QVERIFY(!r2.read.contains(QStringLiteral("q")));
+        QCOMPARE(data("q"), (Column{0.0}));
+        QCOMPARE(data("u"), (Column{9.0}));
+
+        // missing file: datasets left, each one error
+        QFile::remove(dat);
+        const ReloadResult r3 = reloadLinkedDatasets(doc);
+        QVERIFY(r3.read.isEmpty());
+        QCOMPARE(r3.problems.size(), 2); // (two imports)
+        QCOMPARE(r3.errors.value(QStringLiteral("x")), 1);
+        QCOMPARE(data("x"), (Column{1.0}));
     }
 
     // Editing datasets as Veusz' dataset editor does: values set (adding

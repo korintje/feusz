@@ -14,6 +14,7 @@ add_library(feusz_core STATIC
     dates.h dates.cpp
     simpleread.h simpleread.cpp
     linkedfile.h linkedfile.cpp
+    reload.h reload.cpp
     importplugins.h importplugins.cpp
     arrayimport.h arrayimport.cpp
     readfits.h readfits.cpp
