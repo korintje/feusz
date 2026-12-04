@@ -8,6 +8,7 @@
 #include "core/vszwriter.h"
 #include "core/widget.h"
 #include "databrowser.h"
+#include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "importdialog.h"
 #include "pageview.h"
@@ -210,6 +211,11 @@ void MainWindow::createActions() {
                                               [this] { showDataEditDialog(); });
     editAction->setObjectName(QStringLiteral("DataEdit"));
     editAction->setStatusTip(tr("Edit and enter new datasets"));
+    QAction* createAction =
+        dataMenu->addAction(tr("&Create…"), this, [this] { showDataCreateDialog(); });
+    createAction->setObjectName(QStringLiteral("DataCreate"));
+    createAction->setStatusTip(tr("Create new datasets using ranges, parametrically or as "
+                                  "functions of existing datasets"));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
 #ifdef FEUSZ_WITH_PYTHON
@@ -227,6 +233,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     // Tear down every view bound to the previous document first.
     delete findChild<ImportDialog*>();
     delete findChild<DataEditDialog*>();
+    delete findChild<DataCreateDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         removeDockWidget(d);
         delete d;
@@ -410,9 +417,24 @@ void MainWindow::showDataEditDialog(const QString& dataset) {
         d = new DataEditDialog(m_doc.get(), this);
         d->setAttribute(Qt::WA_DeleteOnClose);
         connect(d, &DataEditDialog::importRequested, this, &MainWindow::showImportDialog);
+        connect(d, &DataEditDialog::createRequested, this, [this] { showDataCreateDialog(); });
+        connect(d, &DataEditDialog::editRequested, this, &MainWindow::showDataCreateDialog);
     }
     if (!dataset.isEmpty())
         d->selectDatasets({dataset});
+    d->show();
+    d->raise();
+    d->activateWindow();
+}
+
+void MainWindow::showDataCreateDialog(const QString& dataset) {
+    auto* d = findChild<DataCreateDialog*>();
+    if (!d) {
+        d = new DataCreateDialog(m_doc.get(), this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (!dataset.isEmpty())
+        d->reEdit(dataset);
     d->show();
     d->raise();
     d->activateWindow();
