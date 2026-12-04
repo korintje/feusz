@@ -91,6 +91,14 @@ public:
     void zoomIn();
     void zoomOut();
 
+    // Veusz PlotWindow clickmode: what clicking the page does; selecting
+    // widgets, or changing the ranges of the axes of the graph clicked:
+    // zooming in (or into a rectangle drawn), zooming out, recentring
+    // there or setting them back to Auto
+    enum class ClickMode { Select, GraphZoom, GraphZoomOut, GraphRecenter, GraphReset };
+    ClickMode clickMode() const { return m_clickMode; }
+    void setClickMode(ClickMode mode);
+
 signals:
     void widgetClicked(const QString& path);
     void zoomChanged(double factor);
@@ -106,6 +114,9 @@ protected:
 
 private:
     void rebuild();
+    // a click (from where the button was pressed, to where it was
+    // released; view coordinates) in one of the graph modes
+    void graphClick(QPointF from, QPointF to);
     const render::MarginBox* selectedBox() const;
     // what dragging from `pos` does: a corner (0 to 3, as Veusz
     // _GraphMarginBox.mapcornertoposn), 4 to move a margin box, 5 to move
@@ -167,6 +178,9 @@ private:
     double m_zoom = 1;
     double m_lastZoom = 0; // as last told by zoomChanged
     int m_wheelDelta = 0;
+    ClickMode m_clickMode = ClickMode::Select;
+    std::optional<QPointF> m_zoomStart; // (view) the zoom rectangle drawn
+    QPointF m_zoomEnd;
 };
 
 } // namespace feusz::app

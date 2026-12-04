@@ -140,6 +140,16 @@ struct AxisBox {
     // the setting double clicking range end handle 2 or 3 resets to
     // "Auto": 0 min, 1 max (Veusz: swapped if the axis runs backwards)
     int resetSetting(int handle) const;
+
+    // Veusz PlotWindow's graph tools (zoomable axes only)
+    // ... axesForPoint(): whether `pt` (points) is in the axis' graph
+    bool contains(QPointF pt) const { return zoomable && maxposn.contains(pt); }
+    // ... doGraphZoomOnPoint(): min and max for a range `1/factor` times
+    // the graph's size about `pt` (factor 1 recentres there)
+    std::pair<double, double> zoomOnPoint(QPointF pt, double factor) const;
+    // ... doGraphZoomRect(): min and max for the rectangle from `p1` to
+    // `p2`, rounded to the digits `pixel` (points) further changes
+    std::pair<double, double> zoomRect(QPointF p1, QPointF p2, double pixel) const;
 };
 
 // Veusz ControlSceneRotation: a 3D scene's unit box as the camera sees

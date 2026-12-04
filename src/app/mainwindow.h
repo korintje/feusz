@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "pageview.h"
+
 #include <QMainWindow>
 
 #include <memory>
@@ -23,7 +25,6 @@ namespace feusz::app {
 
 class ConsoleWindow;
 class DataBrowser;
-class PageView;
 class PropertyEditor;
 class WidgetTreeModel;
 
@@ -141,6 +142,8 @@ private:
 
     QAction* m_undo = nullptr;
     QAction* m_fileReload = nullptr;
+    // (kept for the page views of later documents)
+    PageView::ClickMode m_clickMode = PageView::ClickMode::Select;
     QAction* m_redo = nullptr;
     QAction* m_delete = nullptr;
     QAction* m_rename = nullptr;

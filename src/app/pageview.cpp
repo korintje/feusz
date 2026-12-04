@@ -418,6 +418,14 @@ int PageView::handleAt(QPointF pos, int* item) const {
 void PageView::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton)
         return QWidget::mousePressEvent(event);
+    if (m_clickMode != ClickMode::Select) {
+        // (Veusz grabpos: where the click or rectangle starts)
+        m_zoomStart = m_zoomEnd = event->position();
+        if (m_clickMode != ClickMode::GraphZoom)
+            m_zoomStart.reset();
+        m_dragStart = event->position();
+        return;
+    }
     int item = -1;
     if (const int h = handleAt(event->position(), &item); h >= 0) {
         m_drag = h;
@@ -444,6 +452,11 @@ void PageView::mousePressEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    if (m_zoomStart) {
+        m_zoomEnd = event->position();
+        update();
+        return;
+    }
     if (m_drag >= 21) {
         m_dragScene.rotate(event->position() - m_lastPos, m_drag - 21,
                            event->modifiers() & Qt::ControlModifier);
@@ -552,6 +565,12 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseReleaseEvent(QMouseEvent* event) {
+    if (m_clickMode != ClickMode::Select && event->button() == Qt::LeftButton) {
+        m_zoomStart.reset();
+        graphClick(m_dragStart, event->position());
+        update();
+        return;
+    }
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
     const int drag = std::exchange(m_drag, -1);
@@ -620,6 +639,9 @@ void PageView::applyLabel(const render::LabelBox& box, QPointF cross) {
 }
 
 void PageView::mouseDoubleClickEvent(QMouseEvent* event) {
+    // (in the graph modes, a second click)
+    if (m_clickMode != ClickMode::Select)
+        return mousePressEvent(event);
     // Veusz _AxisRange.mouseDoubleClickEvent(): a range's end to Auto
     const int h = event->button() == Qt::LeftButton ? handleAt(event->position()) : -1;
     if (h == 18 || h == 19) {
@@ -928,6 +950,92 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
             p.drawRect(view.adjusted(-2, -2, 2, 2));
         }
+    }
+    // Veusz zoomrect: the rectangle being drawn to zoom into
+    if (m_zoomStart) {
+        p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(*m_zoomStart, m_zoomEnd).normalized());
+    }
+}
+
+void PageView::setClickMode(ClickMode mode) {
+    // Veusz slotSelectMode()
+    m_clickMode = mode;
+    m_zoomStart.reset();
+    if (mode == ClickMode::Select)
+        unsetCursor();
+    else
+        setCursor(Qt::CrossCursor);
+    update();
+}
+
+void PageView::graphClick(QPointF from, QPointF to) {
+    // Veusz mouseReleaseEvent() for the graph modes
+    const QPointF pt = pagePos(to);
+    std::vector<const render::AxisBox*> axes;
+    for (const render::AxisBox& a : m_axes)
+        if (a.contains(m_clickMode == ClickMode::GraphZoom ? pagePos(from) : pt))
+            axes.push_back(&a);
+    if (axes.empty())
+        return;
+
+    QString descr;
+    std::vector<std::pair<QString, QVariant>> values;
+    auto setRange = [&](const render::AxisBox& a, const QVariant& lo, const QVariant& hi) {
+        values.emplace_back(a.path + QStringLiteral("/min"), lo);
+        values.emplace_back(a.path + QStringLiteral("/max"), hi);
+    };
+    auto zoomOnPoint = [&](double factor) {
+        // Veusz doGraphZoomOnPoint()
+        for (const render::AxisBox* a : axes) {
+            const auto [lo, hi] = a->zoomOnPoint(pt, factor);
+            setRange(*a, lo, hi);
+        }
+    };
+    switch (m_clickMode) {
+    case ClickMode::GraphZoom:
+        // Veusz doGraphZoomRect(): a click (under 10 pixels drawn) zooms in
+        if (std::abs(to.x() - from.x()) < 10 || std::abs(to.y() - from.y()) < 10) {
+            descr = tr("zoom into axes");
+            zoomOnPoint(1 / 0.8);
+        } else {
+            descr = tr("zoom axes");
+            for (const render::AxisBox* a : axes) {
+                const auto [lo, hi] = a->zoomRect(pagePos(from), pt, 1 / scale());
+                setRange(*a, lo, hi);
+            }
+        }
+        break;
+    case ClickMode::GraphZoomOut:
+        descr = tr("zoom out of axes");
+        zoomOnPoint(0.8);
+        break;
+    case ClickMode::GraphRecenter:
+        descr = tr("recenter graph");
+        zoomOnPoint(1);
+        break;
+    case ClickMode::GraphReset:
+        // Veusz doGraphReset()
+        descr = tr("reset axes");
+        for (const render::AxisBox* a : axes)
+            setRange(*a, QStringLiteral("Auto"), QStringLiteral("Auto"));
+        break;
+    case ClickMode::Select:
+        return;
+    }
+    try {
+        auto op = std::make_unique<OperationMultiple>(descr);
+        for (const auto& [path, value] : values) {
+            // (Veusz doGraphZoomRect() leaves ends already there)
+            if (m_clickMode == ClickMode::GraphZoom &&
+                m_doc->resolveSetting(nullptr, path)->value() == value)
+                continue;
+            op->add(OperationSettingSet::value(path, value));
+        }
+        if (!op->isEmpty())
+            m_doc->applyOperation(std::move(op));
+    } catch (const Error&) {
     }
 }
 

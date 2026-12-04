@@ -438,6 +438,28 @@ private slots:
                 QVERIFY(std::abs(b.inverse((b.minpos + b.maxpos) / 2) - 10) < 1e-9);
             }
         }
+
+        // Veusz's graph tools on that graph
+        for (const AxisBox& b : res.axisBoxes) {
+            const QPointF mid = b.maxposn.center();
+            QVERIFY(b.contains(mid));
+            QVERIFY(!b.contains(b.maxposn.topLeft() - QPointF(1, 1)));
+            // recentred on the middle: unchanged; zoomed in by 1/0.8
+            auto [lo, hi] = b.zoomOnPoint(mid, 1);
+            if (b.horizontal) {
+                QVERIFY(std::abs(lo - 0) < 1e-9 && std::abs(hi - 4) < 1e-9);
+                std::tie(lo, hi) = b.zoomOnPoint(mid, 1 / 0.8);
+                QVERIFY(std::abs(lo - 0.4) < 1e-9 && std::abs(hi - 3.6) < 1e-9);
+                // a rectangle over the middle half, rounded
+                const QPointF q1(b.maxposn.left() + b.maxposn.width() / 4, mid.y());
+                const QPointF q2(b.maxposn.right() - b.maxposn.width() / 4, mid.y());
+                std::tie(lo, hi) = b.zoomRect(q2, q1, 0.5);
+                QCOMPARE(lo, 1.0);
+                QCOMPARE(hi, 3.0);
+            } else {
+                QVERIFY(std::abs(lo - 1) < 1e-9 && std::abs(hi - 100) < 1e-9);
+            }
+        }
     }
 
     // Veusz ControlSceneRotation: a scene's box, rotation by each control
