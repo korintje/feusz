@@ -4,11 +4,14 @@
 #include <QMainWindow>
 
 #include <memory>
+#include <vector>
 
 class QAction;
 class QLabel;
 class QScrollArea;
 class QTreeView;
+
+class QPagedPaintDevice;
 
 namespace feusz {
 class CommandInterface;
@@ -37,6 +40,9 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
+    // Veusz printPages(): pages (counted from 0) printed onto `device`,
+    // hidden ones left out; empty on success, else the problem
+    QString printPages(QPagedPaintDevice& device, const std::vector<int>& pages);
     Document* document() const { return m_doc.get(); }
     // path of the widget selected in the tree ("" for none)
     QString selectedWidgetPath() const;
@@ -110,6 +116,8 @@ private:
     void updateActions();
     // Veusz slotFileReload(): the document read again from its file
     void reloadFile();
+    // Veusz printDialog()
+    void printDialog();
     void showError(const QString& msg);
     void about();
 
