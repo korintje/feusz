@@ -5,6 +5,7 @@
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/preferences.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #include "core/widget.h"
@@ -203,6 +204,34 @@ void MainWindow::createActions() {
             a->setShortcut(QKeySequence::New);
     }
     file->addAction(tr("&Open..."), QKeySequence::Open, this, &MainWindow::openDialog);
+    // Veusz file.filerecent (populateRecentFiles()). Filled when shown,
+    // without looking for the files: Veusz checks each exists as its
+    // window opens, which is slow for files on network drives (plan §3).
+    // One that cannot be opened is taken off the list.
+    QMenu* recent = file->addMenu(tr("Open &Recent"));
+    recent->setObjectName(QStringLiteral("FileRecent"));
+    connect(recent, &QMenu::aboutToShow, this, [this, recent] {
+        recent->clear();
+        const QStringList files = Preferences::instance().recentFiles();
+        for (const QString& path : files) {
+            QAction* a = recent->addAction(QFileInfo(path).fileName(), this, [this, path] {
+                if (!maybeSave())
+                    return;
+                if (!QFileInfo::exists(path)) {
+                    Preferences::instance().removeRecentFile(path);
+                    QMessageBox::warning(this, tr("Open document"),
+                                         tr("%1 no longer exists").arg(path));
+                    return;
+                }
+                openFile(path);
+            });
+            a->setStatusTip(tr("Open File %1").arg(path));
+            a->setToolTip(path);
+            a->setData(path);
+        }
+        if (files.isEmpty())
+            recent->addAction(tr("(none)"))->setEnabled(false);
+    });
     // Veusz file.reload
     m_fileReload = file->addAction(tr("Reload…"), this, &MainWindow::reloadFile);
     m_fileReload->setObjectName(QStringLiteral("FileReload"));
@@ -562,6 +591,7 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
     }
     setDocument(std::move(doc));
     m_filename = QFileInfo(filename).absoluteFilePath();
+    Preferences::instance().addRecentFile(m_filename);
     updateTitle();
     const auto& pages = m_doc->root()->children();
     selectPath(pages.empty() ? QStringLiteral("/") : pages.front()->path());
@@ -586,6 +616,7 @@ bool MainWindow::saveFile(const QString& filename) {
     m_doc->setModified(false);
     m_filename = QFileInfo(filename).absoluteFilePath();
     m_doc->setFileName(m_filename);
+    Preferences::instance().addRecentFile(m_filename);
     updateTitle();
     statusBar()->showMessage(tr("Saved %1").arg(QFileInfo(filename).fileName()), 4000);
     return true;

@@ -7,6 +7,7 @@
 #include "core/document.h"
 #include "core/expression.h"
 #include "core/operations.h"
+#include "core/preferences.h"
 #include "core/pyrepr.h"
 #include "core/readhdf5.h"
 #include "databrowser.h"
@@ -39,6 +40,7 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
@@ -60,6 +62,7 @@
 #include <QSignalSpy>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTableWidget>
@@ -118,6 +121,12 @@ private:
     }
 
 private slots:
+    void initTestCase() {
+        // (the preferences of a test user, not the real ones)
+        QStandardPaths::setTestModeEnabled(true);
+        QFile::remove(feusz::Preferences::instance().fileName());
+    }
+
     void newDocumentAndInsert() {
         MainWindow w;
         w.resize(1200, 800);
@@ -1632,6 +1641,39 @@ private slots:
         QVERIFY(action("EditPaste")->isEnabled());
         action("EditPaste")->trigger();
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
+    }
+
+    // Veusz file.filerecent: documents saved and opened listed newest
+    // first; one chosen is opened, one gone is taken off the list
+    void recentFiles() {
+        QVERIFY(QStandardPaths::isTestModeEnabled());
+        auto& prefs = feusz::Preferences::instance();
+        prefs.reset(QStringLiteral("main_recentfiles"));
+        QTemporaryDir tmp;
+        const QString a = QDir::cleanPath(tmp.filePath(QStringLiteral("a.vsz")));
+        const QString b = QDir::cleanPath(tmp.filePath(QStringLiteral("b.vsz")));
+        MainWindow w;
+        QVERIFY(w.saveFile(a));
+        QVERIFY(w.saveFile(b));
+        QCOMPARE(prefs.recentFiles(), (QStringList{b, a}));
+
+        auto* menu = w.findChild<QMenu*>(QStringLiteral("FileRecent"));
+        emit menu->aboutToShow();
+        QCOMPARE(menu->actions().size(), 2);
+        QCOMPARE(menu->actions()[1]->text(), QStringLiteral("a.vsz"));
+        menu->actions()[1]->trigger();
+        QCOMPARE(w.fileName(), a);
+        QCOMPARE(prefs.recentFiles(), (QStringList{a, b}));
+
+        QVERIFY(QFile::remove(b));
+        emit menu->aboutToShow();
+        QTimer::singleShot(0, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                box->accept();
+        });
+        menu->actions()[1]->trigger();
+        QCOMPARE(prefs.recentFiles(), QStringList{a});
+        QCOMPARE(w.fileName(), a);
     }
 
     // Veusz printPages(): the pages chosen, hidden ones left out
