@@ -36,6 +36,11 @@ QString customsSaveText(const Document& doc);
 // Veusz Evaluate.saveCustomFile(): a file of the custom definitions
 QString customsFileText(const Document& doc);
 
+// Veusz exportStyleSheet(): every setting of the document's stylesheet
+// (Set('StyleSheet/...') commands), and a file of them (.vst)
+QString styleSheetSaveText(const Document& doc);
+QString styleSheetFileText(const Document& doc);
+
 // Complete document file text. `generator` names the writing program in
 // the header comment.
 QString documentSaveText(const Document& doc, const QString& saveDir = {});
