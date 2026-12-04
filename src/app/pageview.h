@@ -52,6 +52,11 @@ public:
     // Veusz ControlMovableBox: the text boxes (points) of the selected
     // label's positions that may be dragged, as dragged so far
     std::vector<QRectF> labelBoxes() const;
+    // Veusz ControlResizableBox: the boxes of the selected rect or
+    // ellipse's positions, as dragged so far; corners resize them (about
+    // their centres with Shift), edges move them, the handle on the top
+    // edge rotates them
+    std::vector<render::ShapeBox> shapeBoxes() const;
 
     // How the page's size follows the view's
     enum class Fit { None, Page, Width, Height };
@@ -83,8 +88,12 @@ private:
     const render::MarginBox* selectedBox() const;
     // what dragging from `pos` does: a corner (0 to 3, as Veusz
     // _GraphMarginBox.mapcornertoposn), 4 to move a margin box, 5 to move
-    // the label box `*label` (an index into m_labels), or -1
-    int handleAt(QPointF pos, int* label = nullptr) const;
+    // the label box `*item` (an index into m_labels), 6 to 9 for a
+    // corner, 10 to move and 11 to rotate the shape box `*item` (into
+    // m_shapes), or -1
+    int handleAt(QPointF pos, int* item = nullptr) const;
+    // Veusz BoxShape.updateControlItem(): the shape as `moved`
+    void applyShape(const render::ShapeBox& moved);
     // Veusz TextLabel.updateControlItem(): the label at `cross`
     void applyLabel(const render::LabelBox& box, QPointF cross);
     // Veusz ControlMarginBox.setWidgetMargins()
@@ -105,10 +114,12 @@ private:
     QString m_selected;
     std::vector<render::MarginBox> m_boxes;
     std::vector<render::LabelBox> m_labels;
-    int m_dragLabel = -1; // the label box dragged (with m_drag 5)
-    int m_drag = -1;      // handle dragged (handleAt()), or -1
-    QPointF m_dragStart;  // where (points)
-    QRectF m_dragBox;     // the box so far
+    std::vector<render::ShapeBox> m_shapes;
+    int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
+    render::ShapeBox m_dragShape; // the shape so far
+    int m_drag = -1;              // handle dragged (handleAt()), or -1
+    QPointF m_dragStart;          // where (points)
+    QRectF m_dragBox;             // the box so far
     Fit m_fit = Fit::Page;
     double m_zoom = 1;
     double m_lastZoom = 0; // as last told by zoomChanged

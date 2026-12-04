@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/shapes.h"
 
+#include "core/setting.h"
+#include "core/widget.h"
 #include "render/axis.h"
 #include "render/clip.h"
 #include "render/markers.h"
 #include "render/plotters.h"
 #include "render/style.h"
-
-#include "core/setting.h"
-#include "core/widget.h"
 
 #include <QPainterPath>
 #include <QPolygonF>
@@ -96,11 +95,11 @@ double at(const std::vector<double>& v, size_t i) {
 // Veusz BoxShape.draw(): a rect or ellipse of fractions of the bounds'
 // size at each position, rotated about its centre
 QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
-                  Axis* xa, Axis* ya) {
+                  Axis* xa, Axis* ya, std::vector<ShapeBox>* boxes) {
     std::vector<double> width, height, rotate;
-    for (auto [name, v] : {std::pair{QStringLiteral("width"), &width},
-                           std::pair{QStringLiteral("height"), &height},
-                           std::pair{QStringLiteral("rotate"), &rotate}}) {
+    for (auto [name, v] :
+         {std::pair{QStringLiteral("width"), &width}, std::pair{QStringLiteral("height"), &height},
+          std::pair{QStringLiteral("rotate"), &rotate}}) {
         const Got g = values(ctx, w, name, *v);
         if (g == Got::Unknown)
             return unknownWhy(w);
@@ -108,27 +107,40 @@ QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const Q
             return {};
     }
     std::vector<double> xp, yp;
-    const Got g = coords(ctx, w, posn, xa, ya, QStringLiteral("xPos"), QStringLiteral("yPos"), xp, yp);
+    const Got g =
+        coords(ctx, w, posn, xa, ya, QStringLiteral("xPos"), QStringLiteral("yPos"), xp, yp);
     if (g == Got::Unknown)
         return unknownWhy(w);
     if (g == Got::Nothing)
         return {};
+    // Veusz isnotdataset: all given as numbers (and axes Feusz inverts)
+    ShapeBox box;
+    box.path = w.path();
+    box.posn = posn;
+    bool movable = boxes != nullptr;
+    for (const char* name : {"xPos", "yPos", "width", "height", "rotate"}) {
+        const Setting* st = w.settings().setting(QLatin1String(name));
+        movable = movable && st && st->value().typeId() != QMetaType::QString;
+    }
+    if (movable && settingString(w.settings(), QStringLiteral("positioning"),
+                                 QStringLiteral("relative")) == QLatin1String("axes"))
+        movable = xa && ya && box.setAxes(*xa, *ya);
 
     const std::optional<Stroke> border = ctx.stroke(group(w, QStringLiteral("Border")));
     const SettingsGroup& fill = group(w, QStringLiteral("Fill"));
     const bool ellipse = w.typeName() == QLatin1String("ellipse");
     // Veusz passes the rounding percentage as an absolute radius in
     // pixels (0.8pt at its 90 dpi)
-    const double rounding = ellipse ? 0 : settingNumber(w.settings(), QStringLiteral("rounding"), 0);
+    const double rounding =
+        ellipse ? 0 : settingNumber(w.settings(), QStringLiteral("rounding"), 0);
     const bool clip = settingBool(w.settings(), QStringLiteral("clip"));
     if (clip) {
         QPainterPath c;
         c.addRect(posn);
         out.beginClip(c);
     }
-    const size_t n = width.empty() || height.empty() || rotate.empty()
-                         ? 0
-                         : std::min(xp.size(), yp.size());
+    const size_t n =
+        width.empty() || height.empty() || rotate.empty() ? 0 : std::min(xp.size(), yp.size());
     for (size_t i = 0; i < n; ++i) {
         const double wp = posn.width() * width[i % width.size()];
         const double hp = posn.height() * height[i % height.size()];
@@ -149,6 +161,15 @@ QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const Q
         else
             path.addRoundedRect(rect, rounding * 0.8, rounding * 0.8);
         ctx.fillPath(out, fill, t.map(path), border);
+        if (movable) {
+            // (Veusz gives only the last position a box, changing the
+            // first; Feusz gives each its own)
+            box.index = int(i);
+            box.center = QPointF(xp[i], yp[i]);
+            box.size = QSizeF(wp, hp);
+            box.angle = r;
+            boxes->push_back(box);
+        }
     }
     if (clip)
         out.endClip();
@@ -228,7 +249,8 @@ QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const Q
 QString drawPolygon(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
                     Axis* xa, Axis* ya) {
     std::vector<double> xp, yp;
-    const Got g = coords(ctx, w, posn, xa, ya, QStringLiteral("xPos"), QStringLiteral("yPos"), xp, yp);
+    const Got g =
+        coords(ctx, w, posn, xa, ya, QStringLiteral("xPos"), QStringLiteral("yPos"), xp, yp);
     if (g == Got::Unknown)
         return unknownWhy(w);
     if (g == Got::Nothing)
@@ -273,13 +295,13 @@ bool isShapeType(const QString& type) {
 }
 
 QString drawShape(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
-                  Axis* xa, Axis* ya) {
+                  Axis* xa, Axis* ya, std::vector<ShapeBox>* boxes) {
     const QString type = w.typeName();
     if (type == QLatin1String("line"))
         return drawLines(ctx, out, w, posn, xa, ya);
     if (type == QLatin1String("polygon"))
         return drawPolygon(ctx, out, w, posn, xa, ya);
-    return drawBoxes(ctx, out, w, posn, xa, ya);
+    return drawBoxes(ctx, out, w, posn, xa, ya, boxes);
 }
 
 } // namespace feusz::render
