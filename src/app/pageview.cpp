@@ -128,6 +128,7 @@ void PageView::rebuild() {
     m_boxes = std::move(r.marginBoxes);
     m_labels = std::move(r.labelBoxes);
     m_shapes = std::move(r.shapeBoxes);
+    m_keys = std::move(r.keyBoxes);
     m_drag = -1;
 }
 
@@ -202,6 +203,21 @@ std::vector<render::ShapeBox> PageView::shapeBoxes() const {
     return out;
 }
 
+const render::KeyBox* PageView::selectedKey() const {
+    for (const render::KeyBox& k : m_keys)
+        if (k.path == m_selected)
+            return &k;
+    return nullptr;
+}
+
+std::optional<QRectF> PageView::keyBox() const {
+    if (m_drag == 12)
+        return m_dragBox;
+    if (const render::KeyBox* k = selectedKey())
+        return k->bounds;
+    return std::nullopt;
+}
+
 std::optional<QRectF> PageView::marginBox() const {
     if (m_drag >= 0 && m_drag <= 4)
         return m_dragBox;
@@ -234,6 +250,16 @@ int PageView::handleAt(QPointF pos, int* item) const {
         const QPointF d = viewPos(point) - pos;
         return std::abs(d.x()) <= near && std::abs(d.y()) <= near;
     };
+    // a key's box, anywhere in it (Veusz _GraphControlKey)
+    for (size_t i = 0; i < m_keys.size(); ++i) {
+        const render::KeyBox& k = m_keys[i];
+        if (k.path == m_selected && m_hasPage &&
+            QRectF(viewPos(k.bounds.topLeft()), viewPos(k.bounds.bottomRight())).contains(pos)) {
+            if (item)
+                *item = int(i);
+            return 12;
+        }
+    }
     // a shape's rotator, corners and edges (Veusz _GraphResizableBox)
     for (size_t i = m_shapes.size(); i-- > 0;) {
         const render::ShapeBox& s = m_shapes[i];
@@ -293,7 +319,9 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_drag = h;
         m_dragItem = item;
         m_dragStart = pagePos(event->position());
-        if (h >= 6)
+        if (h == 12)
+            m_dragBox = m_keys[size_t(item)].bounds;
+        else if (h >= 6)
             m_dragShape = m_shapes[size_t(item)];
         else
             m_dragBox = h == 5 ? m_labels[size_t(item)].bounds : selectedBox()->bounds;
@@ -305,6 +333,13 @@ void PageView::mousePressEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    if (m_drag == 12) {
+        // (anywhere: Veusz does not keep it within the graph)
+        m_dragBox =
+            m_keys[size_t(m_dragItem)].bounds.translated(pagePos(event->position()) - m_dragStart);
+        update();
+        return;
+    }
     if (m_drag >= 6) {
         const QPointF p = pagePos(event->position());
         m_dragShape = m_shapes[size_t(m_dragItem)];
@@ -334,7 +369,7 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
             setCursor(Qt::SizeFDiagCursor);
         else if (h == 1 || h == 2 || h == 7 || h == 8)
             setCursor(Qt::SizeBDiagCursor);
-        else if (h == 4 || h == 5 || h == 10)
+        else if (h == 4 || h == 5 || h == 10 || h == 12)
             setCursor(Qt::SizeAllCursor);
         else if (h == 11)
             setCursor(Qt::CrossCursor);
@@ -364,7 +399,11 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
     const int drag = std::exchange(m_drag, -1);
-    if (drag >= 6) {
+    if (drag == 12) {
+        const render::KeyBox& k = m_keys[size_t(m_dragItem)];
+        if (m_dragBox != k.bounds)
+            applyKey(k, m_dragBox);
+    } else if (drag >= 6) {
         const render::ShapeBox& s = m_shapes[size_t(m_dragItem)];
         if (m_dragShape.center != s.center || m_dragShape.size != s.size ||
             m_dragShape.angle != s.angle)
@@ -398,6 +437,22 @@ void PageView::applyLabel(const render::LabelBox& box, QPointF cross) {
             list[box.index] = v;
             op->add(OperationSettingSet::value(path, list));
         }
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error&) {
+    }
+}
+
+void PageView::applyKey(const render::KeyBox& key, const QRectF& moved) {
+    const render::KeyBox::Settings s = key.settings(moved, keySnap());
+    const std::pair<const char*, QVariant> values[] = {{"horzPosn", s.horzPosn},
+                                                       {"vertPosn", s.vertPosn},
+                                                       {"horzManual", s.horzManual},
+                                                       {"vertManual", s.vertManual}};
+    try {
+        auto op = std::make_unique<OperationMultiple>(tr("move key"));
+        for (const auto& [name, v] : values)
+            op->add(
+                OperationSettingSet::value(key.path + QLatin1Char('/') + QLatin1String(name), v));
         m_doc->applyOperation(std::move(op));
     } catch (const Error&) {
     }
@@ -490,6 +545,15 @@ void PageView::paintEvent(QPaintEvent*) {
         p.setBrush(c.lighter(150));
         for (int i = 0; i < 4; ++i)
             p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(3, 3), QSizeF(6, 6)));
+    } else if (const std::optional<QRectF> key = keyBox()) {
+        // a key's box: red and dotted where it would snap (Veusz
+        // _GraphControlKey.updatePen())
+        const render::KeyBox* k = selectedKey();
+        const bool snapped = m_drag == 12 && k && k->snap(*key, keySnap());
+        p.setPen(snapped ? QPen(Qt::red, 2, Qt::DotLine)
+                         : QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(viewPos(key->topLeft()), viewPos(key->bottomRight())));
     } else if (const std::vector<render::ShapeBox> shapes = shapeBoxes(); !shapes.empty()) {
         // a shape's outline, corners and rotator (Veusz _GraphResizableBox)
         const QColor c = palette().color(QPalette::Highlight);

@@ -9,6 +9,9 @@
 #include <QSizeF>
 #include <QString>
 
+#include <optional>
+#include <utility>
+
 namespace feusz::render {
 
 // Veusz utils.round2delt(): `a` to the decimal place where it differs
@@ -66,6 +69,29 @@ struct ShapeBox : Placement {
     void dragCorner(QPointF point, bool symmetric);
     // ... and the rotator: the angle to `point`, to 0.01 degrees
     void dragRotator(QPointF point);
+};
+
+// Veusz ControlKey: a key's box (points), dragged within its graph
+// `parent`; near the places Veusz aligns keys to it takes their names
+struct KeyBox {
+    QString path;
+    QRectF bounds;
+    QRectF parent;
+    double textheight = 0; // (the keys' margin from the graph's edges)
+    // Veusz _GraphControlKey.highlightpoints: the top left corners of the
+    // box at horzPosn `h` and vertPosn `v` (left/centre/right,
+    // top/centre/bottom)
+    QPointF place(const QString& h, const QString& v) const;
+    // Veusz checkHighlight(): the place (horzPosn, vertPosn) whose corner
+    // is within `tolerance` (points) of the box `moved`'s, if any
+    std::optional<std::pair<QString, QString>> snap(const QRectF& moved, double tolerance) const;
+    // Veusz mouseReleaseEvent(): horzPosn, vertPosn, horzManual and
+    // vertManual for the box `moved`
+    struct Settings {
+        QString horzPosn, vertPosn;
+        double horzManual = 0, vertManual = 0;
+    };
+    Settings settings(const QRectF& moved, double tolerance) const;
 };
 
 } // namespace feusz::render

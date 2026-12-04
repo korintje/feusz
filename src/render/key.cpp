@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/key.h"
 
+#include "core/setting.h"
+#include "core/widget.h"
 #include "render/barplot.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/text.h"
-
-#include "core/setting.h"
-#include "core/widget.h"
 
 #include <QPainterPath>
 
@@ -137,7 +136,7 @@ QString keyText(const Widget& w, int number) {
 } // namespace
 
 QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, const QRectF& posn,
-                const KeySymbolDrawer& symbol) {
+                const KeySymbolDrawer& symbol, std::vector<KeyBox>* boxes) {
     DisplayList out(target.pageSize()); // added to `target` if all is drawn
     const SettingsGroup& s = key.settings();
     const Widget* graph = key.parent();
@@ -210,13 +209,11 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
         }
     }
     int numrows = 0, numcols = 0;
-    const std::vector<Placed> placed =
-        layout(entries, totallines, int(settingNumber(s, QStringLiteral("columns"), 1)), numrows,
-               numcols);
+    const std::vector<Placed> placed = layout(
+        entries, totallines, int(settingNumber(s, QStringLiteral("columns"), 1)), numrows, numcols);
 
     const double symbolwidth = ctx.distance(s, QStringLiteral("keyLength"));
-    const double keyswidth =
-        (maxwidth + height + symbolwidth) * numcols + height * (numcols - 1);
+    const double keyswidth = (maxwidth + height + symbolwidth) * numcols + height * (numcols - 1);
     double totalwidth = std::max(keyswidth, titlewidth);
     double totalheight = numrows * height + titleheight;
     const SettingsGroup& border = group(key, QStringLiteral("Border"));
@@ -249,6 +246,7 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
 
     QPainterPath box;
     box.addRect(QRectF(x, y, totalwidth, totalheight));
+    const KeyBox control{key.path(), QRectF(x, y, totalwidth, totalheight), posn, height};
     const SettingsGroup& background = group(key, QStringLiteral("Background"));
     if (!settingBool(background, QStringLiteral("hide")))
         ctx.fillPath(out, background, box);
@@ -258,8 +256,7 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
         y += margin * 0.5;
     }
     if (!title.isEmpty()) {
-        TextRenderer(ctx, titleFont, textColor, x + (totalwidth - titlewidth) / 2, y, title, -1,
-                     1)
+        TextRenderer(ctx, titleFont, textColor, x + (totalwidth - titlewidth) / 2, y, title, -1, 1)
             .render(out);
         y += titleheight;
     }
@@ -287,6 +284,8 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
         }
     }
     target.append(out);
+    if (boxes)
+        boxes->push_back(control);
     return {};
 }
 

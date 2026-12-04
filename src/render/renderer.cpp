@@ -66,8 +66,9 @@ public:
     RenderResult finish() {
         while (m_out.openClips() > 0)
             m_out.endClip();
-        return {std::move(m_out), QStringList(m_skipped.begin(), m_skipped.end()),
-                std::move(m_boxes), std::move(m_labels), std::move(m_shapes)};
+        return {std::move(m_out),    QStringList(m_skipped.begin(), m_skipped.end()),
+                std::move(m_boxes),  std::move(m_labels),
+                std::move(m_shapes), std::move(m_keys)};
     }
 
     // Veusz Widget.draw(): the widget, then its children in reverse order
@@ -680,7 +681,7 @@ private:
             m_ctx.setAutoColor(QStringLiteral("foreground"));
             return why;
         };
-        const QString why = drawKey(m_ctx, m_out, w, posn, symbol);
+        const QString why = drawKey(m_ctx, m_out, w, posn, symbol, &m_keys);
         if (!why.isEmpty())
             m_skipped.insert(why);
     }
@@ -829,6 +830,7 @@ private:
     std::vector<MarginBox> m_boxes;
     std::vector<LabelBox> m_labels;
     std::vector<ShapeBox> m_shapes;
+    std::vector<KeyBox> m_keys;
     std::set<QString> m_skipped;
     std::map<const Widget*, std::unique_ptr<Axis>> m_axes;
     std::map<const Widget*, QString> m_unknownRange;

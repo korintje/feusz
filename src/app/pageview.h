@@ -57,6 +57,10 @@ public:
     // their centres with Shift), edges move them, the handle on the top
     // edge rotates them
     std::vector<render::ShapeBox> shapeBoxes() const;
+    // Veusz ControlKey: the selected key's box (points), as dragged so
+    // far; dragged near a place keys are aligned to, it takes that place
+    std::optional<QRectF> keyBox() const;
+    const render::KeyBox* selectedKey() const;
 
     // How the page's size follows the view's
     enum class Fit { None, Page, Width, Height };
@@ -90,10 +94,14 @@ private:
     // _GraphMarginBox.mapcornertoposn), 4 to move a margin box, 5 to move
     // the label box `*item` (an index into m_labels), 6 to 9 for a
     // corner, 10 to move and 11 to rotate the shape box `*item` (into
-    // m_shapes), or -1
+    // m_shapes), 12 to move the key box `*item` (into m_keys), or -1
     int handleAt(QPointF pos, int* item = nullptr) const;
     // Veusz BoxShape.updateControlItem(): the shape as `moved`
     void applyShape(const render::ShapeBox& moved);
+    // Veusz _GraphControlKey.mouseReleaseEvent()
+    void applyKey(const render::KeyBox& key, const QRectF& moved);
+    // how near (points) a key's corner snaps to a place: 10 view pixels
+    double keySnap() const { return 10 / scale(); }
     // Veusz TextLabel.updateControlItem(): the label at `cross`
     void applyLabel(const render::LabelBox& box, QPointF cross);
     // Veusz ControlMarginBox.setWidgetMargins()
@@ -115,6 +123,7 @@ private:
     std::vector<render::MarginBox> m_boxes;
     std::vector<render::LabelBox> m_labels;
     std::vector<render::ShapeBox> m_shapes;
+    std::vector<render::KeyBox> m_keys;
     int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
     render::ShapeBox m_dragShape; // the shape so far
     int m_drag = -1;              // handle dragged (handleAt()), or -1
