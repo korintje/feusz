@@ -32,8 +32,8 @@ QString sizeText(const Dataset& ds) {
 
 } // namespace
 
-DataBrowser::DataBrowser(Document* doc, QWidget* parent)
-    : QWidget(parent), m_doc(doc), m_view(new QTreeWidget) {
+DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
+    : QWidget(parent), m_doc(doc), m_view(new QTreeWidget), m_checkable(checkable) {
     m_view->setObjectName(QStringLiteral("DatasetList"));
     m_view->setColumnCount(ColumnCount);
     m_view->setHeaderLabels({tr("Name"), tr("Dims"), tr("Type"), tr("Size"), tr("Tags")});
@@ -57,6 +57,14 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent)
 
     connect(m_doc, &Document::changed, this, &DataBrowser::rebuild);
     connect(m_view, &QTreeWidget::itemSelectionChanged, this, &DataBrowser::emitSelected);
+    connect(m_view, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
+        if (!m_checkable || column != Name)
+            return;
+        const QString name = item->text(Name);
+        m_checked.removeAll(name);
+        if (item->checkState(Name) == Qt::Checked)
+            m_checked << name;
+    });
     rebuild();
 }
 
@@ -87,6 +95,26 @@ void DataBrowser::select(const QStringList& names) {
     emitSelected();
 }
 
+QStringList DataBrowser::checkedNames() const {
+    QStringList names;
+    for (const QString& n : m_checked)
+        if (m_doc->dataset(n))
+            names << n;
+    names.sort();
+    return names;
+}
+
+void DataBrowser::setCheckedNames(const QStringList& names) {
+    m_checked = names;
+    const QSignalBlocker block(m_view);
+    for (int i = 0; i < m_view->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* item = m_view->topLevelItem(i);
+        if (m_checkable)
+            item->setCheckState(Name,
+                                names.contains(item->text(Name)) ? Qt::Checked : Qt::Unchecked);
+    }
+}
+
 void DataBrowser::emitSelected() {
     const QStringList names = selectedNames();
     if (names == m_selected)
@@ -108,6 +136,8 @@ void DataBrowser::rebuild() {
         item->setText(Size, sizeText(*m_doc->evaluated(name)));
         item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
         item->setSelected(selected.contains(name));
+        if (m_checkable)
+            item->setCheckState(Name, m_checked.contains(name) ? Qt::Checked : Qt::Unchecked);
     }
     // (after the blocker: datasets deleted while selected)
     QMetaObject::invokeMethod(this, &DataBrowser::emitSelected, Qt::QueuedConnection);
