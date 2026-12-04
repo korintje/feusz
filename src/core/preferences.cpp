@@ -25,7 +25,8 @@ struct Key {
     const char* name;
     QMetaType::Type type; // Bool, Int, QString or QStringList
     QVariant def;
-    int maxItems = 0; // lists
+    int maxItems = 0;             // lists
+    int minimum = 0, maximum = 0; // integers, if not both 0
 };
 
 // the keys Feusz knows (names as Veusz' settingdb where they match)
@@ -36,6 +37,10 @@ const std::vector<Key>& keys() {
         {"stylesheet_default", QMetaType::QString, QString()},
         {"custom_default", QMetaType::QString, QString()},
         {"colortheme_default", QMetaType::QString, QStringLiteral("default-latest")},
+        // the data picker (Veusz picker_*: its spin box takes 1 to 20)
+        {"picker_to_console", QMetaType::Bool, true},
+        {"picker_to_clipboard", QMetaType::Bool, false},
+        {"picker_sig_figs", QMetaType::Int, 5, 0, 1, 20},
     };
     return k;
 }
@@ -57,8 +62,11 @@ std::optional<QVariant> checked(const Key& k, const QVariant& v) {
     case QMetaType::Int:
         // (JSON numbers are doubles)
         if (v.metaType().id() == QMetaType::Int || v.metaType().id() == QMetaType::LongLong ||
-            (v.metaType().id() == QMetaType::Double && v.toDouble() == double(v.toInt())))
-            return QVariant(v.toInt());
+            (v.metaType().id() == QMetaType::Double && v.toDouble() == double(v.toInt()))) {
+            const int i = v.toInt();
+            if ((k.minimum == 0 && k.maximum == 0) || (i >= k.minimum && i <= k.maximum))
+                return QVariant(i);
+        }
         break;
     case QMetaType::QString:
         if (v.metaType().id() == QMetaType::QString)
@@ -144,7 +152,7 @@ void Preferences::setValue(const QString& key, const QVariant& value) {
         throw Error(QStringLiteral("Unknown preference '%1'").arg(key));
     const auto v = checked(*k, value);
     if (!v)
-        throw Error(QStringLiteral("Wrong type of value for preference '%1'").arg(key));
+        throw Error(QStringLiteral("Wrong type or value for preference '%1'").arg(key));
     m_values.insert(key, *v);
     save();
 }

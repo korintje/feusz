@@ -6,10 +6,13 @@
 #include "render/errorbars.h"
 #include "render/colormap.h"
 #include "render/markers.h"
+#include "render/picker.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/text.h"
 
+#include "core/dataset.h"
+#include "core/document.h"
 #include "core/setting.h"
 #include "core/widget.h"
 
@@ -57,8 +60,9 @@ public:
         return {};
     }
 
-    // Veusz PointPlotter.dataDraw()
-    QString draw() {
+    // Veusz PointPlotter.dataDraw(); the points for the data picker to
+    // `pick`
+    QString draw(PickSet* pick = nullptr) {
         bool unknown = false;
         const Setting* xs = m_s.setting(QStringLiteral("xData"));
         const Setting* ys = m_s.setting(QStringLiteral("yData"));
@@ -69,6 +73,8 @@ public:
         if (const QString why = unsupported(); !why.isEmpty())
             return why;
         auto empty = [](const std::optional<PlotData>& d) { return !d || d->data.empty(); };
+        // (Veusz DiscretePickable: only with both)
+        const bool pickable = !empty(xv) && !empty(yv);
         auto indexes = [](size_t n) {
             PlotData d;
             for (size_t i = 0; i < n; ++i)
@@ -116,6 +122,8 @@ public:
         // Veusz clipAxesBounds()
         m_xa->updateLocation(m_posn);
         m_ya->updateLocation(m_posn);
+        if (pick && pickable)
+            setPickable(*pick, *xs, *ys, xv->data, yv->data);
         m_clip = QRectF(QPointF(std::min(m_xa->parr1(), m_xa->parr2()), std::min(m_ya->parr1(), m_ya->parr2())),
                         QPointF(std::max(m_xa->parr1(), m_xa->parr2()), std::max(m_ya->parr1(), m_ya->parr2())));
         QPainterPath clipPath;
@@ -176,6 +184,31 @@ public:
     }
 
 private:
+    // Veusz DiscretePickable: the points as given, labelled by xData and
+    // yData
+    void setPickable(PickSet& pick, const Setting& xs, const Setting& ys, const Vec& x,
+                     const Vec& y) const {
+        // (Veusz displaytype: of a dataset named)
+        auto isDate = [&](const Setting& st) {
+            const QVariant v = st.value();
+            if (v.typeId() != QMetaType::QString)
+                return false;
+            const auto d = m_ctx.document().dataset(v.toString());
+            return d && d->dataType() == QLatin1String("date");
+        };
+        const size_t n = std::min(x.size(), y.size());
+        pick.path = m_w.path();
+        pick.xlabel = xs.toUIText();
+        pick.ylabel = ys.toUIText();
+        pick.xdate = isDate(xs);
+        pick.ydate = isDate(ys);
+        pick.indexed = true;
+        pick.x.assign(x.begin(), x.begin() + ptrdiff_t(n));
+        pick.y.assign(y.begin(), y.begin() + ptrdiff_t(n));
+        pick.px = toX(pick.x);
+        pick.py = toY(pick.y);
+    }
+
     Vec toX(const Vec& v) const { return m_xa->dataToPlotter(v); }
     Vec toY(const Vec& v) const { return m_ya->dataToPlotter(v); }
 
@@ -547,9 +580,9 @@ QString drawXYKeySymbol(const Context& ctx, DisplayList& out, const Widget& xy, 
 }
 
 QString drawXY(const Context& ctx, DisplayList& out, const Widget& xy, Axis& xaxis, Axis& yaxis,
-               const QRectF& posn) {
+               const QRectF& posn, PickSet* pick) {
     XYDrawer d(ctx, out, xy, &xaxis, &yaxis, posn);
-    return d.draw();
+    return d.draw(pick);
 }
 
 } // namespace feusz::render

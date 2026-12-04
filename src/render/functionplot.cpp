@@ -3,6 +3,7 @@
 
 #include "render/axis.h"
 #include "render/clip.h"
+#include "render/picker.h"
 #include "render/style.h"
 
 #include "core/document.h"
@@ -125,7 +126,7 @@ void drawFunctionKeySymbol(const Context& ctx, DisplayList& out, const Widget& f
 }
 
 QString drawFunction(const Context& ctx, DisplayList& out, const Widget& f, Axis& xa, Axis& ya,
-                     const QRectF& posn) {
+                     const QRectF& posn, PickSet* pick) {
     const SettingsGroup& s = f.settings();
     const QString expr = settingString(s, QStringLiteral("function"), QStringLiteral("x"));
     if (expr.trimmed().isEmpty())
@@ -167,6 +168,19 @@ QString drawFunction(const Context& ctx, DisplayList& out, const Widget& f, Axis
     const Vec resultpts = a2.dataToPlotter(*results);
     const Vec& px = isX ? plotpts : resultpts;
     const Vec& py = isX ? resultpts : plotpts;
+    if (pick) {
+        // Veusz _pickable(): labelled by the axes, the function's as
+        // "y(x)" (or "x(y)")
+        const QString xn = settingString(s, QStringLiteral("xAxis"), QStringLiteral("x"));
+        const QString yn = settingString(s, QStringLiteral("yAxis"), QStringLiteral("y"));
+        pick->path = f.path();
+        pick->xlabel = isX ? xn : xn + QLatin1Char('(') + yn + QLatin1Char(')');
+        pick->ylabel = isX ? yn + QLatin1Char('(') + xn + QLatin1Char(')') : yn;
+        pick->x = isX ? axispts : *results;
+        pick->y = isX ? *results : axispts;
+        pick->px = px;
+        pick->py = py;
+    }
 
     // Veusz clipAxesBounds()
     const QRectF clip(

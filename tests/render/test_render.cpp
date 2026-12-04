@@ -16,6 +16,7 @@
 #include "render/markers.h"
 #include "render/numberformat.h"
 #include "render/painter.h"
+#include "render/picker.h"
 #include "render/recorder.h"
 #include "render/renderer.h"
 #include "render/style.h"
@@ -42,6 +43,7 @@
 #endif
 
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numbers>
 
@@ -460,6 +462,119 @@ private slots:
                 QVERIFY(std::abs(lo - 1) < 1e-9 && std::abs(hi - 100) < 1e-9);
             }
         }
+    }
+
+    // Veusz widgets/pickable.py: expected values from Veusz 4.2.1's
+    // GenericPickable on the same points
+    void picker() {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        auto set = [](std::vector<double> x, std::vector<double> y, std::vector<double> px,
+                      std::vector<double> py) {
+            PickSet s;
+            s.path = QStringLiteral("/p/g/s");
+            s.xlabel = QStringLiteral("x");
+            s.ylabel = QStringLiteral("y");
+            s.bounds = QRectF(0, 0, 100, 100);
+            s.x = std::move(x);
+            s.y = std::move(y);
+            s.px = std::move(px);
+            s.py = std::move(py);
+            return s;
+        };
+        const std::vector<PickSet> sets = {
+            // runs right to left, with a point not finite
+            set({1, 2, 3, 4, 5}, {5, 6, 7, 8, 9}, {50, 40, nan, 20, 10}, {50, 50, 50, 50, 50}),
+            // a point off the bounds
+            set({1, 2, 3, 4}, {1, 2, 3, 4}, {10, 30, 200, 70}, {20, 20, 20, 20}),
+            set({1, 2}, {3, 4}, {10, 90}, {80, 80}),
+        };
+        const QPointF at(31, 49);
+        PickInfo i = pickPoint(sets, 0, at);
+        QCOMPARE(i.set, 0);
+        QCOMPARE(i.pos, QPointF(40, 50));
+        QCOMPARE(i.x, 2.0);
+        QCOMPARE(i.y, 6.0);
+        QVERIFY(std::abs(i.distance - 9.055385138137417) < 1e-12);
+        QCOMPARE(i.index, qsizetype(1));
+        QCOMPARE(i.sign, -1);
+        QCOMPARE(pickPoint(sets, 0, at, true).distance, 9.0);
+        QCOMPARE(pickPoint(sets, 1, at, true).distance, 1.0);
+        QCOMPARE(pickPoint(sets, 2, at).index, qsizetype(0));
+        // the nearest of all
+        QCOMPARE(pickNearest(sets, at).set, 0);
+        QCOMPARE(pickNearest(sets, QPointF(31, 21)).set, 1);
+        QVERIFY(!pickNearest({}, at));
+
+        // along: right is left on the page here; the point not finite is
+        // skipped, and there is nothing beyond the ends
+        const PickInfo r = pickNext(sets, i, true);
+        QCOMPARE(r.index, qsizetype(0));
+        QCOMPARE(r.pos, QPointF(50, 50));
+        QCOMPARE(r.sign, -1);
+        QVERIFY(!pickNext(sets, r, true));
+        const PickInfo l = pickNext(sets, i, false);
+        QCOMPARE(l.index, qsizetype(3));
+        QCOMPARE(pickNext(sets, l, false).index, qsizetype(4));
+        // (a point off the bounds still decides the sign, as in Veusz, but
+        // is skipped)
+        const PickInfo p = pickPoint(sets, 1, QPointF(65, 0));
+        QCOMPARE(p.index, qsizetype(3));
+        QCOMPARE(p.sign, -1);
+        QCOMPARE(pickNext(sets, p, true).index, qsizetype(1));
+        QVERIFY(!pickNext(sets, p, false));
+
+        // up and down: the other sets, nearest above or below
+        const PickInfo up = pickVertical(sets, i, 31, true);
+        QCOMPARE(up.set, 1);
+        QCOMPARE(up.pos, QPointF(30, 20));
+        const PickInfo down = pickVertical(sets, i, 31, false);
+        QCOMPARE(down.set, 2);
+        QCOMPARE(down.pos, QPointF(10, 80));
+        QVERIFY(!pickVertical(sets, up, 31, true));
+
+        // Veusz slotUpdatePickerLabel(): "%.5g", 1-based indices for xy
+        // plotters only
+        PickSet t = sets[0];
+        PickInfo v = i;
+        v.x = 1234567;
+        v.y = 0.000012345678;
+        QCOMPARE(pickText(t, v, QStringLiteral("s"), 5),
+                 QStringLiteral("s: x = 1.2346e+06, y = 1.2346e-05"));
+        t.indexed = true;
+        v.y = -1 / 3.;
+        QCOMPARE(pickText(t, v, QStringLiteral("s"), 3),
+                 QStringLiteral("s: x[2] = 1.23e+06, y[2] = -0.333"));
+
+        // recorded while rendering: xy plotters with both datasets (in the
+        // order of the tree), not those of one only
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('a', [1., 2., 3.])\nSetData('b', [2., 4., 8.])\n"
+                                        "Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Add('graph', name='g', autoadd=True)\nTo('g')\n"
+                                        "Set('x/min', 0.)\nSet('x/max', 4.)\n"
+                                        "Set('y/min', 0.)\nSet('y/max', 10.)\n"
+                                        "Add('xy', name='one', xData='a', yData='b')\n"
+                                        "Add('xy', name='two', xData='b', yData='a')\n"
+                                        "Add('xy', name='three', xData='', yData='a')\n"))
+                    .ok);
+        const RenderResult res = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(res.pickSets.size(), size_t(2));
+        const PickSet& one = res.pickSets[0];
+        QCOMPARE(one.path, QStringLiteral("/p/g/one"));
+        QCOMPARE(res.pickSets[1].path, QStringLiteral("/p/g/two"));
+        QCOMPARE(one.xlabel, QStringLiteral("a"));
+        QCOMPARE(one.ylabel, QStringLiteral("b"));
+        QVERIFY(one.indexed && !one.xdate);
+        QCOMPARE(one.y, (std::vector<double>{2, 4, 8}));
+        QCOMPARE(one.px.size(), size_t(3));
+        // (x 2 is the middle of the graph, y 8 is 80% up)
+        QVERIFY(std::abs(one.px[1] - one.bounds.center().x()) < 1e-9);
+        QVERIFY(std::abs(one.py[2] - (one.bounds.bottom() - 0.8 * one.bounds.height())) < 1e-9);
+        const PickInfo near = pickNearest(res.pickSets, QPointF(one.px[1] + 1, one.py[1]));
+        QCOMPARE(near.set, 0);
+        QCOMPARE(pickText(one, near, QStringLiteral("one"), 5),
+                 QStringLiteral("one: a[2] = 2, b[2] = 4"));
     }
 
     // Veusz ControlSceneRotation: a scene's box, rotation by each control

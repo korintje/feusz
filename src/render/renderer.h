@@ -6,6 +6,7 @@
 
 #include "render/controls.h"
 #include "render/displaylist.h"
+#include "render/picker.h"
 
 #include <QStringList>
 
@@ -46,6 +47,9 @@ struct RenderResult {
     std::vector<LineBox> lineBoxes;
     std::vector<AxisBox> axisBoxes;
     std::vector<SceneBox> sceneBoxes;
+    // the points of xy plotters and functions, in the order of the
+    // widget tree (Veusz widgetBoundsIterator())
+    std::vector<PickSet> pickSets;
 };
 
 class TextMetrics;

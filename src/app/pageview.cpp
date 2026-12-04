@@ -4,6 +4,7 @@
 #include "core/document.h"
 #include "core/error.h"
 #include "core/operations.h"
+#include "core/preferences.h"
 #include "core/setting.h"
 #include "core/widget.h"
 #include "render/controls.h"
@@ -12,8 +13,10 @@
 #include "render/style.h"
 
 #include <QAbstractScrollArea>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QStyle>
 #include <QWheelEvent>
 
@@ -27,7 +30,8 @@ namespace feusz::app {
 PageView::PageView(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc) {
     setAutoFillBackground(true);
     setBackgroundRole(QPalette::Mid);
-    setMouseTracking(true); // (for the cursors over handles)
+    setMouseTracking(true);         // (for the cursors over handles)
+    setFocusPolicy(Qt::ClickFocus); // (keys move the data picker)
     connect(doc, &Document::changed, this, [this] {
         rebuild();
         updateSize(); // (the page size may have changed)
@@ -148,7 +152,24 @@ void PageView::rebuild() {
     m_lines = std::move(r.lineBoxes);
     m_axes = std::move(r.axisBoxes);
     m_scenes = std::move(r.sceneBoxes);
+    m_picks = std::move(r.pickSets);
     m_drag = -1;
+    // the point picked, where its plotter's point is now (Veusz leaves
+    // the cross where it was)
+    if (m_pick) {
+        const auto it = std::find_if(m_picks.begin(), m_picks.end(), [&](const render::PickSet& s) {
+            return s.path == m_pickPath;
+        });
+        const size_t i = size_t(m_pick.index);
+        if (it == m_picks.end() || i >= it->px.size()) {
+            m_pick = {};
+        } else {
+            m_pick.set = int(it - m_picks.begin());
+            m_pick.pos = QPointF(it->px[i], it->py[i]);
+            m_pick.x = it->x[i];
+            m_pick.y = it->y[i];
+        }
+    }
 }
 
 void PageView::setSelectedPath(const QString& path) {
@@ -418,6 +439,13 @@ int PageView::handleAt(QPointF pos, int* item) const {
 void PageView::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton)
         return QWidget::mousePressEvent(event);
+    if (m_clickMode == ClickMode::Pick) {
+        // Veusz: the picker shown, with the focus, and dragged about
+        m_picking = true;
+        setFocus(Qt::MouseFocusReason);
+        pick(event->position());
+        return;
+    }
     if (m_clickMode != ClickMode::Select) {
         // (Veusz grabpos: where the click or rectangle starts)
         m_zoomStart = m_zoomEnd = event->position();
@@ -452,6 +480,10 @@ void PageView::mousePressEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    if (m_picking) {
+        pick(event->position());
+        return;
+    }
     if (m_zoomStart) {
         m_zoomEnd = event->position();
         update();
@@ -565,6 +597,10 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseReleaseEvent(QMouseEvent* event) {
+    if (m_picking && event->button() == Qt::LeftButton) {
+        m_picking = false;
+        return;
+    }
     if (m_clickMode != ClickMode::Select && event->button() == Qt::LeftButton) {
         m_zoomStart.reset();
         graphClick(m_dragStart, event->position());
@@ -957,12 +993,82 @@ void PageView::paintEvent(QPaintEvent*) {
         p.setBrush(Qt::NoBrush);
         p.drawRect(QRectF(*m_zoomStart, m_zoomEnd).normalized());
     }
+    if (m_pick) {
+        // Veusz PickerCrosshairItem: a black square ring and cross, the
+        // same size at any zoom
+        const QPointF c = viewPos(m_pick.pos);
+        QPainterPath cross;
+        cross.addRect(QRectF(c - QPointF(4, 4), QSizeF(8, 8)));
+        cross.addRect(QRectF(c - QPointF(5, 5), QSizeF(10, 10)));
+        cross.moveTo(c - QPointF(8, 0));
+        cross.lineTo(c + QPointF(8, 0));
+        cross.moveTo(c - QPointF(0, 8));
+        cross.lineTo(c + QPointF(0, 8));
+        p.setPen(QPen(Qt::black, 1));
+        p.setBrush(Qt::black);
+        p.drawPath(cross);
+    }
+}
+
+void PageView::pick(QPointF pos) {
+    // Veusz doPick(): hidden if there is nothing to pick
+    const render::PickInfo info = render::pickNearest(m_picks, pagePos(pos));
+    if (!info) {
+        m_pick = {};
+        update();
+        return;
+    }
+    setPicked(info);
+    m_pickX = info.pos.x();
+}
+
+void PageView::setPicked(const render::PickInfo& info) {
+    m_pick = info;
+    const render::PickSet& set = m_picks[size_t(info.set)];
+    m_pickPath = set.path;
+    update();
+    const QString name = set.path.section(QLatin1Char('/'), -1);
+    const int sigFigs = Preferences::instance().value(QStringLiteral("picker_sig_figs")).toInt();
+    emit pointPicked(render::pickText(set, info, name, sigFigs));
+}
+
+void PageView::keyPressEvent(QKeyEvent* event) {
+    // Veusz keyPressEvent(): the arrow keys move the picker, if shown
+    const int k = event->key();
+    if (!m_pick ||
+        (k != Qt::Key_Left && k != Qt::Key_Right && k != Qt::Key_Up && k != Qt::Key_Down))
+        return QWidget::keyPressEvent(event);
+    event->accept();
+    if (k == Qt::Key_Left || k == Qt::Key_Right) {
+        // the previous or next point of the plotter
+        if (const render::PickInfo next = render::pickNext(m_picks, m_pick, k == Qt::Key_Right)) {
+            setPicked(next);
+            m_pickX = next.pos.x();
+        }
+    } else if (const render::PickInfo next =
+                   render::pickVertical(m_picks, m_pick, m_pickX, k == Qt::Key_Up)) {
+        // the plotter above or below; where to look from stays, so going
+        // up and down is repeatable
+        setPicked(next);
+    }
+}
+
+void PageView::focusOutEvent(QFocusEvent* event) {
+    // Veusz PickerCrosshairItem.focusOutEvent(): hidden
+    QWidget::focusOutEvent(event);
+    m_picking = false;
+    if (m_pick) {
+        m_pick = {};
+        update();
+    }
 }
 
 void PageView::setClickMode(ClickMode mode) {
-    // Veusz slotSelectMode()
+    // Veusz slotSelectMode(): the picker closed
     m_clickMode = mode;
     m_zoomStart.reset();
+    m_pick = {};
+    m_picking = false;
     if (mode == ClickMode::Select)
         unsetCursor();
     else
@@ -1022,6 +1128,7 @@ void PageView::graphClick(QPointF from, QPointF to) {
             setRange(*a, QStringLiteral("Auto"), QStringLiteral("Auto"));
         break;
     case ClickMode::Select:
+    case ClickMode::Pick:
         return;
     }
     try {

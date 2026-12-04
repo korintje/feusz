@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The preferences dialog (Veusz dialogs/preferences.py), for the
-// preferences Feusz has so far: what new documents start with.
+// preferences Feusz has so far: what new documents start with, and where
+// the data picker puts the points it reads.
 #pragma once
 
 #include <QDialog>
 
+class QCheckBox;
 class QComboBox;
 class QLineEdit;
+class QSpinBox;
 
 namespace feusz::app {
 
@@ -23,6 +26,9 @@ private:
     QLineEdit* m_stylesheet;
     QLineEdit* m_custom;
     QComboBox* m_theme;
+    QCheckBox* m_pickerConsole;
+    QCheckBox* m_pickerClipboard;
+    QSpinBox* m_pickerSigFigs;
 };
 
 } // namespace feusz::app
