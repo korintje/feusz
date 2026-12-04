@@ -17,6 +17,7 @@ add_library(feusz_core STATIC
     arrayimport.h arrayimport.cpp
     readfits.h readfits.cpp
     readhdf5.h readhdf5.cpp
+    importtree.h
     readcsv.h readcsv.cpp
     derived.h derived.cpp
     expression.h expression.cpp

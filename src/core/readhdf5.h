@@ -7,6 +7,7 @@
 
 #include "core/arrayimport.h"
 #include "core/importplugins.h"
+#include "core/importtree.h"
 
 #include <QString>
 #include <QStringList>
@@ -27,6 +28,11 @@ bool hdf5Supported();
 // feusz::Error if the file cannot be read, an item is not in it, or Feusz
 // was built without HDF5.
 ImportedDatasets importHdf5(const QString& filename, const Hdf5ImportParams& params);
+
+// Veusz dialog_hdf5.constructTree(): the groups, tables and datasets of
+// `filename`. Throws feusz::Error if it cannot be read, or Feusz was
+// built without HDF5.
+ImportTreeNode hdf5Tree(const QString& filename);
 
 // Does the file start with the HDF5 signature? (Needs no HDF5 library.)
 bool isHdf5File(const QString& filename);

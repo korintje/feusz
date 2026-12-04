@@ -486,6 +486,150 @@ bool hdf5Supported() {
     return true;
 }
 
+namespace {
+
+// numpy's name of an HDF5 type, as h5py gives it (for tool tips)
+QString rawTypeName(hid_t type) {
+    const size_t size = H5Tget_size(type);
+    switch (H5Tget_class(type)) {
+    case H5T_INTEGER:
+        return QStringLiteral("%1int%2")
+            .arg(H5Tget_sign(type) == H5T_SGN_2 ? QString() : QStringLiteral("u"))
+            .arg(size * 8);
+    case H5T_FLOAT:
+        return QStringLiteral("float%1").arg(size * 8);
+    case H5T_STRING:
+        return H5Tis_variable_str(type) > 0 ? QStringLiteral("object")
+                                             : QStringLiteral("|S%1").arg(size);
+    case H5T_ENUM:
+        return QStringLiteral("enum");
+    case H5T_ARRAY: {
+        const Id base = typeId(H5Tget_super(type));
+        return QStringLiteral("array of %1").arg(rawTypeName(base.get()));
+    }
+    default:
+        return QStringLiteral("void");
+    }
+}
+
+// Veusz computedatatype() of an HDF5 type, and the dimensions an array
+// type adds to its dataset's
+QString simpleType(hid_t type, std::vector<qsizetype>& subdims) {
+    switch (H5Tget_class(type)) {
+    case H5T_INTEGER:
+    case H5T_FLOAT:
+    case H5T_ENUM:
+    case H5T_BITFIELD:
+        return QStringLiteral("numeric");
+    case H5T_STRING:
+        return QStringLiteral("text");
+    case H5T_ARRAY: {
+        const int n = H5Tget_array_ndims(type);
+        if (n > 0) {
+            std::vector<hsize_t> dims(size_t(n), 0);
+            H5Tget_array_dims2(type, dims.data());
+            for (hsize_t d : dims)
+                subdims.push_back(qsizetype(d));
+        }
+        const Id base = typeId(H5Tget_super(type));
+        std::vector<qsizetype> unused;
+        return simpleType(base.get(), unused);
+    }
+    default:
+        return QStringLiteral("invalid");
+    }
+}
+
+std::vector<qsizetype> spaceShape(hid_t dataset) {
+    const Id space(H5Dget_space(dataset), H5Sclose);
+    const int n = H5Sget_simple_extent_ndims(space.get());
+    std::vector<hsize_t> dims(size_t(std::max(n, 0)), 0);
+    if (n > 0)
+        H5Sget_simple_extent_dims(space.get(), dims.data(), nullptr);
+    return std::vector<qsizetype>(dims.begin(), dims.end());
+}
+
+// Veusz addsub(): the children of a group, by name
+void addTreeChildren(ImportTreeNode& parent, hid_t group) {
+    QStringList names = linkNames(group);
+    std::sort(names.begin(), names.end());
+    for (const QString& n : names) {
+        const Id child(H5Oopen(group, n.toUtf8().constData(), H5P_DEFAULT), H5Oclose);
+        if (!child)
+            continue;
+        ImportTreeNode node;
+        node.fullName = objectName(child.get());
+        node.name = node.fullName.section(QLatin1Char('/'), -1);
+        if (H5Iget_type(child.get()) == H5I_GROUP) {
+            node.type = ImportTreeNode::Type::Group;
+            addTreeChildren(node, child.get());
+        } else if (H5Iget_type(child.get()) == H5I_DATASET) {
+            const Id type = typeId(H5Dget_type(child.get()));
+            const std::vector<qsizetype> shape = spaceShape(child.get());
+            const H5T_class_t cls = H5Tget_class(type.get());
+            if (cls == H5T_OPAQUE || cls == H5T_REFERENCE || cls == H5T_VLEN)
+                continue; // (types h5py or Veusz cannot use)
+            if (cls == H5T_COMPOUND) {
+                // a table, and its columns (with their own vsz_ attributes)
+                node.type = ImportTreeNode::Type::Table;
+                node.shape = shape;
+                const QStringList attrNames = attributeNames(child.get());
+                QStringList columns;
+                const int count = H5Tget_nmembers(type.get());
+                for (int i = 0; i < count; ++i) {
+                    char* m = H5Tget_member_name(type.get(), unsigned(i));
+                    columns << QString::fromUtf8(m);
+                    H5free_memory(m);
+                }
+                std::vector<std::pair<QString, ImportTreeNode>> sorted;
+                for (int i = 0; i < count; ++i) {
+                    const Id mtype = typeId(H5Tget_member_type(type.get(), unsigned(i)));
+                    ImportTreeNode col;
+                    col.type = ImportTreeNode::Type::Data;
+                    col.name = columns[i];
+                    col.fullName = node.fullName + QLatin1Char('/') + columns[i];
+                    col.shape = shape;
+                    col.dataType = simpleType(mtype.get(), col.shape);
+                    col.rawType = rawTypeName(mtype.get());
+                    const QString suffix = QLatin1Char('_') + columns[i].trimmed();
+                    for (const QString& a : attrNames)
+                        if (a.startsWith(QLatin1String("vsz_")) && a.endsWith(suffix))
+                            col.attrs.insert(a.chopped(suffix.size()),
+                                             attributeValue(child.get(), a));
+                    sorted.emplace_back(columns[i], std::move(col));
+                }
+                std::sort(sorted.begin(), sorted.end(),
+                          [](const auto& a, const auto& b) { return a.first < b.first; });
+                for (auto& [name, col] : sorted)
+                    node.children.push_back(std::move(col));
+            } else {
+                node.type = ImportTreeNode::Type::Data;
+                node.shape = shape;
+                node.dataType = simpleType(type.get(), node.shape);
+                node.rawType = rawTypeName(type.get());
+                for (const QString& a : attributeNames(child.get()))
+                    if (a.startsWith(QLatin1String("vsz_")))
+                        node.attrs.insert(a, attributeValue(child.get(), a));
+            }
+        } else {
+            continue;
+        }
+        parent.children.push_back(std::move(node));
+    }
+}
+
+} // namespace
+
+ImportTreeNode hdf5Tree(const QString& filename) {
+    // Veusz constructTree()
+    const Id file = openFile(filename);
+    const Id root(H5Oopen(file.get(), "/", H5P_DEFAULT), H5Oclose);
+    ImportTreeNode tree;
+    tree.name = QStringLiteral("/");
+    addTreeChildren(tree, root.get());
+    return tree;
+}
+
 ImportedDatasets importHdf5(const QString& filename, const Hdf5ImportParams& params) {
     return Hdf5Import(params).run(filename);
 }
@@ -612,6 +756,10 @@ namespace feusz {
 
 bool hdf5Supported() {
     return false;
+}
+
+ImportTreeNode hdf5Tree(const QString&) {
+    throw Error(QStringLiteral("Feusz was built without HDF5 support"));
 }
 
 ImportedDatasets importHdf5(const QString&, const Hdf5ImportParams&) {

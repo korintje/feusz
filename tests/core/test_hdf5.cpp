@@ -15,6 +15,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <functional>
 
 #include <hdf5.h>
 
@@ -63,6 +64,67 @@ class TestHdf5 : public QObject {
 
 private slots:
     void supported() { QVERIFY(hdf5Supported()); }
+
+    // What the import dialog shows of Veusz' self-test file: as Veusz'
+    // dialog_hdf5.constructTree() makes it (recorded with Veusz 4.2.1 and
+    // h5py; numpy's "|S16" for fixed text, Veusz' attribute values as
+    // text)
+    void treeOfSelfTestFile() {
+        const ImportTreeNode root =
+            hdf5Tree(QStringLiteral(FEUSZ_SELFTEST_DIR) + QStringLiteral("/hdftest.hdf5"));
+        QStringList lines;
+        const std::function<void(const ImportTreeNode&, int)> walk = [&](const ImportTreeNode& n,
+                                                                         int depth) {
+            static const char* const kinds[] = {"Group", "Table", "Data", "Empty"};
+            QString line = QString(depth * 2, QLatin1Char(' ')) +
+                           QStringLiteral("%1 %2 [%3]")
+                               .arg(QLatin1String(kinds[int(n.type)]), n.name, n.fullName);
+            QStringList shape;
+            for (qsizetype s : n.shape)
+                shape << QString::number(s);
+            if (n.type == ImportTreeNode::Type::Data)
+                line += QStringLiteral(" %1 %2").arg(n.dataType, n.rawType);
+            if (!shape.isEmpty())
+                line += QStringLiteral(" (%1)").arg(shape.join(QLatin1Char(',')));
+            for (auto it = n.attrs.constBegin(); it != n.attrs.constEnd(); ++it)
+                line += QStringLiteral(" %1=%2").arg(it.key(), it.value().toString());
+            lines << line;
+            for (const ImportTreeNode& c : n.children)
+                walk(c, depth + 1);
+        };
+        walk(root, 0);
+        const QStringList expected = {
+            QStringLiteral("Group / []"),
+            QStringLiteral("  Table compound [/compound] (3)"),
+            QStringLiteral("    Data text [/compound/text] text |S16 (3)"),
+            QStringLiteral("    Data xval [/compound/xval] numeric float32 (3)"),
+            QStringLiteral("    Data yval [/compound/yval] numeric float32 (3) vsz_slice=::-1"),
+            QStringLiteral("  Group dategrp [/dategrp]"),
+            QStringLiteral("    Data idxdate [/dategrp/idxdate] numeric int64 (3)"),
+            QStringLiteral("    Data numdate [/dategrp/numdate] numeric float64 (3)"),
+            QStringLiteral("    Data txtdate [/dategrp/txtdate] text |S19 (3) "
+                           "vsz_convert_datetime=iso"),
+            QStringLiteral("  Group group [/group]"),
+            QStringLiteral("    Data a [/group/a] numeric int64 (10)"),
+            QStringLiteral("    Data b [/group/b] numeric int64 (10)"),
+            QStringLiteral("    Data c [/group/c] numeric float64 (10) vsz_name=b (+-)"),
+            QStringLiteral("  Data nd [/nd] numeric float64 (4,4,4)"),
+            QStringLiteral("  Group text [/text]"),
+            QStringLiteral("    Data text [/text/text] text |S1 (3)"),
+            QStringLiteral("    Data x [/text/x] numeric int64 (3)"),
+            QStringLiteral("    Data y [/text/y] numeric int64 (3)"),
+            QStringLiteral("  Data threed_slice_1 [/threed_slice_1] numeric float64 (5,5,5) "
+                           "vsz_range= vsz_slice=1,:4,:"),
+            QStringLiteral("  Data threed_slice_2 [/threed_slice_2] numeric float64 (5,5,5)"),
+            QStringLiteral("  Group twod_as_1d [/twod_as_1d]"),
+            QStringLiteral("    Group grp [/twod_as_1d/grp]"),
+            QStringLiteral("      Data twod_as_1d_1 [/twod_as_1d/grp/twod_as_1d_1] numeric "
+                           "float64 (3,3) vsz_twod_as_oned=1"),
+            QStringLiteral("      Data twod_as_1d_2 [/twod_as_1d/grp/twod_as_1d_2] numeric "
+                           "float64 (3,2)"),
+        };
+        QCOMPARE(lines, expected);
+    }
 
     // The commands of Veusz' HDF5 self-test documents
     void veuszSelfTestFile() {

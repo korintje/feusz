@@ -7,4 +7,5 @@ endif()
 add_test(NAME test_gui_smoke COMMAND test_gui_smoke)
 set_tests_properties(test_gui_smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 target_compile_definitions(test_gui_smoke PRIVATE
-    FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")
+    FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden"
+    FEUSZ_SELFTEST_DIR="${PROJECT_SOURCE_DIR}/tests/data/selftests")
