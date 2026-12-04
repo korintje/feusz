@@ -83,7 +83,8 @@ QString exportList(const DisplayList& list, const QString& filename, const Expor
         return QStringLiteral("Unknown export format '%1'").arg(ext);
     // formats without transparency get the white of paper
     const bool alpha = ext == QLatin1String("png") || ext.startsWith(QLatin1String("tif"));
-    const QImage image = renderImage(list, o.dpi, alpha ? QColor(Qt::transparent) : QColor(Qt::white));
+    const QImage image =
+        renderImage(list, o.dpi, alpha ? QColor(Qt::transparent) : QColor(Qt::white));
     QByteArray data;
     QBuffer buffer(&data);
     buffer.open(QIODevice::WriteOnly);
@@ -91,6 +92,40 @@ QString exportList(const DisplayList& list, const QString& filename, const Expor
                     ext.startsWith(QLatin1String("jp")) ? o.quality : -1))
         return QStringLiteral("Cannot write '%1' as %2").arg(filename, ext);
     return writeFile(filename, data);
+}
+
+QString paintPages(const std::vector<const DisplayList*>& lists, QPagedPaintDevice& device) {
+    if (lists.empty())
+        return {};
+    QPainter p;
+    if (!p.begin(&device))
+        return QStringLiteral("Cannot print");
+    for (size_t i = 0; i < lists.size(); ++i) {
+        // start new pages between each page
+        if (i > 0 && !device.newPage()) {
+            p.end();
+            return QStringLiteral("Cannot start a new page");
+        }
+        p.save();
+        p.scale(device.logicalDpiX() / 72.0, device.logicalDpiY() / 72.0);
+        replay(*lists[i], p);
+        p.restore();
+    }
+    p.end();
+    return {};
+}
+
+std::vector<int> printOrder(int from, int to, bool lastFirst, int copies) {
+    std::vector<int> pages;
+    for (int c = 0; c < copies; ++c) {
+        if (lastFirst)
+            for (int i = to; i >= from; --i)
+                pages.push_back(i - 1);
+        else
+            for (int i = from; i <= to; ++i)
+                pages.push_back(i - 1);
+    }
+    return pages;
 }
 
 } // namespace feusz::render

@@ -20,7 +20,7 @@ option(FEUSZ_WITH_HDF5 "Read HDF5 files (Veusz ImportFileHDF5; needs the HDF5 C 
 # Minimum supported Qt (D10: CI and releases track the latest stable Qt)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
 if(FEUSZ_BUILD_APP)
-    find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Widgets)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Widgets PrintSupport)
 endif()
 if(FEUSZ_BUILD_TESTS)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test)

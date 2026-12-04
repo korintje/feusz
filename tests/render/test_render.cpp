@@ -27,9 +27,11 @@
 #include "python/runtime.h"
 #endif
 
+#include <QBuffer>
 #include <QDir>
 #include <QFileInfo>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTest>
@@ -621,6 +623,25 @@ private slots:
         QVERIFY(svg.contains("stroke-dasharray=\"8 4\""));
         QVERIFY(svg.contains("stroke-linejoin=\"miter\""));
         QVERIFY(svg.contains("clip-path=\"url(#clip1)\""));
+    }
+
+    // Veusz printPages() and printDialog()'s page order
+    void printing() {
+        QCOMPARE(printOrder(1, 3, false, 1), (std::vector<int>{0, 1, 2}));
+        QCOMPARE(printOrder(2, 3, true, 2), (std::vector<int>{2, 1, 2, 1}));
+        QVERIFY(printOrder(3, 2, false, 1).empty());
+
+        const DisplayList list = sampleList();
+        QByteArray data;
+        {
+            QBuffer buffer(&data);
+            buffer.open(QIODevice::WriteOnly);
+            QPdfWriter pdf(&buffer);
+            QCOMPARE(paintPages({&list, &list, &list}, pdf), QString());
+        }
+        // three sheets in the PDF
+        static const QRegularExpression sheet(QStringLiteral("/Type\\s*/Page[^s]"));
+        QCOMPARE(QString::fromLatin1(data).count(sheet), 3);
     }
 
     void replayPixels() {

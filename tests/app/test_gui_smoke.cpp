@@ -33,6 +33,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QBuffer>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -49,6 +50,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPdfWriter>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -1632,6 +1634,31 @@ private slots:
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
     }
 
+    // Veusz printPages(): the pages chosen, hidden ones left out
+    void printPages() {
+        MainWindow w;
+        auto* doc = w.document();
+        for (int i = 0; i < 2; ++i)
+            doc->applyOperation(std::make_unique<feusz::OperationWidgetAdd>(
+                QStringLiteral("/"), QStringLiteral("page"), QString(), false, -1));
+        feusz::CommandInterface(*doc).Set(QStringLiteral("/page2/hide"), true);
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("FilePrint")));
+        auto sheets = [&](const std::vector<int>& pages) {
+            QByteArray data;
+            {
+                QBuffer buffer(&data);
+                buffer.open(QIODevice::WriteOnly);
+                QPdfWriter pdf(&buffer);
+                if (!w.printPages(pdf, pages).isEmpty())
+                    return -1;
+            }
+            static const QRegularExpression sheet(QStringLiteral("/Type\\s*/Page[^s]"));
+            return int(QString::fromLatin1(data).count(sheet));
+        };
+        QCOMPARE(sheets({0, 1, 2}), 2);
+        QCOMPARE(sheets({2, 0, 2, 0}), 4);
+    }
+
     // Veusz help.home and help.bug open the project's pages
     void helpLinks() {
         MainWindow w;
@@ -1694,6 +1721,9 @@ private slots:
         QTemporaryDir tmp;
         const QString file = tmp.filePath(QStringLiteral("a.vsz"));
         QVERIFY(w.saveFile(file));
+        // (Veusz: only with changes to lose)
+        QVERIFY(!w.findChild<QAction*>(QStringLiteral("FileReload"))->isEnabled());
+        action(&w, QStringLiteral("Add page"))->trigger();
         QVERIFY(w.findChild<QAction*>(QStringLiteral("FileReload"))->isEnabled());
     }
 
