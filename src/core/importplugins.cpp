@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -392,6 +393,7 @@ struct NpyArray {
     std::vector<qsizetype> shape;
     Column values;               // numeric arrays, in C order
     std::optional<QStringList> texts; // string arrays
+    QString descr;                    // the dtype, as numpy writes it ("<f8")
 };
 
 // the value of key `key` in the header's dict, as text
@@ -430,6 +432,7 @@ NpyArray parseNpy(const QByteArray& bytes) {
     const bool fortran = headerValue(header, QStringLiteral("fortran_order")) ==
                          QLatin1String("True");
     NpyArray a;
+    a.descr = descr;
     QString shape = headerValue(header, QStringLiteral("shape"));
     shape = shape.mid(1, shape.size() - 2);
     for (const QString& s : shape.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
@@ -775,6 +778,212 @@ ImportedDatasets importWithPlugin(const QString& name, const QString& filename,
     if (name == kGnuplot2D)
         return importGnuplot2D(filename, encoding, fields);
     throw Error(QStringLiteral("Unknown import plugin '%1'").arg(name));
+}
+
+const std::vector<ImportPluginInfo>& importPlugins() {
+    using K = ImportPluginField::Kind;
+    const auto field = [](K kind, const char* name, const char* descr, QVariant def) {
+        ImportPluginField f;
+        f.kind = kind;
+        f.name = QLatin1String(name);
+        f.descr = QString::fromUtf8(descr);
+        f.defaultValue = std::move(def);
+        return f;
+    };
+    const QString jeremy = QStringLiteral("Jeremy Sanders");
+    const ImportPluginField errorsin2d =
+        field(K::Bool, "errorsin2d",
+              "Treat 2 and 3 column 2D arrays as\ndata with error bars", true);
+    static const std::vector<ImportPluginInfo> plugins = [&] {
+        std::vector<ImportPluginInfo> v;
+        v.push_back({kNpy, jeremy,
+                     QStringLiteral("Reads a 1D/2D numeric dataset from a Numpy NPY file"),
+                     {QStringLiteral(".npy")},
+                     {field(K::Text, "name", "Dataset name", QString()), errorsin2d}});
+        v.push_back({kNpz, jeremy, QStringLiteral("Reads datasets from a Numpy NPZ file."),
+                     {QStringLiteral(".npz")},
+                     {errorsin2d}});
+        v.push_back({kQdp, jeremy, QStringLiteral("Reads datasets from QDP files"),
+                     {QStringLiteral(".qdp")},
+                     {field(K::TextMulti, "names", "Vector name list ",
+                            QVariant::fromValue(PyTuple{{QString()}}))}});
+        ImportPluginField datatype =
+            field(K::Combo, "datatype", "Data type", QStringLiteral("float64"));
+        datatype.items = QStringLiteral("float32 float64 int8 int16 int32 int64 uint8 uint16 "
+                                        "uint32 uint64")
+                             .split(QLatin1Char(' '));
+        ImportPluginField endian =
+            field(K::Combo, "endian", "Endian (byte order)", QStringLiteral("little"));
+        endian.items = {QStringLiteral("little"), QStringLiteral("big")};
+        ImportPluginField offset = field(K::Int, "offset", "Offset (bytes)", 0);
+        offset.minimum = 0;
+        v.push_back({kBinary, jeremy, QStringLiteral("Reads numerical binary files."),
+                     {QStringLiteral(".bin")},
+                     {field(K::Text, "name", "Dataset name", QString()), datatype, endian, offset,
+                      field(K::Int, "length", "Length (values)", -1)}});
+        v.push_back({kGnuplot2D, QStringLiteral("Joerg Meyer, j.meyer@chem.leidenuniv.nl"),
+                     QStringLiteral("Reads data in Gnuplot 2D format from a text file."),
+                     {QStringLiteral(".data"), QStringLiteral(".elbow")},
+                     {field(K::Text, "name", "Dataset name", QStringLiteral("name")),
+                      field(K::Float, "subtract", "Offset to subtract", 0.0),
+                      field(K::Float, "mult", "Multiplication factor", 1.0)}});
+        return v;
+    }();
+    return plugins;
+}
+
+namespace {
+
+// Python's str() of a shape tuple: "(3,)", "(2, 3)"
+QString shapeText(const std::vector<qsizetype>& shape) {
+    QStringList parts;
+    for (qsizetype n : shape)
+        parts << QString::number(n);
+    return parts.size() == 1 ? QStringLiteral("(%1,)").arg(parts[0])
+                             : QStringLiteral("(%1)").arg(parts.join(QStringLiteral(", ")));
+}
+
+// numpy's dtype names: "<f8" is float64
+QString dtypeName(const QString& descr) {
+    static const QRegularExpression re(QStringLiteral("^[<>|=]?([fiubUS])(\\d+)$"));
+    const auto m = re.match(descr);
+    if (!m.hasMatch())
+        return descr;
+    const int size = m.captured(2).toInt();
+    switch (m.captured(1)[0].unicode()) {
+    case 'f':
+        return QStringLiteral("float%1").arg(size * 8);
+    case 'i':
+        return QStringLiteral("int%1").arg(size * 8);
+    case 'u':
+        return QStringLiteral("uint%1").arg(size * 8);
+    case 'b':
+        return QStringLiteral("bool");
+    default:
+        return descr;
+    }
+}
+
+// An array's values, nested in brackets by dimension (like numpy's str(),
+// without its alignment; more than 1000 values are summarised by the
+// first and last three along each axis)
+QString arrayText(const NpyArray& a) {
+    const qsizetype count = a.texts ? a.texts->size() : qsizetype(a.values.size());
+    const bool summarise = count > 1000;
+    const bool isFloat = a.descr.contains(QLatin1Char('f'));
+    const auto item = [&](qsizetype i) {
+        if (a.texts)
+            return QStringLiteral("'%1'").arg((*a.texts)[i]);
+        const double v = a.values[size_t(i)];
+        if (!isFloat)
+            return QString::number(v, 'f', 0);
+        if (std::isnan(v))
+            return QStringLiteral("nan");
+        if (std::isinf(v))
+            return v > 0 ? QStringLiteral("inf") : QStringLiteral("-inf");
+        if (v == std::floor(v) && std::abs(v) < 1e16)
+            return QString::number(v, 'f', 0) + QLatin1Char('.');
+        return QString::number(v, 'g', 8);
+    };
+    if (a.shape.empty())
+        return count > 0 ? item(0) : QString();
+    // elements of dimension `d` from element `start`, `stride` apart
+    std::function<QString(size_t, qsizetype)> text = [&](size_t d, qsizetype start) -> QString {
+        qsizetype stride = 1;
+        for (size_t e = d + 1; e < a.shape.size(); ++e)
+            stride *= a.shape[e];
+        const qsizetype n = a.shape[d];
+        QStringList parts;
+        for (qsizetype i = 0; i < n; ++i) {
+            if (summarise && n > 6 && i == 3) {
+                parts << QStringLiteral("...");
+                i = n - 4;
+                continue;
+            }
+            parts << (d + 1 == a.shape.size() ? item(start + i * stride)
+                                              : text(d + 1, start + i * stride));
+        }
+        const QString sep = d + 1 == a.shape.size()
+                                ? QStringLiteral(" ")
+                                : QString(qsizetype(a.shape.size() - d - 1), QLatin1Char('\n')) +
+                                      QString(qsizetype(d + 1), QLatin1Char(' '));
+        return QLatin1Char('[') + parts.join(sep) + QLatin1Char(']');
+    };
+    return text(0, 0);
+}
+
+// Veusz ImportPluginBinary.getPreview(): a hex dump
+ImportPluginPreview binaryPreview(const QString& filename) {
+    QFile f(filename);
+    if (!f.open(QIODevice::ReadOnly))
+        return {QStringLiteral("Cannot read file (%1)").arg(f.errorString()), false};
+    const QByteArray data = f.readAll();
+    QStringList lines{QStringLiteral("File length: %1 bytes").arg(data.size())};
+    for (qsizetype i = 0; i < std::min<qsizetype>(65536, data.size()); i += 16) {
+        QString hex, chars;
+        for (qsizetype j = i; j < std::min(i + 16, data.size()); ++j) {
+            const uchar c = uchar(data[j]);
+            hex += QStringLiteral("%1 ").arg(c, 2, 16, QLatin1Char('0')).toUpper();
+            chars += (c <= 32 || c > 127) ? QLatin1Char('.') : QLatin1Char(char(c));
+        }
+        lines << QStringLiteral("%1  ").arg(i, 4, 16, QLatin1Char('0')).toUpper() + hex +
+                     QStringLiteral("  ") + chars;
+    }
+    return {lines.join(QLatin1Char('\n')), true};
+}
+
+} // namespace
+
+ImportPluginPreview importPluginPreview(const QString& name, const QString& filename,
+                                        const QString& encoding, const QVariantMap&) {
+    if (name == kBinary)
+        return binaryPreview(filename);
+    if (name == kNpy || name == kNpz) {
+        QByteArray bytes;
+        try {
+            bytes = readBinaryFile(filename);
+        } catch (const Error&) {
+            return {QStringLiteral("Cannot read file"), false};
+        }
+        // (numpy.load() reads either)
+        const bool zip = bytes.startsWith("PK");
+        try {
+            if (name == kNpy) {
+                if (zip)
+                    return {QStringLiteral("Not an NPY file"), false};
+                const NpyArray a = parseNpy(bytes);
+                return {QStringLiteral("Array shape: %1\nArray datatype: %2 (%3)\n")
+                                .arg(shapeText(a.shape), a.descr, dtypeName(a.descr)) +
+                            arrayText(a),
+                        true};
+            }
+            if (!zip) {
+                parseNpy(bytes); // (throws if not NPY either)
+                return {QStringLiteral("Not an NPZ file"), false};
+            }
+            QStringList lines;
+            for (const auto& [member, data] : zipMembers(bytes)) {
+                const NpyArray a = parseNpy(data);
+                lines << QStringLiteral("Name: %1")
+                             .arg(member.endsWith(QLatin1String(".npy")) ? member.chopped(4)
+                                                                         : member);
+                lines << QStringLiteral(" Shape: %1").arg(shapeText(a.shape));
+                lines << QStringLiteral(" Datatype: %1 (%2)").arg(a.descr, dtypeName(a.descr));
+                lines << QString();
+            }
+            return {lines.join(QLatin1Char('\n')), true};
+        } catch (const Error&) {
+            return {QStringLiteral("Cannot read file"), false};
+        }
+    }
+    // Veusz ImportPlugin.getPreview(): the start of the text
+    if (!hasImportPlugin(name))
+        return {};
+    try {
+        return {readTextFile(filename, encoding, 4096 * 4).left(4096), true};
+    } catch (const Error& e) {
+        return {e.message(), false};
+    }
 }
 
 } // namespace feusz
