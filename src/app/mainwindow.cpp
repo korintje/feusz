@@ -11,6 +11,7 @@
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "importdialog.h"
@@ -246,6 +247,11 @@ void MainWindow::createActions() {
     createAction->setObjectName(QStringLiteral("DataCreate"));
     createAction->setStatusTip(tr("Create new datasets using ranges, parametrically or as "
                                   "functions of existing datasets"));
+    QAction* create2DAction =
+        dataMenu->addAction(tr("Create &2D…"), this, [this] { showDataCreate2DDialog(); });
+    create2DAction->setObjectName(QStringLiteral("DataCreate2D"));
+    create2DAction->setStatusTip(
+        tr("Create new 2D datasets from existing datasets, or as a function of x and y"));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
 #ifdef FEUSZ_WITH_PYTHON
@@ -264,6 +270,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<ImportDialog*>();
     delete findChild<DataEditDialog*>();
     delete findChild<DataCreateDialog*>();
+    delete findChild<DataCreate2DDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)
@@ -450,7 +457,7 @@ void MainWindow::showDataEditDialog(const QString& dataset) {
         d->setAttribute(Qt::WA_DeleteOnClose);
         connect(d, &DataEditDialog::importRequested, this, &MainWindow::showImportDialog);
         connect(d, &DataEditDialog::createRequested, this, [this] { showDataCreateDialog(); });
-        connect(d, &DataEditDialog::editRequested, this, &MainWindow::showDataCreateDialog);
+        connect(d, &DataEditDialog::editRequested, this, &MainWindow::recreateDataset);
     }
     if (!dataset.isEmpty())
         d->selectDatasets({dataset});
@@ -470,6 +477,27 @@ void MainWindow::showDataCreateDialog(const QString& dataset) {
     d->show();
     d->raise();
     d->activateWindow();
+}
+
+void MainWindow::showDataCreate2DDialog(const QString& dataset) {
+    auto* d = findChild<DataCreate2DDialog*>();
+    if (!d) {
+        d = new DataCreate2DDialog(m_doc.get(), this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (!dataset.isEmpty())
+        d->reEdit(dataset);
+    d->show();
+    d->raise();
+    d->activateWindow();
+}
+
+void MainWindow::recreateDataset(const QString& dataset) {
+    // Veusz recreate_register
+    if (DataCreateDialog::canReEdit(*m_doc, dataset))
+        showDataCreateDialog(dataset);
+    else if (DataCreate2DDialog::canReEdit(*m_doc, dataset))
+        showDataCreate2DDialog(dataset);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
