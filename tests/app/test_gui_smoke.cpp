@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Offscreen smoke test of the main window. Set FEUSZ_SMOKE_SCREENSHOT to
 // a file path to save a rendering of the window for visual review.
+#include "core/document.h"
 #include "mainwindow.h"
 #include "pageview.h"
 #include "propertyeditor.h"
+#include "settingicons.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QFile>
 #include <QFileInfo>
+#include <QIcon>
+#include <QImage>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSpinBox>
@@ -174,6 +178,22 @@ private slots:
             editorOf(w, xy + QStringLiteral("color"))->findChild<QComboBox*>()->currentText(),
             QStringLiteral("red"));
 
+        // style choices with Veusz' icons; distances in points
+        auto iconOf = [&](const QString& setting, const QString& value) {
+            auto* c = qobject_cast<QComboBox*>(editorOf(w, xy + setting));
+            return c ? c->itemIcon(c->findText(value)) : QIcon();
+        };
+        QVERIFY(!iconOf(QStringLiteral("marker"), QStringLiteral("circle")).isNull());
+        QVERIFY(!iconOf(QStringLiteral("PlotLine/style"), QStringLiteral("dashed")).isNull());
+        QVERIFY(!iconOf(QStringLiteral("FillBelow/style"), QStringLiteral("forward 2")).isNull());
+        QCOMPARE(qobject_cast<QComboBox*>(editorOf(w, xy + QStringLiteral("PlotLine/style")))
+                     ->iconSize(),
+                 QSize(24, 8));
+        auto* size = qobject_cast<QComboBox*>(editorOf(w, xy + QStringLiteral("markerSize")));
+        QVERIFY(size);
+        QVERIFY(comboItems(size).contains(QStringLiteral("0.25pt")));
+        QCOMPARE(size->currentText(), QStringLiteral("3pt"));
+
         // integers within their limits (thinfactor: 1 to 1000000)
         auto* thin = qobject_cast<QSpinBox*>(editorOf(w, xy + QStringLiteral("thinfactor")));
         QVERIFY(thin);
@@ -189,6 +209,49 @@ private slots:
         auto* font = qobject_cast<QComboBox*>(editorOf(w, family));
         QVERIFY(font);
         QVERIFY(font->isEditable());
+
+        // distances: the number in other units (the graph's margins,
+        // 1.7cm by default)
+        tree->setCurrentIndex(graph);
+        auto* margin =
+            qobject_cast<QComboBox*>(editorOf(w, QStringLiteral("/page1/graph1/leftMargin")));
+        QVERIFY(margin);
+        QCOMPARE(margin->currentText(), QStringLiteral("1.7cm"));
+        QCOMPARE(comboItems(margin),
+                 (QStringList{QStringLiteral("1.7pt"), QStringLiteral("1.7cm"),
+                              QStringLiteral("1.7mm"), QStringLiteral("1.7in"),
+                              QStringLiteral("1.7%"), QStringLiteral("1/1.7")}));
+    }
+
+    // Veusz' icons of style choices: drawn, not blank
+    void settingIcons() {
+        feusz::Document doc;
+        auto drawn = [&](const QString& cls, const QString& value) {
+            const QIcon icon = feusz::app::settingIcon(doc, cls, value);
+            if (icon.isNull())
+                return -1;
+            const QImage image = icon.pixmap(feusz::app::settingIconSize(cls))
+                                     .toImage()
+                                     .convertToFormat(QImage::Format_RGB32);
+            int dark = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    dark += qGray(image.pixel(x, y)) < 200;
+            return dark;
+        };
+        QVERIFY(drawn(QStringLiteral("LineStyle"), QStringLiteral("solid")) > 0);
+        // dashes leave gaps
+        QVERIFY(drawn(QStringLiteral("LineStyle"), QStringLiteral("dashed")) <
+                drawn(QStringLiteral("LineStyle"), QStringLiteral("solid")));
+        QVERIFY(drawn(QStringLiteral("Marker"), QStringLiteral("circle")) > 0);
+        QCOMPARE(drawn(QStringLiteral("Marker"), QStringLiteral("none")), 0);
+        QVERIFY(drawn(QStringLiteral("Arrow"), QStringLiteral("arrow")) >
+                drawn(QStringLiteral("Arrow"), QStringLiteral("none")));
+        QVERIFY(drawn(QStringLiteral("FillStyle"), QStringLiteral("cross")) > 0);
+        QVERIFY(drawn(QStringLiteral("FillStyleExtended"), QStringLiteral("forward 2")) > 0);
+        QCOMPARE(drawn(QStringLiteral("Marker"), QStringLiteral("no such marker")), -1);
+        QCOMPARE(drawn(QStringLiteral("Bool"), QStringLiteral("True")), -1);
+        QCOMPARE(feusz::app::settingIconSize(QStringLiteral("LineStyle")), QSize(24, 8));
     }
 
     // Veusz PlotWindow's zoom and page actions

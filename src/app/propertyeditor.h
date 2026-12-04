@@ -52,6 +52,8 @@ private:
     QComboBox* textCombo(const QString& path, const QStringList& items, const QString& text);
     // Veusz controls Dataset: the datasets a setting may name
     QStringList datasetNames(const SettingSpec& spec) const;
+    // Veusz controls Distance: the distance `text` in other units
+    static QStringList distanceChoices(const QString& text, bool allowAuto, bool physical);
     // Veusz controls Axis: names of the axes up the tree from `s`
     QStringList axisNames(const Setting& s) const;
     void commit(const QString& settingPath, const QString& text);
