@@ -8,6 +8,7 @@
 
 #include <QAction>
 #include <QHeaderView>
+#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -55,13 +56,48 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent)
     layout->addWidget(m_view);
 
     connect(m_doc, &Document::changed, this, &DataBrowser::rebuild);
+    connect(m_view, &QTreeWidget::itemSelectionChanged, this, &DataBrowser::emitSelected);
     rebuild();
 }
 
-void DataBrowser::rebuild() {
-    QStringList selected;
+QStringList DataBrowser::selectedNames() const {
+    QStringList names;
     for (const QTreeWidgetItem* i : m_view->selectedItems())
-        selected << i->text(Name);
+        names << i->text(Name);
+    names.sort();
+    return names;
+}
+
+void DataBrowser::select(const QStringList& names) {
+    {
+        const QSignalBlocker block(m_view);
+        m_view->clearSelection();
+        QTreeWidgetItem* first = nullptr;
+        for (int i = 0; i < m_view->topLevelItemCount(); ++i) {
+            QTreeWidgetItem* item = m_view->topLevelItem(i);
+            if (names.contains(item->text(Name))) {
+                item->setSelected(true);
+                if (!first)
+                    first = item;
+            }
+        }
+        if (first)
+            m_view->setCurrentItem(first, 0, QItemSelectionModel::NoUpdate);
+    }
+    emitSelected();
+}
+
+void DataBrowser::emitSelected() {
+    const QStringList names = selectedNames();
+    if (names == m_selected)
+        return;
+    m_selected = names;
+    emit selectedChanged(names);
+}
+
+void DataBrowser::rebuild() {
+    const QSignalBlocker block(m_view);
+    const QStringList selected = selectedNames();
     m_view->clear();
     for (const auto& [name, entry] : m_doc->datasets()) {
         const Dataset& ds = *entry.dataset;
@@ -73,6 +109,8 @@ void DataBrowser::rebuild() {
         item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
         item->setSelected(selected.contains(name));
     }
+    // (after the blocker: datasets deleted while selected)
+    QMetaObject::invokeMethod(this, &DataBrowser::emitSelected, Qt::QueuedConnection);
 }
 
 void DataBrowser::deleteSelected() {

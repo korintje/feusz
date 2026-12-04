@@ -4,6 +4,7 @@
 // The data_cases test replays edge cases recorded from Veusz itself
 // (tests/data/data_cases.txt, made by tools/spec_extract/make_data_cases.py).
 #include "core/commandinterface.h"
+#include "core/datasetedit.h"
 #include "core/dates.h"
 #include "core/derived.h"
 #include "core/document.h"
@@ -182,6 +183,113 @@ private slots:
 
         QCOMPARE(readTextFile(dat, QStringLiteral("utf_8"), 3), QStringLiteral("1 2"));
         QCOMPARE(readTextFile(dat), QStringLiteral("1 2\n3 x\n"));
+    }
+
+    // Editing datasets as Veusz' dataset editor does: values set (adding
+    // rows and columns), rows inserted and deleted, tags and links kept;
+    // unlinking; what datasets are linked to
+    void datasetEditing() {
+        using namespace datasetedit;
+        QTemporaryDir tmp;
+        const QString dat = tmp.filePath(QStringLiteral("a.dat"));
+        {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1\n2\n");
+        }
+        Document doc;
+        CommandInterface ci(doc);
+        ci.setImportTags({QStringLiteral("t")});
+        ci.ImportFile(dat, QStringLiteral("x"), false, true);
+        ci.setImportTags({});
+        const auto entry = [&](const char* n) { return doc.datasets().at(QLatin1String(n)); };
+        const auto one = [&](const char* n) {
+            return std::dynamic_pointer_cast<const Dataset1D>(entry(n).dataset);
+        };
+        QVERIFY(datasetEditable(*entry("x").dataset));
+        QVERIFY(datasetCanUnlink(entry("x")));
+        QCOMPARE(datasetLinkedInformation(doc, QStringLiteral("x")),
+                 QStringLiteral("Linked file: ") + dat);
+
+        // a value, then one in a new row and a new column
+        doc.applyOperation(std::make_unique<OperationDatasetEdit>(
+            QStringLiteral("x"), withValue(*entry("x").dataset, 0, 1, 5.0), QStringLiteral("e")));
+        doc.applyOperation(std::make_unique<OperationDatasetEdit>(
+            QStringLiteral("x"), withValue(*entry("x").dataset, 2, 2, 0.5), QStringLiteral("e")));
+        QCOMPARE(one("x")->data(), (Column{1, 5, 0}));
+        QVERIFY(!one("x")->serr());
+        QCOMPARE(*one("x")->nerr(), (Column{0, 0, -0.5})); // (stored negative)
+        QCOMPARE(entry("x").tags, QStringList{QStringLiteral("t")});
+        QVERIFY(entry("x").link);
+        doc.undo();
+        QCOMPARE(one("x")->data(), (Column{1, 5}));
+        doc.redo();
+        doc.applyOperation(std::make_unique<OperationDatasetEdit>(
+            QStringLiteral("x"), withRowsInserted(*entry("x").dataset, 1, 2), QStringLiteral("e")));
+        QCOMPARE(one("x")->data(), (Column{1, 0, 0, 5, 0}));
+        QCOMPARE(*one("x")->nerr(), (Column{0, 0, 0, 0, -0.5}));
+        doc.applyOperation(std::make_unique<OperationDatasetEdit>(
+            QStringLiteral("x"), withRowsDeleted(*entry("x").dataset, 3, 5), QStringLiteral("e")));
+        QCOMPARE(one("x")->data(), (Column{1, 0, 0}));
+        QVERIFY_THROWS_EXCEPTION(Error, withValue(*entry("x").dataset, 0, 4, 1.0));
+        QVERIFY_THROWS_EXCEPTION(Error, withValue(*entry("x").dataset, 4, 0, 1.0));
+
+        // text and date/time datasets
+        ci.SetDataText(QStringLiteral("t"), QStringList{QStringLiteral("a")});
+        auto t = withRowsInserted(*withValue(*entry("t").dataset, 0, 1, QStringLiteral("b")), 0, 1);
+        QCOMPARE(dynamic_cast<const DatasetText&>(*t).data(),
+                 (QStringList{QString(), QStringLiteral("a"), QStringLiteral("b")}));
+        auto d = withValue(DatasetDateTime({}), 0, 0, 86400.0);
+        QCOMPARE(dynamic_cast<const DatasetDateTime&>(*d).data(), (Column{86400}));
+        QCOMPARE(dynamic_cast<const DatasetDateTime&>(*withRowsDeleted(*d, 0, 1)).data().size(),
+                 size_t(0));
+
+        // 2D: row 0 at the bottom, the axes kept
+        ci.ImportString2D(QStringLiteral("z"),
+                          QStringLiteral("xrange 0 2\nyrange 0 1\n1 2\n3 4\n"));
+        const auto& z = dynamic_cast<const Dataset2D&>(*entry("z").dataset);
+        const auto z2 = std::dynamic_pointer_cast<const Dataset2D>(with2DValue(z, 0, 1, 9));
+        QCOMPARE(z2->rows(), (std::vector<Column>{{3, 9}, {1, 2}}));
+        QCOMPARE(z2->xAxis().range, z.xAxis().range);
+
+        // unlinking: from the file, or a derived dataset's values
+        doc.applyOperation(std::make_unique<OperationDatasetUnlink>(QStringLiteral("x")));
+        QVERIFY(!entry("x").link);
+        QCOMPARE(entry("x").tags, QStringList{QStringLiteral("t")});
+        QCOMPARE(datasetLinkedInformation(doc, QStringLiteral("x")),
+                 QStringLiteral("Linked file: None"));
+        QVERIFY(!datasetCanUnlink(entry("x")));
+        const QString x = QStringLiteral("x");
+        QVERIFY_THROWS_EXCEPTION(Error,
+                                 doc.applyOperation(std::make_unique<OperationDatasetUnlink>(x)));
+        doc.undo();
+        QVERIFY(entry("x").link);
+
+        ci.SetDataRange(QStringLiteral("r"), 3, QVariant::fromValue(PyTuple{{0.0, 1.0}}),
+                        QVariant::fromValue(PyTuple{{1.0, 1.0}}), {}, {}, true);
+        QVERIFY(!datasetEditable(*entry("r").dataset));
+        QCOMPARE(datasetLinkedInformation(doc, QStringLiteral("r")),
+                 QStringLiteral("Linked range dataset\nData: 0:1\nSym. errors: 1:1"));
+        doc.applyOperation(std::make_unique<OperationDatasetUnlink>(QStringLiteral("r")));
+        QCOMPARE(entry("r").dataset->veuszClass(), QStringLiteral("Dataset"));
+        QCOMPARE(one("r")->data(), (Column{0, 0.5, 1}));
+        QVERIFY(datasetEditable(*entry("r").dataset));
+
+        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("r"), {}, {}, QStringLiteral("r"),
+                             true);
+        QCOMPARE(datasetLinkedInformation(doc, QStringLiteral("e")),
+                 QStringLiteral("Linked expression dataset\nData: r\nPos. errors: r"));
+        QCOMPARE(datasetCopy(doc, QStringLiteral("e"))->veuszClass(), QStringLiteral("Dataset"));
+        ci.SetData2DExpression(QStringLiteral("z3"), QStringLiteral("z*3"), true);
+        QCOMPARE(datasetLinkedInformation(doc, QStringLiteral("z3")),
+                 QStringLiteral("Linked 2D expression: z*3"));
+        ci.CreateHistogram(QStringLiteral("r"), QStringLiteral("hb"), QStringLiteral("hv"),
+                           QVariant::fromValue(PyTuple{{qlonglong(4), 0.0, QStringLiteral("Auto"),
+                                                        false}}));
+        QCOMPARE(datasetLinkedInformation(doc, QStringLiteral("hv")),
+                 QStringLiteral("Histogram of 'r' with 4 bins from 0.0 to Auto (bin values)"));
+        QVERIFY(!datasetCanUnlink(entry("hb")));
+        QVERIFY(!datasetEditable(*entry("hb").dataset));
     }
 
     // ImportFileND as Veusz' import dialog makes it: reshaped, read with
