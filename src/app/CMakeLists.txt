@@ -17,6 +17,7 @@ target_link_libraries(feusz_gui PUBLIC Feusz::core Feusz::render Qt6::Gui Qt6::W
 feusz_set_warnings(feusz_gui)
 if(FEUSZ_WITH_PYTHON)
     target_link_libraries(feusz_gui PUBLIC Feusz::python)
+    target_sources(feusz_gui PRIVATE consolewindow.h consolewindow.cpp)
     target_compile_definitions(feusz_gui PRIVATE FEUSZ_WITH_PYTHON)
 endif()
 

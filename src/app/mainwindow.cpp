@@ -8,6 +8,9 @@
 #include "core/vszwriter.h"
 #include "core/widget.h"
 #include "databrowser.h"
+#ifdef FEUSZ_WITH_PYTHON
+#include "consolewindow.h"
+#endif
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "importdialog.h"
@@ -85,7 +88,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     resize(1200, 800);
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() {
+    // The docked windows go while the document is there: deleting one can
+    // move the focus to an editor, which commits its text when it is
+    // deleted in turn.
+    for (QDockWidget* d : findChildren<QDockWidget*>()) {
+        removeDockWidget(d);
+        delete d;
+    }
+}
 
 void MainWindow::createDocks() {
     m_treeModel = new WidgetTreeModel(m_doc.get(), this);
@@ -129,6 +140,17 @@ void MainWindow::createDocks() {
     dataDock->setWidget(m_data);
     addDockWidget(Qt::RightDockWidgetArea, dataDock);
     connect(m_data, &DataBrowser::errorMessage, this, &MainWindow::showError);
+
+#ifdef FEUSZ_WITH_PYTHON
+    // Veusz' console window: hidden at first
+    if (!m_console) {
+        m_console = new ConsoleWindow(m_doc.get(), this);
+        addDockWidget(Qt::BottomDockWidgetArea, m_console);
+        m_console->hide();
+    } else {
+        m_console->setDocument(m_doc.get());
+    }
+#endif
 }
 
 void MainWindow::createActions() {
@@ -175,6 +197,14 @@ void MainWindow::createActions() {
                                  [this] { showPage(-1); });
     m_nextPage = view->addAction(tr("&Next page"), QKeySequence(tr("Ctrl+PgDown")), this,
                                  [this] { showPage(1); });
+    view->addSeparator();
+    // Veusz View > Windows: the docked windows, shown or hidden
+    QMenu* windows = view->addMenu(tr("&Windows"));
+    connect(windows, &QMenu::aboutToShow, this, [this, windows] {
+        windows->clear();
+        for (QDockWidget* d : findChildren<QDockWidget*>())
+            windows->addAction(d->toggleViewAction());
+    });
     m_zoomLabel = new QLabel(this);
     statusBar()->addPermanentWidget(m_zoomLabel);
 
@@ -235,6 +265,8 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<DataEditDialog*>();
     delete findChild<DataCreateDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
+        if (d->objectName() == QLatin1String("ConsoleDock"))
+            continue; // (kept: its variables stay)
         removeDockWidget(d);
         delete d;
     }

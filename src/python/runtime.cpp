@@ -794,4 +794,83 @@ LoadResult runCommandScript(Document& doc, const QString& text, const QString& f
     return r;
 }
 
+// --------------------------------------------------------------------------
+// Console
+
+struct Console::Impl {
+    Document* doc;
+    std::unique_ptr<ScriptRunner> runner;
+    // (Python objects: made and released with the GIL held)
+    nb::object env, commands;
+    QString error;
+};
+
+Console::Console(Document& doc) : d(std::make_unique<Impl>()) {
+    d->doc = &doc;
+    d->runner = std::make_unique<ScriptRunner>(doc, ScriptRunner::Live{});
+    if (!initialize(&d->error)) {
+        d->error = QStringLiteral("Python is not available: %1").arg(d->error);
+        return;
+    }
+    nb::gil_scoped_acquire gil;
+    nb::list commands;
+    for (const QString& c : ScriptRunner::knownCommands())
+        commands.append(toPyStr(c));
+    d->commands = commands;
+    try {
+        d->env = driverFunction("console_new")(d->commands);
+    } catch (const nb::python_error& e) {
+        d->error = QString::fromUtf8(e.what());
+    }
+}
+
+Console::~Console() {
+    if (!d->env.is_valid() && !d->commands.is_valid())
+        return;
+    nb::gil_scoped_acquire gil;
+    d->env = nb::object();
+    d->commands = nb::object();
+}
+
+void Console::setDocument(Document& doc) {
+    d->doc = &doc;
+    d->runner = std::make_unique<ScriptRunner>(doc, ScriptRunner::Live{});
+}
+
+QString Console::startError() const {
+    return d->env.is_valid() ? QString() : d->error;
+}
+
+bool Console::isComplete(const QString& text) const {
+    if (!d->env.is_valid())
+        return true;
+    nb::gil_scoped_acquire gil;
+    try {
+        return nb::cast<bool>(driverFunction("console_complete")(toPyStr(text)));
+    } catch (const nb::python_error&) {
+        return true;
+    }
+}
+
+void Console::run(const QString& text, const Output& output) {
+    if (!d->env.is_valid()) {
+        output(startError() + QLatin1Char('\n'), true);
+        return;
+    }
+    nb::gil_scoped_acquire gil;
+    ScriptRunner* const saved = g_runner;
+    g_runner = d->runner.get();
+    struct Reset {
+        ScriptRunner* saved;
+        ~Reset() { g_runner = saved; }
+    } reset{saved};
+    nb::object write = nb::cpp_function(
+        [&output](nb::str s, bool error) { output(toQString(s), error); });
+    try {
+        driverFunction("console_run")(d->env, toPyStr(text), d->commands, write);
+    } catch (const nb::python_error& e) {
+        output(QString::fromUtf8(e.what()) + QLatin1Char('\n'), true);
+    }
+}
+
 } // namespace feusz::python

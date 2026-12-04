@@ -18,6 +18,7 @@ class Widget;
 
 namespace feusz::app {
 
+class ConsoleWindow;
 class DataBrowser;
 class PageView;
 class PropertyEditor;
@@ -94,6 +95,7 @@ private:
     PropertyEditor* m_properties = nullptr;
     PropertyEditor* m_formatting = nullptr;
     DataBrowser* m_data = nullptr;
+    ConsoleWindow* m_console = nullptr; // (builds with Python; kept across documents)
     PageView* m_pageView = nullptr;
     QScrollArea* m_pageScroll = nullptr; // holds the page view
     QLabel* m_zoomLabel = nullptr;
