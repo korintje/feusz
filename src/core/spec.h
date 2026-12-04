@@ -20,19 +20,21 @@ namespace feusz {
 // One setting (leaf) of a widget's settings tree.
 struct SettingSpec {
     QString name;
-    QString cls;        // Veusz setting class, e.g. "Bool", "DistancePt"
-    QString typeName;   // Veusz setting typename, e.g. "bool"
+    QString cls;      // Veusz setting class, e.g. "Bool", "DistancePt"
+    QString typeName; // Veusz setting typename, e.g. "bool"
     QString usertext;
     QString descr;
     bool formatting = false;
     bool hidden = false;
-    bool readonly = false;   // never saved (Veusz Setting.readonly)
-    QVariant defaultValue;   // invalid if the default is a reference
-    QString defaultRef;      // path of referenced setting, if any
-    QVariantList choices;    // Veusz vallist (Choice-like settings)
+    bool readonly = false; // never saved (Veusz Setting.readonly)
+    QVariant defaultValue; // invalid if the default is a reference
+    QString defaultRef;    // path of referenced setting, if any
+    QVariantList choices;  // Veusz vallist (Choice-like settings)
     QVariant minval;
     QVariant maxval;
-    int dimensions = 0;      // DatasetExtended: dataset dimensions
+    int dimensions = 0; // DatasetExtended: dataset dimensions (0: any)
+    QString datatype;   // Dataset settings: "numeric", "text", ... or "all"
+    QString direction;  // Axis: "horizontal", "vertical", ... or "both"
     // State of a new setting when it differs from the default.
     std::optional<QVariant> initialValue;
     QString initialRef;
@@ -54,11 +56,11 @@ struct DefaultSpec {
 // A node of the settings tree: either a setting or a group of settings.
 struct SpecNode {
     bool isGroup = false;
-    SettingSpec setting;             // valid if !isGroup
-    QString groupName;               // valid if isGroup
+    SettingSpec setting; // valid if !isGroup
+    QString groupName;   // valid if isGroup
     QString groupClass;
     QString groupUsertext;
-    std::vector<SpecNode> children;  // valid if isGroup (ordered)
+    std::vector<SpecNode> children; // valid if isGroup (ordered)
 
     const QString& name() const { return isGroup ? groupName : setting.name; }
 };
@@ -69,13 +71,13 @@ struct DefaultChild {
 };
 
 struct WidgetTypeSpec {
-    QString name;          // Veusz typename, e.g. "xy"
+    QString name; // Veusz typename, e.g. "xy"
     QString className;
     QString description;
     bool allowUserCreation = false;
     bool isPlotter = false;
     QStringList allowedParents;
-    SpecNode settings;     // root settings group
+    SpecNode settings; // root settings group
     std::vector<DefaultChild> defaultChildren;
     // Defaults changed by Veusz Widget.addSettingsCompatLevel(), by level
     // and setting path relative to the widget.

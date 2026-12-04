@@ -40,9 +40,13 @@ public:
     QColor get(const QString& name) const;
     // Veusz Colors.getIndex(): the automatic colour number `index` (from 1)
     QString indexName(int index) const;
+    // Veusz ColorModel.updateColorList(): the names offered to users, the
+    // default ones, then the document's, then the theme's
+    QStringList names() const { return m_names; }
 
 private:
     QHash<QString, QString> m_colors;
+    QStringList m_names;
     int m_maxTheme = 1;
 };
 
@@ -82,7 +86,7 @@ public:
     // "auto" is the automatic colour of the widget being drawn
     QColor color(const QString& name) const {
         return m_colors.get(name.compare(QLatin1String("auto"), Qt::CaseInsensitive) == 0 ? m_auto
-                                                                                         : name);
+                                                                                          : name);
     }
     // Veusz Widget.autoColor(): the colour "auto" stands for
     void setAutoColor(const QString& name) { m_auto = name; }

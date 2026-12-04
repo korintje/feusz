@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/style.h"
 
-#include "render/clip.h"
-#include "render/numberformat.h"
-
-#include "render/text.h"
-
 #include "core/customs.h"
 #include "core/dataset.h"
 #include "core/document.h"
 #include "core/pyrepr.h"
 #include "core/setting.h"
 #include "core/widget.h"
+#include "render/clip.h"
+#include "render/numberformat.h"
+#include "render/text.h"
 
 #include <QLocale>
 #include <QRegion>
@@ -33,8 +31,8 @@ std::optional<double> distanceToPt(const QString& text, double maxdim) {
     if (!m.hasMatch())
         return std::nullopt;
     const double v = m.captured(1).toDouble();
-    const QString unit = m.captured(2).startsWith(QLatin1Char('/')) ? QStringLiteral("/")
-                                                                     : m.captured(2);
+    const QString unit =
+        m.captured(2).startsWith(QLatin1Char('/')) ? QStringLiteral("/") : m.captured(2);
     if (unit == QLatin1String("cm"))
         return v * 720.0 / 25.4;
     if (unit == QLatin1String("mm"))
@@ -75,10 +73,10 @@ const QHash<QString, QStringList>& colorThemes() {
             QStringLiteral("#e41a1c"), QStringLiteral("#377eb8"), QStringLiteral("#4daf4a"),
             QStringLiteral("#984ea3"), QStringLiteral("#ff7f00"), QStringLiteral("#ffff33"),
             QStringLiteral("#a65628"), QStringLiteral("#f781bf"), QStringLiteral("#999999")};
-        t[QStringLiteral("colorbrewer2")] = {
-            QStringLiteral("#66c2a5"), QStringLiteral("#fc8d62"), QStringLiteral("#8da0cb"),
-            QStringLiteral("#e78ac3"), QStringLiteral("#a6d854"), QStringLiteral("#ffd92f"),
-            QStringLiteral("#e5c494"), QStringLiteral("#b3b3b3")};
+        t[QStringLiteral("colorbrewer2")] = {QStringLiteral("#66c2a5"), QStringLiteral("#fc8d62"),
+                                             QStringLiteral("#8da0cb"), QStringLiteral("#e78ac3"),
+                                             QStringLiteral("#a6d854"), QStringLiteral("#ffd92f"),
+                                             QStringLiteral("#e5c494"), QStringLiteral("#b3b3b3")};
         t[QStringLiteral("rgb6")] = {QStringLiteral("#ff0000"), QStringLiteral("#00ff00"),
                                      QStringLiteral("#0000ff"), QStringLiteral("#ffff00"),
                                      QStringLiteral("#00ffff"), QStringLiteral("#ff00ff")};
@@ -139,13 +137,32 @@ DocColors::DocColors(const Document& doc) {
         m_colors[name] = value.toString();
         defined.insert(name);
     }
-    const QStringList themeColors = colorThemes().value(theme, colorThemes()[QStringLiteral("black")]);
+    const QStringList themeColors =
+        colorThemes().value(theme, colorThemes()[QStringLiteral("black")]);
     for (qsizetype i = 0; i < themeColors.size(); ++i) {
         const QString key = QStringLiteral("theme%1").arg(i + 1);
         if (!defined.contains(key))
             m_colors[key] = themeColors[i];
     }
     m_maxTheme = int(themeColors.size());
+
+    // Veusz Colors.defaultnames, definednames, themenames
+    m_names = {
+        QStringLiteral("auto"),        QStringLiteral("foreground"), QStringLiteral("background"),
+        QStringLiteral("transparent"), QStringLiteral("white"),      QStringLiteral("black"),
+        QStringLiteral("red"),         QStringLiteral("green"),      QStringLiteral("blue"),
+        QStringLiteral("cyan"),        QStringLiteral("magenta"),    QStringLiteral("yellow"),
+        QStringLiteral("grey"),        QStringLiteral("darkred"),    QStringLiteral("darkgreen"),
+        QStringLiteral("darkblue"),    QStringLiteral("darkcyan"),   QStringLiteral("darkmagenta")};
+    for (const auto& [name, value] : doc.customs(CustomKind::Color))
+        if (!m_names.contains(name))
+            m_names << name;
+    for (qsizetype i = 0; i < themeColors.size(); ++i) {
+        const QString key = QStringLiteral("theme%1").arg(i + 1);
+        if (!defined.contains(key))
+            m_names << key;
+    }
+
     for (const QString& name : defined) {
         const QRegularExpressionMatch m = themeRe().match(name);
         if (m.hasMatch())

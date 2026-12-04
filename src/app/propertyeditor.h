@@ -4,11 +4,20 @@
 #include <QString>
 #include <QTreeWidget>
 
+#include <memory>
+
+class QComboBox;
+
 namespace feusz {
 class Document;
 class Setting;
 class SettingsGroup;
+struct SettingSpec;
 } // namespace feusz
+
+namespace feusz::render {
+class DocColors;
+}
 
 namespace feusz::app {
 
@@ -23,6 +32,7 @@ public:
     enum class Mode { Properties, Formatting };
 
     PropertyEditor(Document* doc, Mode mode, QWidget* parent = nullptr);
+    ~PropertyEditor() override;
 
     // Path of the widget being edited ("" for none).
     void setWidgetPath(const QString& path);
@@ -35,6 +45,15 @@ private:
     void addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group);
     void addSetting(QTreeWidgetItem* parentItem, Setting* s);
     QWidget* makeEditor(Setting* s);
+    // Veusz setting/controls.py Color: a list of the document's colours
+    // and a button for any colour
+    QWidget* colorEditor(const QString& path, const QString& text);
+    // an editable list (Veusz controls Choice with free text)
+    QComboBox* textCombo(const QString& path, const QStringList& items, const QString& text);
+    // Veusz controls Dataset: the datasets a setting may name
+    QStringList datasetNames(const SettingSpec& spec) const;
+    // Veusz controls Axis: names of the axes up the tree from `s`
+    QStringList axisNames(const Setting& s) const;
     void commit(const QString& settingPath, const QString& text);
     void resetToDefault(const QString& settingPath);
     void showContextMenu(const QPoint& pos);
@@ -42,7 +61,8 @@ private:
     Document* m_doc;
     Mode m_mode;
     QString m_widgetPath;
-    QStringList m_expanded; // relative group paths kept open across rebuilds
+    QStringList m_expanded;                      // relative group paths kept open across rebuilds
+    std::unique_ptr<render::DocColors> m_colors; // the document's, per rebuild
 };
 
 } // namespace feusz::app
