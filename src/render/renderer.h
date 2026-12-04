@@ -31,6 +31,9 @@ struct MarginBox {
     QString path;   // the widget
     QRectF bounds;  // where it is (Veusz posn)
     QRectF maximum; // its parent's space (Veusz maxposn)
+    // a page or the document: resized by its corners (not moved), its
+    // size set (Veusz Page and Root ControlMarginBox, ismovable False)
+    bool page = false;
 };
 
 struct RenderResult {

@@ -127,6 +127,21 @@ void PageView::rebuild() {
     render::RenderResult r = m_hasPage ? render::renderPage(*m_doc, *page) : render::RenderResult();
     m_list = std::move(r.list);
     m_boxes = std::move(r.marginBoxes);
+    if (m_hasPage) {
+        // the page and the document (Veusz Page and Root: their size,
+        // from the top left; anywhere)
+        const QRectF anywhere(-10000, -10000, 20000, 20000);
+        m_boxes.push_back({m_pagePath, QRectF(QPointF(0, 0), m_list.pageSize()), anywhere, true});
+        try {
+            const auto size = [&](const char* name) {
+                return render::distanceToPt(
+                    m_doc->resolveSetting(nullptr, QLatin1String(name))->toUIText(), 0);
+            };
+            if (const auto w = size("/width"), h = size("/height"); w && h)
+                m_boxes.push_back({QStringLiteral("/"), QRectF(0, 0, *w, *h), anywhere, true});
+        } catch (const Error&) {
+        }
+    }
     m_labels = std::move(r.labelBoxes);
     m_shapes = std::move(r.shapeBoxes);
     m_keys = std::move(r.keyBoxes);
@@ -364,8 +379,8 @@ int PageView::handleAt(QPointF pos, int* item) const {
             return i;
     static const int edges[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};
     for (const auto& e : edges)
-        if (distanceToSegment(pos, viewPos(corner(b->bounds, e[0])),
-                              viewPos(corner(b->bounds, e[1]))) <= 3)
+        if (!b->page && distanceToSegment(pos, viewPos(corner(b->bounds, e[0])),
+                                          viewPos(corner(b->bounds, e[1]))) <= 3)
             return 4;
     return -1;
 }
@@ -674,6 +689,28 @@ void PageView::applyShape(const render::ShapeBox& moved) {
 }
 
 void PageView::applyMargins(const render::MarginBox& box, const QRectF& moved) {
+    if (box.page) {
+        // Veusz ControlMarginBox.setPageSize(): its width and height, in
+        // the units they are in
+        if (moved.width() <= 0 || moved.height() <= 0)
+            return;
+        try {
+            auto op = std::make_unique<OperationMultiple>(tr("change page size"));
+            const std::pair<const char*, double> sizes[] = {{"width", moved.width()},
+                                                            {"height", moved.height()}};
+            for (const auto& [name, pt] : sizes) {
+                const QString path =
+                    (box.path == QLatin1String("/") ? box.path : box.path + QLatin1Char('/')) +
+                    QLatin1String(name);
+                const Setting* s = m_doc->resolveSetting(nullptr, path);
+                const QString text = render::distanceFromPt(pt, s->toUIText(), 0);
+                op->add(OperationSettingSet::value(path, s->fromUIText(text)));
+            }
+            m_doc->applyOperation(std::move(op));
+        } catch (const Error&) {
+        }
+        return;
+    }
     const QSizeF page = m_list.pageSize();
     const double maxdim = std::max(page.width(), page.height());
     const std::pair<const char*, double> margins[] = {
