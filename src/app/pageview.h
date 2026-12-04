@@ -49,6 +49,9 @@ public:
     // it is placed by margins (a graph, grid or scene), as dragged so far;
     // its corners resize it and its edges move it
     std::optional<QRectF> marginBox() const;
+    // Veusz ControlMovableBox: the text boxes (points) of the selected
+    // label's positions that may be dragged, as dragged so far
+    std::vector<QRectF> labelBoxes() const;
 
     // How the page's size follows the view's
     enum class Fit { None, Page, Width, Height };
@@ -79,8 +82,11 @@ private:
     void rebuild();
     const render::MarginBox* selectedBox() const;
     // what dragging from `pos` does: a corner (0 to 3, as Veusz
-    // _GraphMarginBox.mapcornertoposn), 4 to move, or -1
-    int handleAt(QPointF pos) const;
+    // _GraphMarginBox.mapcornertoposn), 4 to move a margin box, 5 to move
+    // the label box `*label` (an index into m_labels), or -1
+    int handleAt(QPointF pos, int* label = nullptr) const;
+    // Veusz TextLabel.updateControlItem(): the label at `cross`
+    void applyLabel(const render::LabelBox& box, QPointF cross);
     // Veusz ControlMarginBox.setWidgetMargins()
     void applyMargins(const render::MarginBox& box, const QRectF& moved);
     // the size the view gets for the page's size: minimum sizes make the
@@ -98,9 +104,11 @@ private:
     bool m_hasPage = false;
     QString m_selected;
     std::vector<render::MarginBox> m_boxes;
-    int m_drag = -1;     // handle dragged (handleAt()), or -1
-    QPointF m_dragStart; // where (points)
-    QRectF m_dragBox;    // the box so far
+    std::vector<render::LabelBox> m_labels;
+    int m_dragLabel = -1; // the label box dragged (with m_drag 5)
+    int m_drag = -1;      // handle dragged (handleAt()), or -1
+    QPointF m_dragStart;  // where (points)
+    QRectF m_dragBox;     // the box so far
     Fit m_fit = Fit::Page;
     double m_zoom = 1;
     double m_lastZoom = 0; // as last told by zoomChanged
