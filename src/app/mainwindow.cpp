@@ -177,11 +177,31 @@ void MainWindow::createDocks() {
 
 void MainWindow::createActions() {
     QMenu* file = menuBar()->addMenu(tr("&File"));
-    file->addAction(tr("&New"), QKeySequence::New, this, [this] {
-        if (maybeSave())
-            newDocument();
-    });
+    // Veusz file.new.*: the document replaced (Veusz opens a new window)
+    QMenu* fileNew = file->addMenu(tr("New"));
+    fileNew->setObjectName(QStringLiteral("FileNewMenu"));
+    const struct {
+        const char* mode;
+        QString text;
+    } kinds[] = {{"graph", tr("&New graph document")},
+                 {"graph3d", tr("New 3D document")},
+                 {"polar", tr("New polar document")},
+                 {"ternary", tr("New ternary document")}};
+    for (const auto& kind : kinds) {
+        const QString mode = QString::fromLatin1(kind.mode);
+        QAction* a = fileNew->addAction(kind.text, this, [this, mode] {
+            if (maybeSave())
+                newDocument(mode);
+        });
+        a->setObjectName(QStringLiteral("FileNew.") + mode);
+        if (mode == QLatin1String("graph"))
+            a->setShortcut(QKeySequence::New);
+    }
     file->addAction(tr("&Open..."), QKeySequence::Open, this, &MainWindow::openDialog);
+    // Veusz file.reload
+    m_fileReload = file->addAction(tr("Reload…"), this, &MainWindow::reloadFile);
+    m_fileReload->setObjectName(QStringLiteral("FileReload"));
+    m_fileReload->setStatusTip(tr("Reload document from saved version"));
     file->addSeparator();
     file->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::save);
     file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
@@ -189,6 +209,10 @@ void MainWindow::createActions() {
     file->addAction(tr("&Export..."), QKeySequence(tr("Ctrl+Shift+E")), this,
                     &MainWindow::exportDialog);
     file->addSeparator();
+    // Veusz file.close
+    QAction* closeWindow =
+        file->addAction(tr("Close Window"), QKeySequence(tr("Ctrl+W")), this, &QWidget::close);
+    closeWindow->setObjectName(QStringLiteral("FileClose"));
     file->addAction(tr("&Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
 
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
@@ -440,6 +464,8 @@ void MainWindow::updateTitle() {
     const QString name = m_filename.isEmpty() ? tr("Untitled") : QFileInfo(m_filename).fileName();
     setWindowTitle(tr("%1[*] - Feusz").arg(name));
     setWindowModified(m_doc->isModified());
+    if (m_fileReload)
+        m_fileReload->setEnabled(!m_filename.isEmpty());
 }
 
 namespace {
@@ -711,19 +737,50 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
 }
 
-void MainWindow::newDocument() {
+void MainWindow::newDocument(const QString& mode) {
     setDocument(std::make_unique<Document>());
     // Veusz makeDefaultDoc(): newest compatibility level, then a page
-    // containing a graph.
+    // containing a graph of the kind asked for.
     m_doc->setCompatLevel(-1);
     m_ci->To(m_ci->Add(QStringLiteral("page")));
-    m_ci->Add(QStringLiteral("graph"));
+    if (mode == QLatin1String("graph3d")) {
+        m_ci->To(m_ci->Add(QStringLiteral("scene3d")));
+        m_ci->Add(QStringLiteral("graph3d"));
+    } else {
+        m_ci->Add(mode);
+    }
+    m_ci->To(QStringLiteral("/"));
     m_doc->clearHistory();
     m_doc->setModified(false);
     m_filename.clear();
     updateTitle();
-    selectPath(QStringLiteral("/page1/graph1"));
+    // Veusz doInitialWidgetSelect(): two levels down the first children
+    const Widget* w = m_doc->root();
+    for (int i = 0; i < 2 && !w->children().empty(); ++i)
+        w = w->children().front().get();
+    selectPath(w->path());
     updateActions();
+}
+
+void MainWindow::reloadFile() {
+    // Veusz slotFileReload()
+    if (m_filename.isEmpty())
+        return;
+    if (QMessageBox::warning(
+            this, tr("Reload file"), tr("Reload document from file, losing any changes?"),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+        return;
+    if (!QFileInfo::exists(m_filename)) {
+        QMessageBox::critical(this, tr("Reload file"),
+                              tr("File %1 no longer exists").arg(m_filename));
+        return;
+    }
+    openFile(m_filename);
+}
+
+QString MainWindow::selectedWidgetPath() const {
+    const Widget* w = selectedWidget();
+    return w ? w->path() : QString();
 }
 
 Widget* MainWindow::selectedWidget() const {
