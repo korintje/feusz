@@ -868,7 +868,9 @@ void PageView::paintEvent(QPaintEvent*) {
     p.translate(pageRect.topLeft());
     p.scale(scale, scale);
     p.setClipRect(QRectF(QPointF(0, 0), pt));
-    render::replay(m_list, p);
+    // (Veusz plot_antialias)
+    render::replay(m_list, p,
+                   Preferences::instance().value(QStringLiteral("plot_antialias")).toBool());
     p.restore();
 
     p.setPen(QPen(Qt::darkGray, 1));

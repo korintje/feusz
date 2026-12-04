@@ -107,6 +107,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 #ifdef FEUSZ_WITH_PYTHON
     python::installExpressionEvaluator();
 #endif
+    // Veusz: the folder last used, or the working directory
+    const Preferences& prefs = Preferences::instance();
+    m_dirname = prefs.value(QStringLiteral("dirname_usecwd")).toBool()
+                    ? QDir::currentPath()
+                    : prefs.value(QStringLiteral("dirname")).toString();
+    if (m_dirname.isEmpty())
+        m_dirname = QDir::homePath();
     createActions();
     newDocument();
     resize(1200, 800);
@@ -303,6 +310,8 @@ void MainWindow::createActions() {
     QAction* prefs = edit->addAction(tr("Preferences…"), this, [this] {
         PreferencesDialog d(this);
         d.exec();
+        if (m_pageView)
+            m_pageView->update(); // (antialiased or not)
     });
     prefs->setObjectName(QStringLiteral("EditPrefs"));
     prefs->setStatusTip(tr("Edit preferences"));
@@ -629,10 +638,13 @@ const QString& documentFilter() {
 void MainWindow::openDialog() {
     if (!maybeSave())
         return;
-    const QString fn = QFileDialog::getOpenFileName(
-        this, tr("Open document"), QFileInfo(m_filename).absolutePath(), documentFilter());
-    if (!fn.isEmpty())
-        openFile(fn);
+    const QString fn =
+        QFileDialog::getOpenFileName(this, tr("Open document"), m_dirname, documentFilter());
+    if (fn.isEmpty())
+        return;
+    // (Veusz fileOpenDialog(): the dialog's folder, in either mode)
+    setDialogDirectory(QFileInfo(fn).absolutePath());
+    openFile(fn);
 }
 
 bool MainWindow::openFile(const QString& filename, bool interactive) {
@@ -672,6 +684,10 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
     setDocument(std::move(doc));
     m_filename = QFileInfo(filename).absoluteFilePath();
     Preferences::instance().addRecentFile(m_filename);
+    // Veusz openFile(): the document's folder, unless the working
+    // directory is used
+    if (!Preferences::instance().value(QStringLiteral("dirname_usecwd")).toBool())
+        setDialogDirectory(QFileInfo(m_filename).absolutePath());
     updateTitle();
     const auto& pages = m_doc->root()->children();
     selectPath(pages.empty() ? QStringLiteral("/") : pages.front()->path());
@@ -702,6 +718,12 @@ bool MainWindow::saveFile(const QString& filename) {
     return true;
 }
 
+void MainWindow::setDialogDirectory(const QString& dir) {
+    // (Veusz keeps it when its window closes)
+    m_dirname = dir;
+    Preferences::instance().setValue(QStringLiteral("dirname"), dir);
+}
+
 bool MainWindow::savesInPlace(const QString& filename) {
     return !filename.isEmpty() && QFileInfo(filename).suffix().toLower() == QLatin1String("fsz");
 }
@@ -722,11 +744,15 @@ bool MainWindow::save() {
 }
 
 bool MainWindow::saveAs() {
-    const QString suggested = suggestedSaveName(m_filename);
+    QString suggested = suggestedSaveName(m_filename);
+    if (m_filename.isEmpty())
+        suggested = QDir(m_dirname).filePath(suggested);
     QString fn =
         QFileDialog::getSaveFileName(this, tr("Save document"), suggested, documentFilter());
     if (fn.isEmpty())
         return false;
+    // (Veusz fileSaveDialog(): the dialog's folder)
+    setDialogDirectory(QFileInfo(fn).absolutePath());
     if (QFileInfo(fn).suffix().isEmpty())
         fn += QStringLiteral(".fsz");
     return saveFile(fn);
