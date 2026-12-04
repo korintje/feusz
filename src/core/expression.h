@@ -178,6 +178,9 @@ public:
     Dataset2DXYFunc(QVariant xstep, QVariant ystep, QString expr);
     QString veuszClass() const override { return QStringLiteral("Dataset2DXYFunc"); }
     QString saveText(const QString& name) const override;
+    const QVariant& xstep() const { return m_xstep; }
+    const QVariant& ystep() const { return m_ystep; }
+    const QString& expr() const { return m_expr; }
 
 protected:
     QString kind() const override { return QStringLiteral("xyfunc"); }
@@ -194,6 +197,7 @@ public:
     explicit Dataset2DExpression(QString expr) : m_expr(std::move(expr)) {}
     QString veuszClass() const override { return QStringLiteral("Dataset2DExpression"); }
     QString saveText(const QString& name) const override;
+    const QString& expr() const { return m_expr; }
     std::shared_ptr<const Dataset> compute(const Document& doc, QStringList& log) const override;
 
 protected:
@@ -213,6 +217,9 @@ public:
         : m_x(std::move(x)), m_y(std::move(y)), m_z(std::move(z)) {}
     QString veuszClass() const override { return QStringLiteral("Dataset2DXYZExpression"); }
     QString saveText(const QString& name) const override;
+    const QString& exprX() const { return m_x; }
+    const QString& exprY() const { return m_y; }
+    const QString& exprZ() const { return m_z; }
 
 protected:
     QString kind() const override { return QStringLiteral("xyz"); }
