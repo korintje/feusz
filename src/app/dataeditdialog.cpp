@@ -8,6 +8,7 @@
 #include "core/operations.h"
 #include "core/pyrepr.h"
 #include "databrowser.h"
+#include "datacreatedialog.h"
 #include "render/data2d.h"
 
 #include <QAbstractTableModel>
@@ -516,6 +517,15 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
     m_unlink->setObjectName(QStringLiteral("UnlinkButton"));
     m_unlink->setToolTip(tr("Remove any links to the file or other datasets"));
     connect(m_unlink, &QPushButton::clicked, this, &DataEditDialog::unlinkDatasets);
+    m_edit = new QPushButton(tr("Edit"), this);
+    m_edit->setObjectName(QStringLiteral("EditButton"));
+    m_edit->setToolTip(tr("Edit the expressions or ranges that made the dataset"));
+    connect(m_edit, &QPushButton::clicked, this, [this] {
+        // Veusz slotDatasetEdit(): each that can be re-edited
+        for (const QString& n : m_browser->selectedNames())
+            if (DataCreateDialog::canReEdit(*m_doc, n))
+                emit editRequested(n);
+    });
 
     auto* right = new QWidget(this);
     auto* rl = new QVBoxLayout(right);
@@ -523,7 +533,11 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
     rl->addWidget(m_table, 1);
     auto* linkRow = new QHBoxLayout;
     linkRow->addWidget(m_linked, 1);
-    linkRow->addWidget(m_unlink, 0, Qt::AlignTop);
+    auto* linkButtons = new QVBoxLayout;
+    linkButtons->addWidget(m_edit);
+    linkButtons->addWidget(m_unlink);
+    linkButtons->addStretch(1);
+    linkRow->addLayout(linkButtons);
     rl->addLayout(linkRow);
 
     auto* splitter = new QSplitter(this);
@@ -546,6 +560,9 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
         connect(newMenu->addAction(kinds[k]), &QAction::triggered, this,
                 [this, k] { newDataset(k); });
     newButton->setMenu(newMenu);
+    auto* createButton = new QPushButton(tr("Crea&te…"), this);
+    createButton->setObjectName(QStringLiteral("CreateButton"));
+    connect(createButton, &QPushButton::clicked, this, &DataEditDialog::createRequested);
     auto* importButton = new QPushButton(tr("&Import…"), this);
     importButton->setObjectName(QStringLiteral("ImportButton"));
     connect(importButton, &QPushButton::clicked, this, &DataEditDialog::importRequested);
@@ -553,7 +570,7 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
     connect(close, &QPushButton::clicked, this, &QDialog::close);
 
     auto* buttons = new QHBoxLayout;
-    for (QPushButton* b : {m_delete, m_duplicate, newButton, importButton})
+    for (QPushButton* b : {m_delete, m_duplicate, newButton, createButton, importButton})
         buttons->addWidget(b);
     buttons->addStretch(1);
     buttons->addWidget(close);
@@ -607,17 +624,19 @@ void DataEditDialog::datasetsSelected(const QStringList& names) {
 void DataEditDialog::updateButtons() {
     // Veusz setUnlinkState()
     QStringList info;
-    bool canUnlink = false;
+    bool canUnlink = false, canEdit = false;
     for (const QString& name : m_names) {
         const auto it = m_doc->datasets().find(name);
         if (it == m_doc->datasets().end())
             continue;
         canUnlink = canUnlink || datasetCanUnlink(it->second);
+        canEdit = canEdit || DataCreateDialog::canReEdit(*m_doc, name);
         if (m_names.size() > 1)
             info << name;
         info << datasetLinkedInformation(*m_doc, name);
     }
     m_unlink->setEnabled(canUnlink);
+    m_edit->setVisible(canEdit);
     m_linked->setPlainText(info.join(QLatin1Char('\n')));
     m_delete->setEnabled(!m_names.isEmpty());
     m_duplicate->setEnabled(!m_names.isEmpty());
