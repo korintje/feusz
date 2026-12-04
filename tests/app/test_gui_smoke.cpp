@@ -5,11 +5,13 @@
 #include "core/dataset.h"
 #include "core/document.h"
 #include "core/expression.h"
+#include "core/pyrepr.h"
 #include "core/readhdf5.h"
 #include "databrowser.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "importdialog.h"
@@ -1154,6 +1156,81 @@ private slots:
         c->enter(QStringLiteral("GetDatasets()"));
         QCOMPARE(newOutput(), QStringLiteral(">>> x\n5\n>>> GetDatasets()\n['z']\n"));
 #endif
+    }
+
+    // Veusz DataCreate2DDialog: a function of x and y, an expression of
+    // 2D datasets and x, y, z values made into datasets (with Python);
+    // steps checked; datasets re-edited, also from the dataset editor
+    void dataCreate2DDialog() {
+        {
+            MainWindow w;
+            w.findChild<QAction*>(QStringLiteral("DataCreate2D"))->trigger();
+            QVERIFY(w.findChild<feusz::app::DataCreate2DDialog*>());
+        }
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0});
+        ci.SetData(QStringLiteral("b c"), QVariantList{3.0, 4.0});
+        feusz::app::DataCreate2DDialog d(&doc);
+        const auto combo = [&](const char* name) {
+            return d.findChild<QComboBox*>(QLatin1String(name));
+        };
+        auto* create = d.findChild<QPushButton*>(QStringLiteral("CreateButton"));
+        auto* status = d.findChild<QLabel*>(QStringLiteral("Status"));
+        // 1D datasets offered, escaped as in expressions
+        QCOMPARE(combo("XExpr")->itemText(0), QStringLiteral("a"));
+        QCOMPARE(combo("XExpr")->itemText(1), QStringLiteral("`b c`"));
+        QVERIFY(!create->isEnabled());
+
+        d.findChild<QRadioButton*>(QStringLiteral("FromXYFunc"))->click();
+        combo("NameEdit")->setEditText(QStringLiteral("f"));
+        combo("XExpr")->setEditText(QStringLiteral("0:1"));
+        combo("YExpr")->setEditText(QStringLiteral("0:2:1"));
+        combo("ZExpr")->setEditText(QStringLiteral("x+y"));
+        QVERIFY(!create->isEnabled()); // (not min:max:step)
+        combo("XExpr")->setEditText(QStringLiteral("0:1:0.5"));
+        QVERIFY(create->isEnabled());
+        create->click();
+        if (!feusz::expressionEvaluator()) {
+            QVERIFY2(status->text().startsWith(QLatin1String("Failed to create dataset 'f' (")),
+                     qPrintable(status->text()));
+            ci.SetData2DXYFunc(
+                QStringLiteral("f"), QVariant::fromValue(feusz::PyTuple{{0.0, 1.0, 0.5}}),
+                QVariant::fromValue(feusz::PyTuple{{0.0, 2.0, 1.0}}), QStringLiteral("x+y"), true);
+        } else {
+            QCOMPARE(status->text(), QStringLiteral("Created dataset 'f'"));
+            QCOMPARE(doc.dataset(QStringLiteral("f"))->veuszClass(),
+                     QStringLiteral("Dataset2DXYFunc"));
+            // an expression of it, as values
+            d.findChild<QRadioButton*>(QStringLiteral("From2DExpr"))->click();
+            QVERIFY(!combo("XExpr")->isEnabled());
+            QCOMPARE(combo("ZExpr")->itemText(0), QStringLiteral("f"));
+            d.findChild<QCheckBox*>(QStringLiteral("LinkCheck"))->setChecked(false);
+            combo("NameEdit")->setEditText(QStringLiteral("g"));
+            combo("ZExpr")->setEditText(QStringLiteral("f*2"));
+            create->click();
+            QCOMPARE(status->text(), QStringLiteral("Created dataset 'g'"));
+            const auto& g =
+                dynamic_cast<const feusz::Dataset2D&>(*doc.dataset(QStringLiteral("g")));
+            QCOMPARE(g.columnCount(), 3);
+            QCOMPARE(g.rowCount(), 3);
+            QCOMPARE(g.rows()[2][2], 6.0); // ((1+2)*2)
+            // an empty result fails
+            combo("ZExpr")->setEditText(QStringLiteral("nosuchdataset"));
+            create->click();
+            QVERIFY2(status->text().startsWith(QLatin1String("Failed to create dataset 'g'")),
+                     qPrintable(status->text()));
+        }
+
+        // re-editing
+        QVERIFY(d.reEdit(QStringLiteral("f")));
+        QVERIFY(d.findChild<QRadioButton*>(QStringLiteral("FromXYFunc"))->isChecked());
+        QCOMPARE(combo("XExpr")->currentText(), QStringLiteral("0:1:0.5"));
+        QCOMPARE(combo("YExpr")->currentText(), QStringLiteral("0:2:1"));
+        QCOMPARE(combo("ZExpr")->currentText(), QStringLiteral("x+y"));
+        QVERIFY(!d.reEdit(QStringLiteral("a")));
+        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("f")));
+        QVERIFY(!feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("a")));
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric

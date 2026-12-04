@@ -53,6 +53,10 @@ public:
     // Veusz slotDataCreate() and recreateDataset(): the dataset creation
     // dialog (one at a time), re-editing `dataset` if given
     void showDataCreateDialog(const QString& dataset = {});
+    // Veusz slotDataCreate2D(): the 2D dataset creation dialog
+    void showDataCreate2DDialog(const QString& dataset = {});
+    // Veusz recreate_register: `dataset` shown in the dialog that made it
+    void recreateDataset(const QString& dataset);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
