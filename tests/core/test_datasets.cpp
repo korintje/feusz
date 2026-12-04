@@ -181,6 +181,37 @@ private slots:
         QCOMPARE(readTextFile(dat), QStringLiteral("1 2\n3 x\n"));
     }
 
+    // ImportFileND as Veusz' import dialog makes it: reshaped, read with
+    // the encoding, both saved in the link; the command ignores them
+    void importNDShape() {
+        QTemporaryDir tmp;
+        const QString dat = tmp.filePath(QStringLiteral("n.dat"));
+        {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 2 3\n4 5 6\n");
+        }
+        Document doc;
+        CommandInterface ci(doc);
+        CommandInterface::FileNDImport m;
+        m.linked = true;
+        m.shape = QVariant::fromValue(PyTuple{{3, 2}});
+        m.encoding = QStringLiteral("latin_1");
+        ci.ImportFileND(dat, QStringLiteral("plain"), m);
+        m.useShape = true;
+        ci.ImportFileND(dat, QStringLiteral("shaped"), m);
+        const auto shapeOf = [&](const QString& name) {
+            return dynamic_cast<const DatasetND&>(*doc.evaluated(name)).shape();
+        };
+        QCOMPARE(shapeOf(QStringLiteral("plain")), (std::vector<qsizetype>{2, 3}));
+        QCOMPARE(shapeOf(QStringLiteral("shaped")), (std::vector<qsizetype>{3, 2}));
+        const QString saved = dataSaveText(doc, tmp.path());
+        QVERIFY2(saved.contains(QStringLiteral("ImportFileND('n.dat', 'shaped', "
+                                               "encoding='latin_1', linked=True, shape=(3, 2))")),
+                 qPrintable(saved));
+        QVERIFY(saved.contains(QStringLiteral("ImportFileND('n.dat', 'plain', linked=True)")));
+    }
+
     // Veusz' bundled import plugins, read natively (importplugins.h)
     void importPlugins() {
         QTemporaryDir tmp;

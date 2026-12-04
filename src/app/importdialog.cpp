@@ -6,12 +6,14 @@
 #include "core/document.h"
 #include "core/error.h"
 #include "core/linkedfile.h"
+#include "core/pyrepr.h"
 #include "core/readcsv.h"
 #include "render/data2d.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDoubleValidator>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -23,10 +25,13 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
+
+#include <array>
 
 namespace feusz::app {
 
@@ -68,6 +73,38 @@ QComboBox* choiceCombo(const QStringList& items, const QString& name, QWidget* p
     c->addItems(items);
     c->setObjectName(name);
     return c;
+}
+
+// Veusz dialog_csv csv_delimiters, csv_text_delimiters and csv_locales
+QComboBox* csvDelimiterCombo(const QString& name, QWidget* parent) {
+    return editableCombo({QStringLiteral(","), QStringLiteral("{tab}"), QStringLiteral("{space}"),
+                          QStringLiteral("|"), QStringLiteral(":"), QStringLiteral(";")},
+                         name, parent);
+}
+QComboBox* csvTextDelimiterCombo(const QString& name, QWidget* parent) {
+    return editableCombo({QStringLiteral("\""), QStringLiteral("'")}, name, parent);
+}
+QComboBox* csvLocaleCombo(const QString& name, QWidget* parent) {
+    return choiceCombo({QObject::tr("System"), QObject::tr("English"), QObject::tr("European")},
+                       name, parent);
+}
+
+// Veusz csv_delimiter_map: the friendly names of delimiters
+QString csvDelimiter(const QString& d) {
+    if (d == QLatin1String("{tab}"))
+        return QStringLiteral("\t");
+    if (d == QLatin1String("{space}"))
+        return QStringLiteral(" ");
+    return d;
+}
+
+// Veusz csvLocaleIndexToLocale()
+QString csvLocale(int index) {
+    if (index == 1)
+        return QStringLiteral("en_US");
+    if (index == 2)
+        return QStringLiteral("de_DE");
+    return QLocale().name();
 }
 
 // Veusz dialog_standard.ImportTabStandard
@@ -124,22 +161,23 @@ public:
             return false;
         }
     }
-    QStringList import(CommandInterface& ci, const Args& a, QStringList& notes) override {
+    QStringList import(CommandInterface& ci, const Args& a) override {
         const QStringList names =
             ci.ImportFile(a.filename, m_descriptor->currentText(), m_blocks->isChecked(), a.linked,
                           a.prefix, a.suffix, m_ignoreText->isChecked(), a.encoding);
         // failures in conversion
+        QStringList lines;
         const QHash<QString, int>& invalid = ci.lastInvalidConversions();
         QStringList vars = invalid.keys();
         vars.sort();
         for (const QString& var : vars)
             if (invalid.value(var) != 0)
-                notes << tr("%1 conversions failed for dataset \"%2\"")
+                lines << tr("%1 conversions failed for dataset \"%2\"")
                              .arg(invalid.value(var))
                              .arg(var);
-        if (!notes.isEmpty())
-            notes << QString();
-        return names;
+        if (!lines.isEmpty())
+            lines << QString();
+        return lines + datasetInfo(ci.document(), names, a);
     }
     void showResult(const QStringList& lines) override {
         m_preview->setPlainText(lines.join(QLatin1Char('\n')));
@@ -157,12 +195,8 @@ class CsvTab final : public ImportTab {
 public:
     explicit CsvTab(QWidget* parent) : ImportTab(parent) {
         setObjectName(QStringLiteral("CsvTab"));
-        m_delimiter =
-            editableCombo({QStringLiteral(","), QStringLiteral("{tab}"), QStringLiteral("{space}"),
-                           QStringLiteral("|"), QStringLiteral(":"), QStringLiteral(";")},
-                          QStringLiteral("Delimiter"), this);
-        m_textDelimiter = editableCombo({QStringLiteral("\""), QStringLiteral("'")},
-                                        QStringLiteral("TextDelimiter"), this);
+        m_delimiter = csvDelimiterCombo(QStringLiteral("Delimiter"), this);
+        m_textDelimiter = csvTextDelimiterCombo(QStringLiteral("TextDelimiter"), this);
         m_direction = choiceCombo({tr("Columns"), tr("Rows")}, QStringLiteral("Direction"), this);
         m_headerIgnore = new QSpinBox(this);
         m_headerIgnore->setObjectName(QStringLiteral("HeaderIgnore"));
@@ -174,8 +208,7 @@ public:
         m_skipWhitespace->setObjectName(QStringLiteral("SkipWhitespace"));
         m_blanks = new QCheckBox(tr("&Blanks are data"), this);
         m_blanks->setObjectName(QStringLiteral("BlanksAreData"));
-        m_locale = choiceCombo({tr("System"), tr("English"), tr("European")},
-                               QStringLiteral("NumericLocale"), this);
+        m_locale = csvLocaleCombo(QStringLiteral("NumericLocale"), this);
         m_dateFormat = editableCombo({QStringLiteral("YYYY-MM-DD|T|hh:mm:ss"),
                                       QStringLiteral("DD/MM/YY| |hh:mm:ss"),
                                       QStringLiteral("M/D/YY| |hh:mm:ss")},
@@ -229,14 +262,7 @@ public:
         m_headerMode->setCurrentIndex(0);
     }
     // Veusz getCSVDelimiter(): with friendly names
-    QString delimiter() const {
-        const QString d = m_delimiter->currentText();
-        if (d == QLatin1String("{tab}"))
-            return QStringLiteral("\t");
-        if (d == QLatin1String("{space}"))
-            return QStringLiteral(" ");
-        return d;
-    }
+    QString delimiter() const { return csvDelimiter(m_delimiter->currentText()); }
     bool preview(const QString& filename, const QString& encoding) override {
         // Veusz doPreview(): the first ten rows, as read
         QTableWidget* t = m_preview;
@@ -274,7 +300,7 @@ public:
                 t->setItem(r, c, new QTableWidgetItem(rows[size_t(r)][c]));
         return true;
     }
-    QStringList import(CommandInterface& ci, const Args& a, QStringList&) override {
+    QStringList import(CommandInterface& ci, const Args& a) override {
         CommandInterface::CsvImport args;
         CsvOptions& o = args.csv;
         o.readRows = m_direction->currentIndex() == 1;
@@ -284,10 +310,7 @@ public:
         o.headerIgnore = m_headerIgnore->value();
         o.rowsIgnore = m_rowsIgnore->value();
         o.blanksAreData = m_blanks->isChecked();
-        // Veusz csvLocaleIndexToLocale()
-        const QString locales[3] = {QLocale().name(), QStringLiteral("en_US"),
-                                    QStringLiteral("de_DE")};
-        o.numericLocale = locales[m_locale->currentIndex()];
+        o.numericLocale = csvLocale(m_locale->currentIndex());
         o.dateFormat = m_dateFormat->currentText();
         const char* modes[3] = {"multi", "1st", "none"};
         o.headerMode = QLatin1String(modes[m_headerMode->currentIndex()]);
@@ -295,7 +318,7 @@ public:
         o.suffix = a.suffix;
         args.encoding = a.encoding;
         args.linked = a.linked;
-        return ci.ImportFileCSV(a.filename, args);
+        return datasetInfo(ci.document(), ci.ImportFileCSV(a.filename, args), a);
     }
     void showResult(const QStringList& lines) override {
         QTableWidget* t = m_preview;
@@ -323,7 +346,313 @@ private:
     QTableWidget* m_preview;
 };
 
+// What the 2D and ND tabs share: a text preview, the mode (text or CSV)
+// and CSV options (Veusz import_2d.ui and import_nd.ui); results and
+// errors are shown in the preview
+class MatrixTab : public ImportTab {
+public:
+    explicit MatrixTab(QWidget* parent) : ImportTab(parent) {
+        m_mode = choiceCombo({tr("Text"), tr("CSV")}, QStringLiteral("Mode"), this);
+        m_mode->setToolTip(tr("Use text mode, with space-separated values or CSV mode. When "
+                              "using CSV mode, the delimiters and numeric locale are given "
+                              "below."));
+        m_delimiter = csvDelimiterCombo(QStringLiteral("CsvDelimiter"), this);
+        m_textDelimiter = csvTextDelimiterCombo(QStringLiteral("CsvTextDelimiter"), this);
+        m_locale = csvLocaleCombo(QStringLiteral("CsvLocale"), this);
+        m_transpose = new QCheckBox(tr("Trans&pose"), this);
+        m_transpose->setObjectName(QStringLiteral("Transpose"));
+        m_preview = new QPlainTextEdit(this);
+        m_preview->setObjectName(QStringLiteral("Preview"));
+        m_preview->setReadOnly(true);
+        m_preview->setLineWrapMode(QPlainTextEdit::NoWrap);
+        connect(m_mode, &QComboBox::currentIndexChanged, this, &MatrixTab::modeChanged);
+    }
+
+    QStringList fileTypes() const override { return {}; }
+    bool preview(const QString& filename, const QString& encoding) override {
+        // Veusz doPreview(): the start of the text
+        try {
+            QString text = readTextFile(filename, encoding, kPreviewBytes);
+            const bool more = QFileInfo(filename).size() > kPreviewBytes || text.size() > 4096;
+            text = text.left(4096) + QLatin1Char('\n');
+            if (more)
+                text += QStringLiteral("…\n");
+            m_preview->setPlainText(text);
+            return true;
+        } catch (const Error&) {
+            m_preview->setPlainText(QString());
+            return false;
+        }
+    }
+    void showResult(const QStringList& lines) override {
+        m_preview->setPlainText(lines.join(QLatin1Char('\n')));
+    }
+    void showError(const QString& message) override {
+        m_preview->setPlainText(tr("Error importing datasets:\n %1").arg(message));
+    }
+
+protected:
+    void resetMatrix() {
+        m_transpose->setChecked(false);
+        m_mode->setCurrentIndex(0);
+        m_delimiter->setEditText(QStringLiteral(","));
+        m_textDelimiter->setEditText(QStringLiteral("\""));
+        m_locale->setCurrentIndex(0);
+        modeChanged(0);
+    }
+    // Veusz slotNewMode(): CSV options only for CSV
+    void modeChanged(int index) {
+        for (QComboBox* w : {m_delimiter, m_textDelimiter, m_locale})
+            w->setEnabled(index == 1);
+    }
+    // the options for `a`, or an empty string with the problem
+    QString matrixOptions(const Args& a, CommandInterface::FileMatrixImport& m) const {
+        m.transpose = m_transpose->isChecked();
+        m.mode = m_mode->currentIndex() == 1 ? QStringLiteral("csv") : QStringLiteral("text");
+        m.csvdelimiter = csvDelimiter(m_delimiter->currentText());
+        m.csvtextdelimiter = m_textDelimiter->currentText();
+        m.csvlocale = csvLocale(m_locale->currentIndex());
+        m.prefix = a.prefix;
+        m.suffix = a.suffix;
+        m.encoding = a.encoding;
+        m.linked = a.linked;
+        if (m.csvdelimiter.size() != 1 || m.csvtextdelimiter.size() != 1)
+            return tr("Delimiters must be single characters");
+        return {};
+    }
+    // a grid of options: label and widget pairs, two to a row
+    void addOptions(QGridLayout* grid, int row) {
+        const auto add = [&](int r, int c, const QString& label, QWidget* w) {
+            auto* l = new QLabel(label, this);
+            l->setBuddy(w);
+            grid->addWidget(l, r, c * 2);
+            grid->addWidget(w, r, c * 2 + 1);
+        };
+        add(row, 0, tr("&Mode"), m_mode);
+        add(row, 1, tr("CSV &locale"), m_locale);
+        add(row + 1, 0, tr("CSV &delimiter"), m_delimiter);
+        add(row + 1, 1, tr("CSV te&xt delimiter"), m_textDelimiter);
+    }
+
+    QComboBox* m_mode;
+    QComboBox* m_delimiter;
+    QComboBox* m_textDelimiter;
+    QComboBox* m_locale;
+    QCheckBox* m_transpose;
+    QPlainTextEdit* m_preview;
+};
+
+// Veusz dialog_twod.ImportTab2D
+class TwoDTab final : public MatrixTab {
+public:
+    explicit TwoDTab(QWidget* parent) : MatrixTab(parent) {
+        setObjectName(QStringLiteral("TwoDTab"));
+        m_datasets = new QLineEdit(this);
+        m_datasets->setObjectName(QStringLiteral("Datasets"));
+        m_datasets->setToolTip(
+            tr("A space separated list of dataset names to import from the file"));
+        m_invertRows = new QCheckBox(tr("Invert &rows"), this);
+        m_invertRows->setObjectName(QStringLiteral("InvertRows"));
+        m_invertCols = new QCheckBox(tr("Invert &columns"), this);
+        m_invertCols->setObjectName(QStringLiteral("InvertColumns"));
+        m_transpose->setToolTip(tr("Transpose rows and columns"));
+        m_gridAtEdge = new QCheckBox(tr("&Grid points at edges"), this);
+        m_gridAtEdge->setObjectName(QStringLiteral("GridAtEdge"));
+        m_gridAtEdge->setToolTip(
+            tr("The centres of the pixels are given in the top row and the left column"));
+        const QStringList names = {QStringLiteral("XMin"), QStringLiteral("XMax"),
+                                   QStringLiteral("YMin"), QStringLiteral("YMax")};
+        const QStringList tips = {
+            tr("Enter a number for the minimum coordinate of the X axis (default 0)"),
+            tr("Enter a value for a maximum coordinate of the X axis (default is number of "
+               "columns in file)"),
+            tr("Enter a number for the minimum coordinate of the Y axis (default 0)"),
+            tr("Enter a number for the maximum coordinate of the Y axis (default number of rows "
+               "in file)")};
+        auto* validator = new QDoubleValidator(this);
+        for (int i = 0; i < 4; ++i) {
+            m_ranges[i] = new QLineEdit(this);
+            m_ranges[i]->setObjectName(names[i]);
+            m_ranges[i]->setToolTip(tips[i]);
+            m_ranges[i]->setValidator(validator);
+        }
+        connect(m_gridAtEdge, &QCheckBox::toggled, this, [this](bool on) {
+            // Veusz slotGridAtEdgeChanged()
+            for (QLineEdit* e : m_ranges) {
+                e->setEnabled(!on);
+                if (on)
+                    e->clear();
+            }
+        });
+
+        auto* grid = new QGridLayout;
+        auto* dsLabel = new QLabel(tr("D&atasets:"), this);
+        dsLabel->setBuddy(m_datasets);
+        grid->addWidget(dsLabel, 0, 0);
+        grid->addWidget(m_datasets, 0, 1, 1, 3);
+        addOptions(grid, 1);
+        auto* checks = new QHBoxLayout;
+        for (QCheckBox* c : {m_invertRows, m_invertCols, m_transpose, m_gridAtEdge})
+            checks->addWidget(c);
+        checks->addStretch();
+        grid->addLayout(checks, 3, 0, 1, 4);
+        auto* ranges = new QHBoxLayout;
+        ranges->addWidget(new QLabel(tr("Range of X:"), this));
+        ranges->addWidget(m_ranges[0]);
+        ranges->addWidget(new QLabel(tr("to"), this));
+        ranges->addWidget(m_ranges[1]);
+        ranges->addWidget(new QLabel(tr("Range of Y:"), this));
+        ranges->addWidget(m_ranges[2]);
+        ranges->addWidget(new QLabel(tr("to"), this));
+        ranges->addWidget(m_ranges[3]);
+        grid->addLayout(ranges, 4, 0, 1, 4);
+        auto* layout = new QVBoxLayout(this);
+        layout->addLayout(grid);
+        layout->addWidget(m_preview, 1);
+        reset();
+    }
+
+    void reset() override {
+        for (QLineEdit* e : m_ranges)
+            e->clear();
+        m_datasets->clear();
+        for (QCheckBox* c : {m_invertRows, m_invertCols, m_gridAtEdge})
+            c->setChecked(false);
+        resetMatrix();
+    }
+    QStringList import(CommandInterface& ci, const Args& a) override {
+        // Veusz doImport()
+        const QStringList names = m_datasets->text().split(
+            QRegularExpression(QStringLiteral("[, ]+")), Qt::SkipEmptyParts);
+        if (names.isEmpty())
+            return {tr("At least one dataset needs to be given")};
+        CommandInterface::File2DImport m;
+        if (const QString problem = matrixOptions(a, m); !problem.isEmpty())
+            return {problem};
+        // (ranges only with both ends, which must be numbers)
+        double r[4];
+        bool ok[4];
+        for (int i = 0; i < 4; ++i)
+            r[i] = m_ranges[i]->text().toDouble(&ok[i]);
+        if (ok[0] && ok[1])
+            m.xrange = QVariantList{r[0], r[1]};
+        if (ok[2] && ok[3])
+            m.yrange = QVariantList{r[2], r[3]};
+        m.invertrows = m_invertRows->isChecked();
+        m.invertcols = m_invertCols->isChecked();
+        m.gridatedge = m_gridAtEdge->isChecked();
+        QVariantList nameList;
+        for (const QString& n : names)
+            nameList << n;
+        const QStringList read = ci.ImportFile2D(a.filename, nameList, m);
+        return QStringList{tr("Successfully read datasets:")} + descriptions(ci.document(), read);
+    }
+
+private:
+    QLineEdit* m_datasets;
+    QCheckBox* m_invertRows;
+    QCheckBox* m_invertCols;
+    QCheckBox* m_gridAtEdge;
+    std::array<QLineEdit*, 4> m_ranges{};
+};
+
+// Veusz dialog_nd.ImportTabND
+class NDTab final : public MatrixTab {
+public:
+    explicit NDTab(QWidget* parent) : MatrixTab(parent) {
+        setObjectName(QStringLiteral("NDTab"));
+        m_dataset = new QLineEdit(this);
+        m_dataset->setObjectName(QStringLiteral("Dataset"));
+        m_dataset->setToolTip(tr("Dataset name to import"));
+        m_shape = editableCombo({tr("Auto")}, QStringLiteral("Shape"), this);
+        m_shape->setToolTip(
+            tr("List of numerical entries (separated by space or comma), giving the dimensions "
+               "of each axis. Use -1 to automatically detect axis length (only one axis can be "
+               "-1). Auto means autodetect shape, based on number of blank lines."));
+        m_transpose->setToolTip(
+            tr("Transpose dimensions. Normally data are in 'C' order, with last axis changing "
+               "fastest. Setting this will change to 'Fortran' order, with 1st axis changing "
+               "fastest."));
+
+        auto* grid = new QGridLayout;
+        const auto add = [&](int c, const QString& label, QWidget* w) {
+            auto* l = new QLabel(label, this);
+            l->setBuddy(w);
+            grid->addWidget(l, 0, c * 2);
+            grid->addWidget(w, 0, c * 2 + 1);
+        };
+        add(0, tr("D&ataset:"), m_dataset);
+        add(1, tr("S&hape"), m_shape);
+        addOptions(grid, 1);
+        grid->addWidget(m_transpose, 3, 0, 1, 2);
+        auto* layout = new QVBoxLayout(this);
+        layout->addLayout(grid);
+        layout->addWidget(m_preview, 1);
+        reset();
+    }
+
+    void reset() override {
+        m_dataset->clear();
+        m_shape->setEditText(tr("Auto"));
+        resetMatrix();
+    }
+    QStringList import(CommandInterface& ci, const Args& a) override {
+        // Veusz doImport(): problems with the options are shown as they are
+        const QString dataset = m_dataset->text().trimmed();
+        if (dataset.isEmpty())
+            return {tr("A dataset name should be given")};
+        CommandInterface::FileNDImport m;
+        if (const QString problem = matrixOptions(a, m); !problem.isEmpty())
+            return {problem};
+        m.useShape = true;
+        const QString shape = m_shape->currentText().trimmed();
+        if (shape != tr("Auto")) {
+            const QStringList parts =
+                shape.split(QRegularExpression(QStringLiteral("[,;x* ]+")), Qt::SkipEmptyParts);
+            if (parts.isEmpty())
+                return {tr("No shape entries given")};
+            QVariantList sizes;
+            for (const QString& p : parts) {
+                bool ok = false;
+                const int n = p.toInt(&ok);
+                if (!ok)
+                    return {tr("Shape entries should be integers")};
+                sizes << n;
+            }
+            m.shape = QVariant::fromValue(PyTuple{sizes});
+        }
+        const QStringList read = ci.ImportFileND(a.filename, dataset, m);
+        return QStringList{tr("Successfully read:")} + descriptions(ci.document(), read);
+    }
+
+private:
+    QLineEdit* m_dataset;
+    QComboBox* m_shape;
+};
+
 } // namespace
+
+void ImportTab::showError(const QString& message) {
+    QMessageBox::warning(this, tr("Feusz"), message);
+}
+
+QStringList ImportTab::descriptions(const Document& doc, const QStringList& names) {
+    QStringList lines;
+    for (const QString& n : names)
+        if (const auto ds = doc.evaluated(n))
+            lines << tr("%1: %2").arg(n, datasetDescription(*ds));
+    return lines;
+}
+
+QStringList ImportTab::datasetInfo(const Document& doc, QStringList names, const Args& args) {
+    names.sort();
+    QStringList lines = QStringList{tr("Imported data for datasets:")} + descriptions(doc, names);
+    if (args.linked) {
+        lines << QString();
+        lines << tr("Datasets were linked to file \"%1\"").arg(args.filename);
+    }
+    return lines;
+}
 
 QString datasetDescription(const Dataset& ds) {
     if (const auto* d = dynamic_cast<const Dataset1D*>(&ds)) {
@@ -357,7 +686,7 @@ QString datasetDescription(const Dataset& ds) {
 }
 
 ImportDialog::ImportDialog(Document* doc, QWidget* parent)
-    : QDialog(parent), m_doc(doc), m_ci(std::make_unique<CommandInterface>(*doc)) {
+    : QDialog(parent), m_ci(std::make_unique<CommandInterface>(*doc)) {
     setWindowTitle(tr("Import data"));
     setObjectName(QStringLiteral("ImportDialog"));
 
@@ -371,6 +700,8 @@ ImportDialog::ImportDialog(Document* doc, QWidget* parent)
     m_tabs = new QTabWidget(this);
     m_tabs->addTab(new StandardTab(m_tabs), tr("&Standard"));
     m_tabs->addTab(new CsvTab(m_tabs), tr("CS&V"));
+    m_tabs->addTab(new TwoDTab(m_tabs), tr("&2D"));
+    m_tabs->addTab(new NDTab(m_tabs), tr("&ND"));
 
     m_linked = new QCheckBox(tr("&Link datasets to file"), this);
     m_linked->setObjectName(QStringLiteral("Linked"));
@@ -511,27 +842,15 @@ void ImportDialog::doImport() {
     a.prefix = substituted(m_prefix->currentText());
     a.suffix = substituted(m_suffix->currentText());
     m_ci->setImportTags(m_tags->currentText().split(QLatin1Char(' '), Qt::SkipEmptyParts));
-    QStringList notes, names;
+    QStringList lines;
     try {
-        names = tab->import(*m_ci, a, notes);
+        lines = tab->import(*m_ci, a);
     } catch (const Error& e) {
         m_ci->setImportTags({});
-        QMessageBox::warning(this, tr("Feusz"), e.message());
+        tab->showError(e.message());
         return;
     }
     m_ci->setImportTags({});
-
-    // Veusz retnDatasetInfo()
-    QStringList lines = notes;
-    lines << tr("Imported data for datasets:");
-    names.sort();
-    for (const QString& n : names)
-        if (const auto ds = m_doc->evaluated(n))
-            lines << tr("%1: %2").arg(n, datasetDescription(*ds));
-    if (a.linked) {
-        lines << QString();
-        lines << tr("Datasets were linked to file \"%1\"").arg(a.filename);
-    }
     m_result = lines;
     tab->showResult(lines);
 }

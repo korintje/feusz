@@ -897,7 +897,8 @@ private slots:
         // a text file: previewed, read with a descriptor
         d->setFileName(dat);
         QVERIFY(d->importButton()->isEnabled());
-        auto* preview = d->findChild<QPlainTextEdit*>(QStringLiteral("Preview"));
+        auto* preview = d->findChild<QWidget*>(QStringLiteral("StandardTab"))
+                            ->findChild<QPlainTextEdit*>(QStringLiteral("Preview"));
         QVERIFY(preview->toPlainText().startsWith(QLatin1String("1 2\n3 4")));
         d->findChild<QComboBox*>(QStringLiteral("Descriptor"))->setEditText(QStringLiteral("x y"));
         d->findChild<QComboBox*>(QStringLiteral("Prefix"))->setEditText(QStringLiteral("p_"));
@@ -953,6 +954,61 @@ private slots:
         QCOMPARE(table->rowCount(), 3); // (the result)
         QTRY_VERIFY(row(QStringLiteral("a")) && row(QStringLiteral("b")));
         QVERIFY(action(&w, QStringLiteral("&Undo import CSV data")));
+
+        // a matrix with the 2D tab, its X range given; results and
+        // problems shown in its preview
+        const QString mat = tmp.filePath(QStringLiteral("matrix.txt"));
+        {
+            QFile f(mat);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 2 3\n4 5 6\n");
+        }
+        d->reset();
+        auto* twod = d->findChild<QWidget*>(QStringLiteral("TwoDTab"));
+        d->tabs()->setCurrentWidget(twod);
+        d->setFileName(mat);
+        auto* twodPreview = twod->findChild<QPlainTextEdit*>(QStringLiteral("Preview"));
+        QVERIFY(twodPreview->toPlainText().startsWith(QLatin1String("1 2 3")));
+        d->importButton()->click();
+        QCOMPARE(twodPreview->toPlainText(),
+                 QStringLiteral("At least one dataset needs to be given"));
+        twod->findChild<QLineEdit*>(QStringLiteral("Datasets"))->setText(QStringLiteral("img"));
+        twod->findChild<QLineEdit*>(QStringLiteral("XMin"))->setText(QStringLiteral("10"));
+        twod->findChild<QLineEdit*>(QStringLiteral("XMax"))->setText(QStringLiteral("40"));
+        auto* gridAtEdge = twod->findChild<QCheckBox*>(QStringLiteral("GridAtEdge"));
+        gridAtEdge->setChecked(true); // (clears and disables the ranges)
+        QVERIFY(twod->findChild<QLineEdit*>(QStringLiteral("XMin"))->text().isEmpty());
+        QVERIFY(!twod->findChild<QLineEdit*>(QStringLiteral("XMin"))->isEnabled());
+        gridAtEdge->setChecked(false);
+        twod->findChild<QLineEdit*>(QStringLiteral("XMin"))->setText(QStringLiteral("10"));
+        twod->findChild<QLineEdit*>(QStringLiteral("XMax"))->setText(QStringLiteral("40"));
+        QVERIFY(!twod->findChild<QComboBox*>(QStringLiteral("CsvDelimiter"))->isEnabled());
+        d->importButton()->click();
+        QCOMPARE(twodPreview->toPlainText(),
+                 QString::fromUtf8("Successfully read datasets:\n"
+                                   "img: 2D (2×3), numeric, x=10->40, y=0->2"));
+        QTRY_VERIFY(row(QStringLiteral("img")));
+        QVERIFY(action(&w, QStringLiteral("&Undo import 2D data")));
+
+        // ... and as n-dimensional data, reshaped
+        auto* nd = d->findChild<QWidget*>(QStringLiteral("NDTab"));
+        d->tabs()->setCurrentWidget(nd);
+        auto* ndPreview = nd->findChild<QPlainTextEdit*>(QStringLiteral("Preview"));
+        nd->findChild<QLineEdit*>(QStringLiteral("Dataset"))->setText(QStringLiteral("n"));
+        auto* shape = nd->findChild<QComboBox*>(QStringLiteral("Shape"));
+        QCOMPARE(shape->currentText(), QStringLiteral("Auto"));
+        shape->setEditText(QStringLiteral("3 a"));
+        d->importButton()->click();
+        QCOMPARE(ndPreview->toPlainText(), QStringLiteral("Shape entries should be integers"));
+        shape->setEditText(QStringLiteral("4, 2"));
+        d->importButton()->click();
+        QVERIFY2(ndPreview->toPlainText().startsWith(QLatin1String("Error importing datasets:\n ")),
+                 qPrintable(ndPreview->toPlainText()));
+        shape->setEditText(QStringLiteral("3x2"));
+        d->importButton()->click();
+        QCOMPARE(ndPreview->toPlainText(),
+                 QString::fromUtf8("Successfully read:\nn: ND (3×2), numeric"));
+        QTRY_VERIFY(row(QStringLiteral("n")));
     }
 
     // Veusz Dataset.description()
