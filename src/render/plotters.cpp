@@ -221,6 +221,13 @@ void updateRangeAuto(const Values& d, std::array<double, 2>& range, bool noneg) 
 
 bool settingEmpty(const Setting* st) { return settingEmptyImpl(st); }
 
+bool settingNamesDates(const Document& doc, const Setting* st) {
+    if (!st || st->value().typeId() != QMetaType::QString)
+        return false;
+    const auto d = doc.dataset(st->value().toString());
+    return d && d->dataType() == QLatin1String("date");
+}
+
 bool plotterRange(const Document& doc, const Widget& p, const QString& dep, bool logAxis,
                   std::array<double, 2>& range) {
     const QString t = p.typeName();

@@ -4,6 +4,7 @@
 #include "render/axisticks.h"
 #include "render/clip.h"
 #include "render/numberformat.h"
+#include "render/picker.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/text.h"
@@ -761,7 +762,7 @@ private:
 
 // Veusz NonOrthPoint.draw()
 QString drawPoint(const Context& ctx, DisplayList& out, const NonOrthGraph& g, const Widget& w,
-                  const QRectF& posn) {
+                  const QRectF& posn, PickSet* pick) {
     const SettingsGroup& s = w.settings();
     bool unknown = false;
     const auto d1 = plotData(ctx.document(), s.setting(QStringLiteral("data1")), unknown);
@@ -775,6 +776,21 @@ QString drawPoint(const Context& ctx, DisplayList& out, const NonOrthGraph& g, c
         return QStringLiteral("nonorthpoint (data needs Python)");
     if (!d1 || !d2 || d1->data.empty() || d2->data.empty())
         return {};
+    if (pick) {
+        // Veusz DiscretePickable: every point, labelled by data1 and data2
+        const Setting* s1 = s.setting(QStringLiteral("data1"));
+        const Setting* s2 = s.setting(QStringLiteral("data2"));
+        const size_t n = std::min(d1->data.size(), d2->data.size());
+        pick->path = w.path();
+        pick->xlabel = s1->toUIText();
+        pick->ylabel = s2->toUIText();
+        pick->xdate = settingNamesDates(ctx.document(), s1);
+        pick->ydate = settingNamesDates(ctx.document(), s2);
+        pick->indexed = true;
+        pick->x.assign(d1->data.begin(), d1->data.begin() + qsizetype(n));
+        pick->y.assign(d2->data.begin(), d2->data.begin() + qsizetype(n));
+        g.toPlot(pick->x, pick->y, pick->px, pick->py);
+    }
     if (cv && cv->data.empty())
         cv.reset();
     if (sv && sv->data.empty())
@@ -844,7 +860,7 @@ QString drawPoint(const Context& ctx, DisplayList& out, const NonOrthGraph& g, c
 
 // Veusz NonOrthFunction.draw()
 QString drawFunction(const Context& ctx, DisplayList& out, const NonOrthGraph& g,
-                     const Widget& w, const QRectF& posn) {
+                     const Widget& w, const QRectF& posn, PickSet* pick) {
     ExpressionEvaluator* evaluator = expressionEvaluator();
     if (!evaluator)
         return QStringLiteral("nonorthfunc (needs Python)");
@@ -877,6 +893,17 @@ QString drawFunction(const Context& ctx, DisplayList& out, const NonOrthGraph& g
         g.toPlot(invals, vals, px, py);
     else
         g.toPlot(vals, invals, px, py);
+    if (pick) {
+        // Veusz NonOrthFunction._pickable()
+        const bool a = variable == QLatin1String("a");
+        pick->path = w.path();
+        pick->xlabel = a ? QStringLiteral("a") : QStringLiteral("a(b)");
+        pick->ylabel = a ? QStringLiteral("b(a)") : QStringLiteral("b");
+        pick->x = a ? invals : vals;
+        pick->y = a ? vals : invals;
+        pick->px = px;
+        pick->py = py;
+    }
 
     out.beginClip(g.clipPath());
     const SettingsGroup& line = group(w, QStringLiteral("PlotLine"));
@@ -915,7 +942,7 @@ bool isNonOrthGraph(const Widget& w) {
 }
 
 QStringList drawNonOrthGraph(Context& ctx, DisplayList& out, const Widget& graph,
-                             const QRectF& bounds) {
+                             const QRectF& bounds, std::vector<PickSet>* picks) {
     std::unique_ptr<NonOrthGraph> g;
     if (graph.typeName() == QLatin1String("polar"))
         g = std::make_unique<Polar>(ctx, graph);
@@ -965,10 +992,15 @@ QStringList drawNonOrthGraph(Context& ctx, DisplayList& out, const Widget& graph
         QString why;
         if (const auto ai = autoIndex.find(&c); ai != autoIndex.end()) {
             ctx.setAutoColor(ctx.colors().indexName(ai->second + 1));
+            PickSet pick;
             why = c.typeName() == QLatin1String("nonorthpoint")
-                      ? drawPoint(ctx, out, *g, c, bounds)
-                      : drawFunction(ctx, out, *g, c, bounds);
+                      ? drawPoint(ctx, out, *g, c, bounds, &pick)
+                      : drawFunction(ctx, out, *g, c, bounds, &pick);
             ctx.setAutoColor(QStringLiteral("foreground"));
+            if (why.isEmpty() && picks && !pick.path.isEmpty()) {
+                pick.bounds = bounds;
+                picks->push_back(std::move(pick));
+            }
         } else {
             why = c.typeName();
         }
