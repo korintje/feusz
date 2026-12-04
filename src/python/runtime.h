@@ -7,6 +7,9 @@
 
 #include <QString>
 
+#include <functional>
+#include <memory>
+
 namespace feusz {
 class Document;
 }
@@ -30,6 +33,35 @@ QString diagnostics();
 // Only for documents the user trusts: the script can do anything.
 LoadResult runCommandScript(Document& doc, const QString& text, const QString& filename,
                             const QString& directory);
+
+// A Python console on a document (Veusz CommandInterpreter): typed
+// statements are run with numpy's functions and the document commands in
+// scope, keeping their variables from one to the next. The user types
+// them, so they can do anything.
+class Console {
+public:
+    // text written to stdout, or (`error`) stderr
+    using Output = std::function<void(const QString& text, bool error)>;
+
+    explicit Console(Document& doc);
+    ~Console();
+    Console(const Console&) = delete;
+    Console& operator=(const Console&) = delete;
+
+    // Commands act on `doc` from now on (the variables are kept).
+    void setDocument(Document& doc);
+    // Why Python cannot be used, or empty
+    QString startError() const;
+    // Veusz codeop.compile_command(): false if `text` is a statement that
+    // is not finished yet (e.g. "for i in x:")
+    bool isComplete(const QString& text) const;
+    // Run `text`; errors are written to stderr as Python tracebacks.
+    void run(const QString& text, const Output& output);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> d;
+};
 
 // The runner for LoadOptions::runPython.
 inline LoadOptions loadOptions() {

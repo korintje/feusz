@@ -7,6 +7,9 @@
 #include "core/expression.h"
 #include "core/readhdf5.h"
 #include "databrowser.h"
+#ifdef FEUSZ_WITH_PYTHON
+#include "consolewindow.h"
+#endif
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "importdialog.h"
@@ -41,6 +44,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -1064,6 +1068,92 @@ private slots:
             ->setCurrentText(QStringLiteral("QDP import"));
         QVERIFY(!plugins->findChild<QSpinBox*>(QStringLiteral("offset")));
         QVERIFY(plugins->findChild<QPlainTextEdit*>(QStringLiteral("names")));
+    }
+
+    // Veusz ConsoleWindow: Python statements and document commands
+    // ("Cmd a b" too), values of expressions printed, statements over
+    // several lines, errors as tracebacks, the history; the variables
+    // kept when another document is opened
+    void consoleWindow() {
+#ifndef FEUSZ_WITH_PYTHON
+        QSKIP("Feusz was built without Python");
+#else
+        MainWindow w;
+        w.show();
+        auto* c = w.findChild<feusz::app::ConsoleWindow*>();
+        QVERIFY(c);
+        QVERIFY(c->isHidden());
+        const auto output = [&] { return c->output()->toPlainText(); };
+        qsizetype from = output().size();
+        const auto newOutput = [&] {
+            const QString text = output().mid(from);
+            from = output().size();
+            return text;
+        };
+        c->enter(QStringLiteral("1+2"));
+        QCOMPARE(newOutput(), QStringLiteral(">>> 1+2\n3\n"));
+        QVERIFY(!c->isHidden()); // (shown for the output)
+        c->enter(QStringLiteral("x = 5"));
+        c->enter(QStringLiteral("x*2"));
+        QCOMPARE(newOutput(), QStringLiteral(">>> x = 5\n>>> x*2\n10\n"));
+
+        // document commands, also typed without brackets
+        c->enter(QStringLiteral("SetData 'y' [1,2]"));
+        c->enter(QStringLiteral("Add('page')"));
+        QCOMPARE(newOutput(), QStringLiteral(">>> SetData 'y' [1,2]\n>>> Add('page')\n'page2'\n"));
+        bool found = false;
+        auto* list = w.findChild<DataBrowser*>()->view();
+        for (int i = 0; i < list->topLevelItemCount(); ++i)
+            found = found || list->topLevelItem(i)->text(0) == QLatin1String("y");
+        QVERIFY(found);
+
+        // a statement of several lines
+        c->enter(QStringLiteral("for i in range(2):"));
+        QCOMPARE(c->prompt()->text(), QStringLiteral("..."));
+        c->enter(QStringLiteral("    print(i)"));
+        c->enter(QString());
+        QCOMPARE(c->prompt()->text(), QStringLiteral(">>>"));
+        QCOMPARE(newOutput(),
+                 QStringLiteral(">>> for i in range(2):\n...     print(i)\n... \n0\n1\n"));
+
+        // errors
+        c->enter(QStringLiteral("1/0"));
+        QVERIFY(newOutput().contains(QLatin1String("ZeroDivisionError: division by zero")));
+        c->enter(QStringLiteral("Export('x.pdf')"));
+        QVERIFY(newOutput().contains(QLatin1String("Export() is not supported by Feusz yet")));
+        c->enter(QStringLiteral("input()"));
+        QVERIFY(newOutput().contains(QLatin1String("Interactive input not supported")));
+
+        // commands typed; the history, by prefix
+        for (const char* typed : {"x*2", "y2 = 1", "x+1"}) {
+            QTest::keyClicks(c->input(), QLatin1String(typed));
+            QTest::keyClick(c->input(), Qt::Key_Return);
+        }
+        QCOMPARE(newOutput(), QStringLiteral(">>> x*2\n10\n>>> y2 = 1\n>>> x+1\n6\n"));
+        QTest::keyClicks(c->input(), QStringLiteral("x"));
+        QTest::keyClick(c->input(), Qt::Key_Up);
+        QCOMPARE(c->input()->text(), QStringLiteral("x+1"));
+        QTest::keyClick(c->input(), Qt::Key_Up); // (skipping y2 = 1)
+        QCOMPARE(c->input()->text(), QStringLiteral("x*2"));
+        QTest::keyClick(c->input(), Qt::Key_Down);
+        QTest::keyClick(c->input(), Qt::Key_Down);
+        QCOMPARE(c->input()->text(), QStringLiteral("x"));
+        c->input()->clear();
+
+        // another document: the same console and variables
+        QTemporaryDir tmp;
+        const QString vsz = tmp.filePath(QStringLiteral("z.vsz"));
+        {
+            QFile f(vsz);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("SetData('z', [1])\n");
+        }
+        QVERIFY(w.openFile(vsz, false));
+        QCOMPARE(w.findChild<feusz::app::ConsoleWindow*>(), c);
+        c->enter(QStringLiteral("x"));
+        c->enter(QStringLiteral("GetDatasets()"));
+        QCOMPARE(newOutput(), QStringLiteral(">>> x\n5\n>>> GetDatasets()\n['z']\n"));
+#endif
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric
