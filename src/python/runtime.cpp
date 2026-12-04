@@ -618,6 +618,51 @@ public:
         }
     }
 
+    std::vector<PluginInfo> datasetPlugins() override {
+        QString error;
+        if (!initialize(&error))
+            throw Error(QStringLiteral("Python is not available: %1").arg(error));
+        nb::gil_scoped_acquire gil;
+        QVariantList list;
+        try {
+            list = toVariant(driverFunction("dataset_plugin_list")()).toList();
+        } catch (const nb::python_error& e) {
+            throw Error(QString::fromUtf8(e.what()));
+        }
+        std::vector<PluginInfo> out;
+        for (const QVariant& entry : list) {
+            QVariantList p;
+            pySequence(entry, &p);
+            PluginInfo info;
+            info.name = p.value(0).toString();
+            QVariantList menu;
+            pySequence(p.value(1), &menu);
+            for (const QVariant& m : menu)
+                info.menu << m.toString();
+            info.descriptionShort = p.value(2).toString();
+            info.descriptionFull = p.value(3).toString();
+            info.author = p.value(4).toString();
+            info.hasParameters = p.value(5).toBool();
+            QVariantList fields;
+            pySequence(p.value(6), &fields);
+            for (const QVariant& fv : fields) {
+                QVariantList f;
+                pySequence(fv, &f);
+                PluginField field;
+                field.type = f.value(0).toString();
+                field.name = f.value(1).toString();
+                field.descr = f.value(2).toString();
+                field.defaultValue = f.value(3);
+                field.options = f.value(4).toMap();
+                field.row = f.value(5).toInt();
+                field.column = f.value(6).toInt();
+                info.fields.push_back(std::move(field));
+            }
+            out.push_back(std::move(info));
+        }
+        return out;
+    }
+
     PluginResult datasetPlugin(const Document& doc, const QString& name,
                                const QVariantMap& fields, bool compute,
                                QStringList& log) override {
