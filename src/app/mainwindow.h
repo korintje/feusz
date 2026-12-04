@@ -64,6 +64,8 @@ public:
     // Veusz handlePlugin(): the dialog of dataset plugin `plugin`,
     // showing how `dataset` was made if given
     void showPluginDialog(const QString& plugin, const QString& dataset = {});
+    // Veusz slotDataReload(): reload linked datasets, showing the result
+    void showReloadDialog();
 
 protected:
     void closeEvent(QCloseEvent* event) override;

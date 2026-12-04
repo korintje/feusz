@@ -23,6 +23,7 @@
 #include "pageview.h"
 #include "plugindialog.h"
 #include "propertyeditor.h"
+#include "reloaddialog.h"
 #include "render/style.h"
 #include "settingicons.h"
 
@@ -1484,6 +1485,52 @@ private slots:
         combos = list->findChildren<QComboBox*>();
         QCOMPARE(combos.size(), 2);
         QCOMPARE(combos[1]->currentText(), QStringLiteral("t"));
+    }
+
+    // Veusz ReloadData: nothing linked; datasets reloaded when opened and
+    // again, listed by file; reloaded when the file changes
+    void reloadDialog() {
+        {
+            MainWindow w;
+            auto* action = w.findChild<QAction*>(QStringLiteral("DataReload"));
+            QCOMPARE(action->shortcut(), QKeySequence(Qt::Key_F5));
+            action->trigger();
+            auto* d = w.findChild<feusz::app::ReloadDialog*>();
+            QVERIFY(d);
+            QCOMPARE(d->findChild<QPlainTextEdit*>(QStringLiteral("Output"))->toPlainText(),
+                     QStringLiteral("Nothing to do. No linked datasets."));
+        }
+        QTemporaryDir tmp;
+        const QString dat = tmp.filePath(QStringLiteral("a.dat"));
+        const auto write = [&](const char* text) {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(text);
+        };
+        write("1 2\n");
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.ImportFile(dat, QStringLiteral("x y"), false, true);
+        feusz::app::ReloadDialog d(&doc);
+        auto* out = d.findChild<QPlainTextEdit*>(QStringLiteral("Output"));
+        QCOMPARE(out->toPlainText(), QStringLiteral("Reloaded (1)\n\nLinked to %1\n"
+                                                    " x: 1D (length 1)\n y: 1D (length 1)")
+                                         .arg(dat));
+        write("1 2\n3 q\n");
+        d.findChild<QPushButton*>(QStringLiteral("ReloadAgain"))->click();
+        QCOMPARE(out->toPlainText(), QStringLiteral("Reloaded (2)\n"
+                                                    "1 conversions failed for dataset \"y\"\n\n"
+                                                    "Linked to %1\n"
+                                                    " x: 1D (length 2)\n y: 1D (length 2)")
+                                         .arg(dat));
+        // unchanged: not reloaded; changed: reloaded
+        d.reloadIfChanged();
+        QVERIFY(out->toPlainText().startsWith(QLatin1String("Reloaded (2)")));
+        write("1 2\n3 4\n5 6\n");
+        d.reloadIfChanged();
+        QVERIFY2(out->toPlainText().startsWith(QLatin1String("Reloaded (3)")),
+                 qPrintable(out->toPlainText()));
+        QCOMPARE(doc.dataset(QStringLiteral("x"))->size(), 3);
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric

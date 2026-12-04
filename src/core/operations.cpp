@@ -279,6 +279,25 @@ void OperationDatasetsSet::revert(Document& doc) {
 }
 
 // --------------------------------------------------------------------------
+// OperationDatasetEntriesSet
+
+QVariant OperationDatasetEntriesSet::apply(Document& doc) {
+    m_old.clear();
+    for (const auto& [name, entry] : m_new) {
+        auto it = doc.datasets().find(name);
+        m_old[name] = it == doc.datasets().end() ? std::nullopt
+                                                  : std::optional<DatasetEntry>(it->second);
+        doc.replaceDatasetEntry(name, entry);
+    }
+    return {};
+}
+
+void OperationDatasetEntriesSet::revert(Document& doc) {
+    for (auto& [name, entry] : m_old)
+        doc.replaceDatasetEntry(name, entry);
+}
+
+// --------------------------------------------------------------------------
 // OperationDataTag
 
 QVariant OperationDataTag::apply(Document& doc) {

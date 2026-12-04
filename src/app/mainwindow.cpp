@@ -20,6 +20,7 @@
 #include "pageview.h"
 #include "plugindialog.h"
 #include "propertyeditor.h"
+#include "reloaddialog.h"
 #include "render/export.h"
 #include "widgettreemodel.h"
 #ifdef FEUSZ_WITH_PYTHON
@@ -286,14 +287,18 @@ void MainWindow::createActions() {
     create2DAction->setObjectName(QStringLiteral("DataCreate2D"));
     create2DAction->setStatusTip(
         tr("Create new 2D datasets from existing datasets, or as a function of x and y"));
-    QAction* histogramAction =
-        dataMenu->addAction(tr("&Histogram…"), this, [this] { showHistogramDialog(); });
-    histogramAction->setObjectName(QStringLiteral("DataHistogram"));
-    histogramAction->setStatusTip(tr("Histogram data"));
     QAction* filterAction =
         dataMenu->addAction(tr("&Filter…"), this, [this] { showFilterDialog(); });
     filterAction->setObjectName(QStringLiteral("DataFilter"));
     filterAction->setStatusTip(tr("Filter data"));
+    QAction* histogramAction =
+        dataMenu->addAction(tr("&Histogram…"), this, [this] { showHistogramDialog(); });
+    histogramAction->setObjectName(QStringLiteral("DataHistogram"));
+    histogramAction->setStatusTip(tr("Histogram data"));
+    QAction* reloadAction = dataMenu->addAction(tr("&Reload"), QKeySequence(Qt::Key_F5), this,
+                                                [this] { showReloadDialog(); });
+    reloadAction->setObjectName(QStringLiteral("DataReload"));
+    reloadAction->setStatusTip(tr("Reload linked datasets"));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
 #ifdef FEUSZ_WITH_PYTHON
@@ -316,6 +321,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<HistoDataDialog*>();
     delete findChild<FilterDialog*>();
     delete findChild<PluginDialog*>();
+    delete findChild<ReloadDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)
@@ -549,6 +555,16 @@ void MainWindow::recreateDataset(const QString& dataset) {
         showFilterDialog(dataset);
     else if (const QString plugin = PluginDialog::pluginOf(*m_doc, dataset); !plugin.isEmpty())
         showPluginDialog(plugin, dataset);
+}
+
+void MainWindow::showReloadDialog() {
+    // Veusz slotDataReload(): a new dialog, which reloads at once
+    delete findChild<ReloadDialog*>();
+    auto* d = new ReloadDialog(m_doc.get(), this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->show();
+    d->raise();
+    d->activateWindow();
 }
 
 void MainWindow::showPluginDialog(const QString& plugin, const QString& dataset) {
