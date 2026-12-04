@@ -10,6 +10,7 @@
 #include "databrowser.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
+#include "histodatadialog.h"
 #include "render/data2d.h"
 
 #include <QAbstractTableModel>
@@ -592,7 +593,8 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
 DataEditDialog::~DataEditDialog() = default;
 
 bool DataEditDialog::canRecreate(const Document& doc, const QString& name) {
-    return DataCreateDialog::canReEdit(doc, name) || DataCreate2DDialog::canReEdit(doc, name);
+    return DataCreateDialog::canReEdit(doc, name) || DataCreate2DDialog::canReEdit(doc, name) ||
+           HistoDataDialog::canReEdit(doc, name);
 }
 
 void DataEditDialog::selectDatasets(const QStringList& names) {

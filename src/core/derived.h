@@ -25,6 +25,12 @@ struct HistogramParams {
     bool errors = false; // Poisson error bars on the values
 };
 
+// Veusz DatasetHistoGenerator.binLocations(): the N+1 bin edges (empty
+// if limits are "Auto" and the input has no values). Throws
+// feusz::Error for bad parameters.
+Column histogramBinLocations(const Document& doc, const HistogramParams& params,
+                             QStringList& log);
+
 // Bin centres, with the bin edges as negative and positive errors
 // (Veusz DatasetHistoBins). Saved by its values dataset.
 class DatasetHistoBins final : public DerivedDataset {

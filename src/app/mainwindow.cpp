@@ -14,6 +14,7 @@
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
+#include "histodatadialog.h"
 #include "importdialog.h"
 #include "pageview.h"
 #include "propertyeditor.h"
@@ -252,6 +253,10 @@ void MainWindow::createActions() {
     create2DAction->setObjectName(QStringLiteral("DataCreate2D"));
     create2DAction->setStatusTip(
         tr("Create new 2D datasets from existing datasets, or as a function of x and y"));
+    QAction* histogramAction =
+        dataMenu->addAction(tr("&Histogram…"), this, [this] { showHistogramDialog(); });
+    histogramAction->setObjectName(QStringLiteral("DataHistogram"));
+    histogramAction->setStatusTip(tr("Histogram data"));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
 #ifdef FEUSZ_WITH_PYTHON
@@ -271,6 +276,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<DataEditDialog*>();
     delete findChild<DataCreateDialog*>();
     delete findChild<DataCreate2DDialog*>();
+    delete findChild<HistoDataDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)
@@ -498,6 +504,21 @@ void MainWindow::recreateDataset(const QString& dataset) {
         showDataCreateDialog(dataset);
     else if (DataCreate2DDialog::canReEdit(*m_doc, dataset))
         showDataCreate2DDialog(dataset);
+    else if (HistoDataDialog::canReEdit(*m_doc, dataset))
+        showHistogramDialog(dataset);
+}
+
+void MainWindow::showHistogramDialog(const QString& dataset) {
+    auto* d = findChild<HistoDataDialog*>();
+    if (!d) {
+        d = new HistoDataDialog(m_doc.get(), this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (!dataset.isEmpty())
+        d->reEdit(dataset);
+    d->show();
+    d->raise();
+    d->activateWindow();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {

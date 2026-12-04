@@ -7,6 +7,7 @@ add_library(feusz_gui STATIC
     databrowser.h databrowser.cpp
     datacreatedialog.h datacreatedialog.cpp
     datacreate2ddialog.h datacreate2ddialog.cpp
+    histodatadialog.h histodatadialog.cpp
     dataeditdialog.h dataeditdialog.cpp
     importdialog.h importdialog.cpp
     importtreemodel.h importtreemodel.cpp
