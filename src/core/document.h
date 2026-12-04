@@ -64,7 +64,8 @@ public:
     // Veusz batchHistory(): the operations applied from beginBatch() until
     // endBatch() are recorded as one undoable step named `descr` (nothing
     // if none were applied); abortBatch() reverts them instead. Batches do
-    // not nest.
+    // not nest. Listeners get aboutToChange() at beginBatch() and one
+    // changed() (or changeAborted() if nothing changed) at its end.
     void beginBatch(const QString& descr);
     void endBatch();
     void abortBatch();

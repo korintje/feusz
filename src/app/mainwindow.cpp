@@ -24,6 +24,7 @@
 #include "propertyeditor.h"
 #include "reloaddialog.h"
 #include "render/export.h"
+#include "stylesheetdialog.h"
 #include "widgettreemodel.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "python/runtime.h"
@@ -241,6 +242,19 @@ void MainWindow::createActions() {
         d->activateWindow();
     });
     custom->setObjectName(QStringLiteral("EditCustom"));
+    // Veusz edit.stylesheet
+    QAction* styles = edit->addAction(tr("Default styles…"), this, [this] {
+        auto* d = findChild<StylesheetDialog*>();
+        if (!d) {
+            d = new StylesheetDialog(m_doc.get(), this);
+            d->setAttribute(Qt::WA_DeleteOnClose);
+        }
+        d->show();
+        d->raise();
+        d->activateWindow();
+    });
+    styles->setObjectName(QStringLiteral("EditStylesheet"));
+    styles->setStatusTip(tr("Edit the default styles of the document"));
     custom->setStatusTip(tr("Edit custom functions, constants, colors and colormaps"));
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
 
@@ -384,6 +398,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<PluginDialog*>();
     delete findChild<ReloadDialog*>();
     delete findChild<CustomDialog*>();
+    delete findChild<StylesheetDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)

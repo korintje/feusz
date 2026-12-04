@@ -27,6 +27,7 @@
 #include "reloaddialog.h"
 #include "render/style.h"
 #include "settingicons.h"
+#include "stylesheetdialog.h"
 
 #include <QAction>
 #include <QApplication>
@@ -41,6 +42,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -1613,6 +1615,54 @@ private slots:
         QVERIFY(action("EditPaste")->isEnabled());
         action("EditPaste")->trigger();
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
+    }
+
+    // Veusz StylesheetDialog: the groups listed, the settings of the one
+    // chosen shown for editing; saved and loaded again (.vst)
+    void stylesheetDialog() {
+        {
+            MainWindow w;
+            w.findChild<QAction*>(QStringLiteral("EditStylesheet"))->trigger();
+            QVERIFY(w.findChild<feusz::app::StylesheetDialog*>());
+        }
+        feusz::Document doc;
+        feusz::app::StylesheetDialog d(&doc);
+        auto* list = d.findChild<QListWidget*>(QStringLiteral("StylesList"));
+        QVERIFY(list->count() > 10);
+        QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), QStringLiteral("Line"));
+        auto paths = [&](const QString& editor) {
+            QStringList out;
+            auto* p = d.findChild<PropertyEditor*>(editor);
+            for (QTreeWidgetItemIterator it(p); *it; ++it)
+                if (const QString path = (*it)->data(0, Qt::UserRole + 1).toString();
+                    !path.isEmpty())
+                    out << path;
+            return out;
+        };
+        QVERIFY(paths(QStringLiteral("StyleFormatting"))
+                    .contains(QStringLiteral("/StyleSheet/Line/width")));
+        for (int i = 0; i < list->count(); ++i)
+            if (list->item(i)->data(Qt::UserRole).toString() == QLatin1String("xy"))
+                list->setCurrentRow(i);
+        const QStringList formatting = paths(QStringLiteral("StyleFormatting"));
+        QVERIFY(formatting.contains(QStringLiteral("/StyleSheet/xy/marker")));
+        QVERIFY(formatting.contains(QStringLiteral("/StyleSheet/xy/PlotLine/color")));
+        const QStringList properties = paths(QStringLiteral("StyleProperties"));
+        QVERIFY(properties.contains(QStringLiteral("/StyleSheet/xy/xData")));
+        for (const QString& path : formatting + properties)
+            QVERIFY2(path.startsWith(QLatin1String("/StyleSheet/xy/")), qPrintable(path));
+
+        feusz::CommandInterface(doc).Set(QStringLiteral("/StyleSheet/xy/marker"),
+                                         QStringLiteral("square"));
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("s.vst"));
+        QCOMPARE(d.saveTo(file), QString());
+        feusz::Document other;
+        feusz::app::StylesheetDialog d2(&other);
+        QCOMPARE(d2.loadFrom(file), QString());
+        QCOMPARE(other.undoDescription(), QStringLiteral("load stylesheet"));
+        QCOMPARE(other.findSetting(QStringLiteral("/StyleSheet/xy/marker"))->value(),
+                 QVariant(QStringLiteral("square")));
     }
 
     // Veusz CustomDialog: entries added on the empty last row and checked,

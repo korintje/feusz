@@ -99,6 +99,36 @@ private slots:
         QCOMPARE(ci.Get(QStringLiteral("MarkerFill/color")).toString(), QStringLiteral("#123456"));
     }
 
+    // a batch is one change to listeners, and one undo step
+    void batchSignals() {
+        Document doc;
+        CommandInterface ci(doc);
+        QSignalSpy about(&doc, &Document::aboutToChange);
+        QSignalSpy changed(&doc, &Document::changed);
+        QSignalSpy aborted(&doc, &Document::changeAborted);
+        doc.beginBatch(QStringLiteral("two pages"));
+        ci.Add(QStringLiteral("page"));
+        ci.Add(QStringLiteral("page"));
+        QCOMPARE(changed.count(), 0);
+        doc.endBatch();
+        QCOMPARE(about.count(), 1);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(doc.undoDescription(), QStringLiteral("two pages"));
+
+        doc.beginBatch(QStringLiteral("nothing"));
+        doc.endBatch();
+        QCOMPARE(about.count(), 2);
+        QCOMPARE(aborted.count(), 1);
+
+        doc.beginBatch(QStringLiteral("aborted"));
+        ci.Add(QStringLiteral("page"));
+        doc.abortBatch();
+        QCOMPARE(about.count(), 3);
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(ci.GetChildren(QStringLiteral("/")).size(), 2);
+        QCOMPARE(doc.undoDescription(), QStringLiteral("two pages"));
+    }
+
     void undoRedo() {
         Document doc;
         CommandInterface ci(doc);

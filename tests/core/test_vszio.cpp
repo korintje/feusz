@@ -6,6 +6,7 @@
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 
+#include <QFile>
 #include <QTest>
 
 #include <cmath>
@@ -168,6 +169,32 @@ private slots:
         // linking back to the stylesheet is the default again
         ci.SetToReference(QStringLiteral("width"), QStringLiteral("/StyleSheet/page/width"));
         QVERIFY(!widgetSaveText(*doc.root()).contains(QLatin1String("width")));
+    }
+
+    // Veusz exportStyleSheet() (reference from Veusz 4.2.1, with two
+    // settings changed) and OperationLoadStyleSheet
+    void styleSheetExport() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.Set(QStringLiteral("/StyleSheet/xy/marker"), QStringLiteral("square"));
+        ci.Set(QStringLiteral("/StyleSheet/Font/size"), QStringLiteral("16pt"));
+        QFile ref(QStringLiteral(FEUSZ_TEST_DATA_DIR "/stylesheet_export.txt"));
+        QVERIFY(ref.open(QIODevice::ReadOnly));
+        const QStringList expected = QString::fromUtf8(ref.readAll()).split(QLatin1Char('\n'));
+        const QString text = styleSheetSaveText(doc);
+        const QStringList got = text.split(QLatin1Char('\n'));
+        QStringList differences;
+        for (qsizetype i = 0; i < std::min(got.size(), expected.size()); ++i)
+            if (got[i] != expected[i])
+                differences << got[i] + QStringLiteral("  (Veusz: ") + expected[i] + u')';
+        QVERIFY2(differences.isEmpty(), qPrintable(differences.join(QLatin1Char('\n'))));
+        QCOMPARE(got.size(), expected.size());
+        QVERIFY(styleSheetFileText(doc).startsWith(QLatin1String("# Feusz exported stylesheet")));
+
+        Document other;
+        runCommandsOnDocument(other, styleSheetFileText(doc), QStringLiteral("load stylesheet"));
+        QCOMPARE(styleSheetSaveText(other), text);
+        QCOMPARE(other.undoDescription(), QStringLiteral("load stylesheet"));
     }
 };
 
