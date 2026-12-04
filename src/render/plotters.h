@@ -58,6 +58,8 @@ struct PlotData {
 // values (no Python in this build).
 std::optional<PlotData> plotData(const Document& doc, const Setting* setting, bool& unknown);
 bool settingEmpty(const Setting* setting);
+// Veusz displaytype "date": the setting names a dataset of dates
+bool settingNamesDates(const Document& doc, const Setting* setting);
 
 // Veusz Datasets.getData(): the numeric 1D datasets named by the setting
 // `name` of `plotter`. nullopt if Feusz cannot know them (computed by

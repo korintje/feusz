@@ -11,8 +11,6 @@
 #include "render/style.h"
 #include "render/text.h"
 
-#include "core/dataset.h"
-#include "core/document.h"
 #include "core/setting.h"
 #include "core/widget.h"
 
@@ -188,20 +186,12 @@ private:
     // yData
     void setPickable(PickSet& pick, const Setting& xs, const Setting& ys, const Vec& x,
                      const Vec& y) const {
-        // (Veusz displaytype: of a dataset named)
-        auto isDate = [&](const Setting& st) {
-            const QVariant v = st.value();
-            if (v.typeId() != QMetaType::QString)
-                return false;
-            const auto d = m_ctx.document().dataset(v.toString());
-            return d && d->dataType() == QLatin1String("date");
-        };
         const size_t n = std::min(x.size(), y.size());
         pick.path = m_w.path();
         pick.xlabel = xs.toUIText();
         pick.ylabel = ys.toUIText();
-        pick.xdate = isDate(xs);
-        pick.ydate = isDate(ys);
+        pick.xdate = settingNamesDates(m_ctx.document(), &xs);
+        pick.ydate = settingNamesDates(m_ctx.document(), &ys);
         pick.indexed = true;
         pick.x.assign(x.begin(), x.begin() + ptrdiff_t(n));
         pick.y.assign(y.begin(), y.begin() + ptrdiff_t(n));

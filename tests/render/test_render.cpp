@@ -575,6 +575,30 @@ private slots:
         QCOMPARE(near.set, 0);
         QCOMPARE(pickText(one, near, QStringLiteral("one"), 5),
                  QStringLiteral("one: a[2] = 2, b[2] = 4"));
+
+        // and the points of a polar graph, labelled by data1 and data2
+        Document polar;
+        QVERIFY(loadCommandScript(
+                    polar, QStringLiteral("SetData('r', [0., 1., 2.])\n"
+                                          "SetData('t', [0., 90., 180.])\n"
+                                          "Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                          "Add('polar', name='g')\nTo('g')\n"
+                                          "Add('nonorthpoint', name='n', data1='r', data2='t')\n"))
+                    .ok);
+        const RenderResult pr = renderPage(polar, *pages(polar)[0]);
+        QCOMPARE(pr.pickSets.size(), size_t(1));
+        const PickSet& n = pr.pickSets[0];
+        QCOMPARE(n.path, QStringLiteral("/p/g/n"));
+        QCOMPARE(n.xlabel, QStringLiteral("r"));
+        QCOMPARE(n.ylabel, QStringLiteral("t"));
+        QCOMPARE(n.px.size(), size_t(3));
+        // (radius 0 is the middle of the graph)
+        QVERIFY(std::abs(n.px[0] - n.bounds.center().x()) < 1e-6);
+        QVERIFY(std::abs(n.py[0] - n.bounds.center().y()) < 1e-6);
+        const PickInfo atOne = pickNearest(pr.pickSets, QPointF(n.px[1], n.py[1]));
+        QCOMPARE(atOne.index, qsizetype(1));
+        QCOMPARE(pickText(n, atOne, QStringLiteral("n"), 5),
+                 QStringLiteral("n: r[2] = 1, t[2] = 90"));
     }
 
     // Veusz ControlSceneRotation: a scene's box, rotation by each control
