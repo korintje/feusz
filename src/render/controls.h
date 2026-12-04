@@ -11,6 +11,7 @@
 
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace feusz::render {
 
@@ -18,6 +19,10 @@ namespace feusz::render {
 // from `b` (a value a pixel away), keeping at least one significant
 // figure
 double round2delt(double a, double b);
+// round2delt(), but within |a - b| of `a`: round2delt() cuts digits, so
+// 0.2981 next to 0.3005 gives 0.2, and a dragged widget jumps back (as in
+// Veusz); then the step is made ten times finer, until it is near enough
+double roundNear(double a, double b);
 
 // An axis' page coordinates back to its values, as it was when drawn
 // (Veusz Axis.plotterToDataCoords() for linear and log axes)
@@ -69,6 +74,27 @@ struct ShapeBox : Placement {
     void dragCorner(QPointF point, bool symmetric);
     // ... and the rotator: the angle to `point`, to 0.01 degrees
     void dragRotator(QPointF point);
+};
+
+// Veusz ControlLine for a line or arrow at one of its positions: its ends
+// (points), each dragged, or both
+struct LineBox : Placement {
+    QPointF p1, p2;
+    bool lengthAngle = false; // (Veusz mode "length-angle", else
+                              // "point-to-point")
+    // a setting's new value for the ends at `a` and `b`, and as rounded
+    // to the digits `pixel` (points) further changes
+    struct Value {
+        QString name;
+        double exact = 0, rounded = 0;
+        bool position = false; // (Veusz compares them with allclose())
+    };
+    // Veusz Line.updateControlItem(): xPos, yPos and length and angle, or
+    // xPos2 and yPos2
+    std::vector<Value> values(QPointF a, QPointF b, double pixel) const;
+    // whether `current` is to be replaced by `v` (Veusz changes only
+    // values that moved)
+    static bool changes(double current, const Value& v);
 };
 
 // Veusz ControlKey: a key's box (points), dragged within its graph

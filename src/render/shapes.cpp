@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <numbers>
 #include <vector>
 
@@ -179,7 +180,7 @@ QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const Q
 // Veusz Line.draw(): lines with arrows from each position, given as a
 // length and angle or a second point
 QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
-                  Axis* xa, Axis* ya) {
+                  Axis* xa, Axis* ya, std::vector<LineBox>* boxes) {
     const SettingsGroup& s = w.settings();
     bool ok = true;
     const std::optional<Fill> fill = ctx.solidFill(group(w, QStringLiteral("Fill")), ok);
@@ -189,6 +190,7 @@ QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const Q
 
     struct Row {
         double x, y, length, angle;
+        size_t index;
     };
     std::vector<Row> rows;
     std::vector<double> xp, yp;
@@ -206,7 +208,7 @@ QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const Q
             l *= posn.width();
         const size_t n = cycledLength({&xp, &yp, &length, &angle});
         for (size_t i = 0; i < n; ++i) {
-            const Row r{at(xp, i), at(yp, i), at(length, i), at(angle, i)};
+            const Row r{at(xp, i), at(yp, i), at(length, i), at(angle, i), i};
             if (std::isfinite(r.x) && std::isfinite(r.y) && std::isfinite(r.length) &&
                 std::isfinite(r.angle))
                 rows.push_back(r);
@@ -224,7 +226,7 @@ QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const Q
             const double x1 = at(xp, i), y1 = at(yp, i), x2 = at(xp2, i), y2 = at(yp2, i);
             if (std::isfinite(x1) && std::isfinite(y1) && std::isfinite(x2) && std::isfinite(y2))
                 rows.push_back({x1, y1, std::hypot(x1 - x2, y1 - y2),
-                                std::atan2(y2 - y1, x2 - x1) / std::numbers::pi * 180.});
+                                std::atan2(y2 - y1, x2 - x1) / std::numbers::pi * 180., i});
         }
     }
 
@@ -237,8 +239,33 @@ QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const Q
     const double arrowsize = ctx.distance(s, QStringLiteral("arrowSize"));
     const QString left = settingString(s, QStringLiteral("arrowleft"), QStringLiteral("none"));
     const QString right = settingString(s, QStringLiteral("arrowright"), QStringLiteral("none"));
-    for (const Row& r : rows)
+    // Veusz isnotdataset: the ends given as numbers (and axes Feusz
+    // inverts)
+    LineBox box;
+    box.path = w.path();
+    box.posn = posn;
+    box.lengthAngle = settingString(s, QStringLiteral("mode"), QStringLiteral("length-angle")) ==
+                      QLatin1String("length-angle");
+    bool movable = boxes != nullptr;
+    for (const char* name :
+         box.lengthAngle ? std::initializer_list<const char*>{"xPos", "yPos", "length", "angle"}
+                         : std::initializer_list<const char*>{"xPos", "yPos", "xPos2", "yPos2"}) {
+        const Setting* st = s.setting(QLatin1String(name));
+        movable = movable && st && st->value().typeId() != QMetaType::QString;
+    }
+    if (movable && settingString(s, QStringLiteral("positioning"), QStringLiteral("relative")) ==
+                       QLatin1String("axes"))
+        movable = xa && ya && box.setAxes(*xa, *ya);
+    for (const Row& r : rows) {
         plotLineArrow(out, r.x, r.y, r.length, r.angle, arrowsize, left, right, pen, fill);
+        if (movable) {
+            const double a = r.angle / 180 * std::numbers::pi;
+            box.index = int(r.index);
+            box.p1 = QPointF(r.x, r.y);
+            box.p2 = QPointF(r.x + r.length * std::cos(a), r.y + r.length * std::sin(a));
+            boxes->push_back(box);
+        }
+    }
     if (clip)
         out.endClip();
     return {};
@@ -295,10 +322,10 @@ bool isShapeType(const QString& type) {
 }
 
 QString drawShape(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
-                  Axis* xa, Axis* ya, std::vector<ShapeBox>* boxes) {
+                  Axis* xa, Axis* ya, std::vector<ShapeBox>* boxes, std::vector<LineBox>* lines) {
     const QString type = w.typeName();
     if (type == QLatin1String("line"))
-        return drawLines(ctx, out, w, posn, xa, ya);
+        return drawLines(ctx, out, w, posn, xa, ya, lines);
     if (type == QLatin1String("polygon"))
         return drawPolygon(ctx, out, w, posn, xa, ya);
     return drawBoxes(ctx, out, w, posn, xa, ya, boxes);

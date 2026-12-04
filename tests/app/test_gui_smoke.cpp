@@ -29,6 +29,7 @@
 #include <QWheelEvent>
 
 #include <cmath>
+#include <numbers>
 #include <optional>
 
 using feusz::app::MainWindow;
@@ -549,6 +550,81 @@ private slots:
         undo->trigger();
         QTRY_COMPARE(value(QStringLiteral("horzPosn")), QStringLiteral("right"));
         QCOMPARE(*view->keyBox(), box);
+    }
+
+    // Veusz ControlLine: a line's ends are dragged alone, the line by
+    // both; values that did not move are kept
+    void dragLine() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("line.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Set('width', '10cm')\nSet('height', '5cm')\n"
+                    "Add('line', name='line1', autoadd=False)\nTo('line1')\n"
+                    "Set('xPos', [0.2])\nSet('yPos', [0.5])\n"
+                    "Set('length', [0.5])\nSet('angle', [0])\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        QVERIFY(view->lineBoxes().empty());
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        tree->setCurrentIndex(model->index(0, 0, model->index(0, 0, model->index(0, 0))));
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1/line1"));
+        QCOMPARE(view->lineBoxes().size(), size_t(1));
+        const feusz::render::LineBox line = view->lineBoxes()[0];
+        const double cm = 720.0 / 25.4;
+
+        auto value = [&](const QString& name) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/line1/") + name)
+                        e = p->itemWidget(*it, 1);
+            if (auto* l = qobject_cast<QLineEdit*>(e))
+                return l->text();
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        auto drag = [&](QPointF from, QPointF to) {
+            QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+            QTest::mouseMove(view, view->viewPos(to).toPoint());
+            QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(to).toPoint());
+        };
+
+        // the second end 1cm up: its length and angle, the first end kept
+        drag(line.p2, line.p2 - QPointF(0, cm));
+        QTRY_VERIFY(value(QStringLiteral("angle")) != QStringLiteral("0"));
+        const double angle = value(QStringLiteral("angle")).toDouble();
+        QVERIFY2(std::abs(angle - (360 - std::atan(0.2) * 180 / std::numbers::pi)) < 0.5,
+                 qPrintable(value(QStringLiteral("angle"))));
+        QVERIFY2(std::abs(value(QStringLiteral("length")).toDouble() - std::hypot(5, 1) / 10) <
+                     0.005,
+                 qPrintable(value(QStringLiteral("length"))));
+        QCOMPARE(value(QStringLiteral("xPos")), QStringLiteral("0.2"));
+        QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
+        QAction* undo = action(&w, QStringLiteral("&Undo adjust lines"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_COMPARE(value(QStringLiteral("angle")), QStringLiteral("0"));
+
+        // the line, by its middle 1cm right: moved, as long as it was
+        drag((line.p1 + line.p2) / 2, (line.p1 + line.p2) / 2 + QPointF(cm, 0));
+        QTRY_VERIFY(value(QStringLiteral("xPos")) != QStringLiteral("0.2"));
+        QVERIFY(std::abs(value(QStringLiteral("xPos")).toDouble() - 0.3) < 0.005);
+        QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
+        QCOMPARE(value(QStringLiteral("length")), QStringLiteral("0.5"));
+        QCOMPARE(value(QStringLiteral("angle")), QStringLiteral("0"));
+        QTRY_VERIFY(std::abs(view->lineBoxes()[0].p1.x() - (line.p1.x() + cm)) < 2);
     }
 
     // Veusz controls FloatSlider and Notes

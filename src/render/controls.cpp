@@ -53,6 +53,16 @@ double round2delt(double a, double b) {
     return a > 0 ? out : -out;
 }
 
+double roundNear(double a, double b) {
+    double step = b - a;
+    for (int i = 0; i < 6; ++i, step /= 10) {
+        const double r = round2delt(a, a + step);
+        if (std::abs(r - a) <= std::abs(b - a))
+            return r;
+    }
+    return a;
+}
+
 double AxisInverse::operator()(double p) const {
     const double f = p1 != p0 ? (p - p0) / (p1 - p0) : 0.0;
     if (log)
@@ -114,6 +124,39 @@ void ShapeBox::dragRotator(QPointF point) {
     const QPointF d = point - center;
     const double deg = std::fmod(std::atan2(d.y(), d.x()) * 180 / pi + 90 + 360, 360.0);
     angle = std::round(deg * 100) / 100;
+}
+
+std::vector<LineBox::Value> LineBox::values(QPointF a, QPointF b, double pixel) const {
+    const QPointF d(pixel, pixel);
+    std::vector<Value> out;
+    const auto point = [&](QPointF pt, const char* xname, const char* yname) {
+        const QPointF v = position(pt), next = position(pt + d);
+        out.push_back({QLatin1String(xname), v.x(), roundNear(v.x(), next.x()), true});
+        out.push_back({QLatin1String(yname), v.y(), roundNear(v.y(), next.y()), true});
+    };
+    point(a, "xPos", "yPos");
+    if (lengthAngle) {
+        // the second end as a length (a fraction of the parent's width)
+        // and angle (degrees clockwise)
+        const auto la = [&](QPointF pt) {
+            const QPointF r = pt - a;
+            return std::pair{std::hypot(r.x(), r.y()) / posn.width(),
+                             std::fmod(std::atan2(r.y(), r.x()) * 180 / pi + 360, 360.0)};
+        };
+        const auto [length, angle] = la(b);
+        const auto [ldelt, adelt] = la(b + d);
+        out.push_back({QStringLiteral("length"), length, roundNear(length, ldelt), false});
+        out.push_back({QStringLiteral("angle"), angle, roundNear(angle, adelt), false});
+    } else {
+        point(b, "xPos2", "yPos2");
+    }
+    return out;
+}
+
+bool LineBox::changes(double current, const Value& v) {
+    if (v.position) // numpy allclose(current, exact)
+        return !(std::abs(current - v.exact) <= 1e-8 + 1e-5 * std::abs(v.exact));
+    return std::abs(current - v.exact) > 1e-8;
 }
 
 QPointF KeyBox::place(const QString& h, const QString& v) const {
