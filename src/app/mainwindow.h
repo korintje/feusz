@@ -57,6 +57,8 @@ public:
     void showDataCreate2DDialog(const QString& dataset = {});
     // Veusz recreate_register: `dataset` shown in the dialog that made it
     void recreateDataset(const QString& dataset);
+    // Veusz slotDataHistogram(): the histogram dialog
+    void showHistogramDialog(const QString& dataset = {});
 
 protected:
     void closeEvent(QCloseEvent* event) override;

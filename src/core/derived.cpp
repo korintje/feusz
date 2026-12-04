@@ -153,6 +153,23 @@ std::shared_ptr<const Dataset> emptyDataset() {
 
 } // namespace
 
+Column histogramBinLocations(const Document& doc, const HistogramParams& params,
+                             QStringList& log) {
+    // Veusz binLocations(): data are needed for "Auto" limits only
+    const Histogram h{params, doc, log};
+    QVariantList bp;
+    const bool manual = params.binmanual.isValid() && !params.binmanual.isNull();
+    const bool needData = !manual && (!pySequence(params.binparams, &bp) || bp.size() != 4 ||
+                                      !isNumber(bp[1]) || !isNumber(bp[2]));
+    std::optional<Column> data;
+    if (needData) {
+        data = h.data();
+        if (!data)
+            return {};
+    }
+    return h.edges(data ? *data : Column());
+}
+
 // Veusz DatasetHistoGenerator.getBinLocations()
 std::shared_ptr<const Dataset> DatasetHistoBins::compute(const Document& doc,
                                                          QStringList& log) const {
