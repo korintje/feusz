@@ -1885,6 +1885,25 @@ private slots:
             prefs.reset(QLatin1String(k));
     }
 
+    // Veusz edit.copy_as_image: the page as SVG, PNG and BMP on the
+    // clipboard, the bitmaps at the export DPI
+    void copyAsImage() {
+        auto& prefs = feusz::Preferences::instance();
+        prefs.setValue(QStringLiteral("export_DPI"), 50);
+        MainWindow w;
+        w.findChild<QAction*>(QStringLiteral("EditCopyAsImage"))->trigger();
+        const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+        QVERIFY(mime);
+        QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
+        QImage png;
+        QVERIFY(png.loadFromData(mime->data(QStringLiteral("image/png")), "PNG"));
+        QCOMPARE(png.width(), 295); // (15 cm at 50 dpi)
+        QImage bmp;
+        QVERIFY(bmp.loadFromData(mime->data(QStringLiteral("image/x-bmp")), "BMP"));
+        QCOMPARE(bmp.size(), png.size());
+        prefs.reset(QStringLiteral("export_DPI"));
+    }
+
     // Veusz PlotWindow.contextMenuEvent(): zoom, pages, drawing again,
     // full screen and antialiasing
     void pageMenu() {
