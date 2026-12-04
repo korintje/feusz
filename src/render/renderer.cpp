@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/renderer.h"
 
+#include "core/document.h"
+#include "core/setting.h"
+#include "core/widget.h"
 #include "render/axis.h"
 #include "render/barplot.h"
 #include "render/boxplot.h"
@@ -11,17 +14,13 @@
 #include "render/image.h"
 #include "render/key.h"
 #include "render/nonorth.h"
-#include "render/scene3d.h"
-#include "render/vectorfield.h"
 #include "render/plotters.h"
-#include "render/style.h"
+#include "render/scene3d.h"
 #include "render/shapes.h"
+#include "render/style.h"
 #include "render/textlabel.h"
+#include "render/vectorfield.h"
 #include "render/xyplot.h"
-
-#include "core/document.h"
-#include "core/setting.h"
-#include "core/widget.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +75,7 @@ public:
     void draw(const Widget& w, const Bounds& parent, const Bounds& outer) {
         if (settingBool(w.settings(), QStringLiteral("hide")))
             return;
+        const OwnerScope owner(m_out, w.path());
         const QString type = w.typeName();
         Bounds bounds = parent;
         if (type == QLatin1String("page")) {
@@ -111,9 +111,9 @@ public:
         }
         if (type == QLatin1String("xy") || type == QLatin1String("function") ||
             type == QLatin1String("fit") || type == QLatin1String("boxplot") ||
-            type == QLatin1String("histo") ||
-            type == QLatin1String("bar") || type == QLatin1String("vectorfield") ||
-            type == QLatin1String("image") || type == QLatin1String("contour")) {
+            type == QLatin1String("histo") || type == QLatin1String("bar") ||
+            type == QLatin1String("vectorfield") || type == QLatin1String("image") ||
+            type == QLatin1String("contour")) {
             drawPlotter(w, parent);
             return;
         }
@@ -272,8 +272,8 @@ private:
     using Pair = std::pair<Node, Node>; // the first is needed by the second
 
     // Veusz topological_sort(): (ordered, cyclic)
-    static std::pair<std::vector<Node>, std::vector<Node>> topologicalSort(
-        const std::vector<Pair>& pairs) {
+    static std::pair<std::vector<Node>, std::vector<Node>>
+    topologicalSort(const std::vector<Pair>& pairs) {
         std::vector<Node> tailKeys, headKeys;
         std::map<Node, std::vector<Node>> tails;
         std::map<Node, int> numHeads;
@@ -374,9 +374,8 @@ private:
 
         auto updateAxisAutoRange = [&](const Widget* axis) {
             const auto r = ranges.at(axis);
-            axisFor(*axis)->setAutoRange(r == kDefaultRange
-                                             ? std::nullopt
-                                             : std::optional<std::array<double, 2>>(r));
+            axisFor(*axis)->setAutoRange(
+                r == kDefaultRange ? std::nullopt : std::optional<std::array<double, 2>>(r));
             ranges.erase(axis);
         };
         // Veusz plotter.getRange(): false if Feusz cannot know it
@@ -425,7 +424,8 @@ private:
                 }
                 if (therange == kDefaultRange)
                     return;
-                std::optional<std::vector<double>> r = std::vector<double>{therange[0], therange[1]};
+                std::optional<std::vector<double>> r =
+                    std::vector<double>{therange[0], therange[1]};
                 std::set<const Widget*> loopcheck;
                 const Widget* a = axis;
                 while (a && isLinkedAxis(*a)) {
@@ -589,8 +589,8 @@ private:
         if (w.typeName() == QLatin1String("function") || w.typeName() == QLatin1String("fit"))
             why = drawFunction(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("bar"))
-            why = drawBar(m_ctx, m_out, w, *xa, *ya, posn,
-                          it == m_autoIndex.end() ? -1 : it->second);
+            why =
+                drawBar(m_ctx, m_out, w, *xa, *ya, posn, it == m_autoIndex.end() ? -1 : it->second);
         else if (w.typeName() == QLatin1String("vectorfield"))
             why = drawVectorField(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("contour"))
@@ -687,9 +687,8 @@ private:
         for (const auto& c : graph.children()) {
             if (!isPlotter(*c))
                 continue;
-            const int n = c->typeName() == QLatin1String("bar")
-                              ? barAutoColors(m_ctx.document(), *c)
-                              : 1;
+            const int n =
+                c->typeName() == QLatin1String("bar") ? barAutoColors(m_ctx.document(), *c) : 1;
             if (n > 0 && !m_autoIndex.count(c.get()))
                 m_autoIndex[c.get()] = count;
             count += n;
@@ -727,8 +726,10 @@ private:
         for (Axis* a : allAxes) {
             a->updateLocation(b);
             a->computePlottedRange();
-            if (std::find(axes.begin(), axes.end(), a) != axes.end())
+            if (std::find(axes.begin(), axes.end(), a) != axes.end()) {
+                const OwnerScope owner(m_out, a->widget().path());
                 a->drawGrid(m_out, b, false);
+            }
         }
 
         numberAutoColors(graph);
@@ -738,6 +739,7 @@ private:
             const Widget& c = **it;
             if (isAxisWidget(c)) {
                 if (Axis* a = drawableAxis(c)) {
+                    const OwnerScope owner(m_out, c.path());
                     a->draw(m_out, b, outer);
                     drawn.insert(a);
                     a->drawAutoMirror(m_out, b, allAxes);
@@ -746,10 +748,13 @@ private:
                 drawOnBrokenAxes(c, b, outer);
             }
         }
-        for (Axis* a : axes)
+        for (Axis* a : axes) {
+            const OwnerScope owner(m_out, a->widget().path());
             a->drawGrid(m_out, b, true);
+        }
         for (Axis* a : axes) {
             if (!drawn.count(a)) {
+                const OwnerScope owner(m_out, a->widget().path());
                 a->draw(m_out, b, outer);
                 a->drawAutoMirror(m_out, b, allAxes);
             }
