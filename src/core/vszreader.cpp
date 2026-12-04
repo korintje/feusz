@@ -968,7 +968,9 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
             m.renames = a.optionalDict(QStringLiteral("renames"));
             ci.ImportFile2D(filename, a.required(QStringLiteral("datasetnames")), m);
         } else {
-            ci.ImportFileND(filename, a.requiredString(QStringLiteral("dataset")), m);
+            CommandInterface::FileNDImport nd; // (shape and encoding unused)
+            static_cast<CommandInterface::FileMatrixImport&>(nd) = m;
+            ci.ImportFileND(filename, a.requiredString(QStringLiteral("dataset")), nd);
         }
     } else if (f == QLatin1String("ImportFilePlugin")) {
         const QStringList params{QStringLiteral("plugin"),   QStringLiteral("filename"),
