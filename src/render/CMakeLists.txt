@@ -30,6 +30,7 @@ add_library(feusz_render STATIC
     textlabel.cpp
     controls.h
     controls.cpp
+    picker.h picker.cpp
     vectorfield.h vectorfield.cpp
     xyplot.h xyplot.cpp
     renderer.h renderer.cpp

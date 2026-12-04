@@ -57,6 +57,9 @@ public:
     QTextEdit* output() const { return m_output; }
     CommandEdit* input() const { return m_input; }
     QLabel* prompt() const { return m_prompt; }
+    // Veusz appendOutput(text, 'error'): text added to the output, as
+    // errors are (the data picker's points)
+    void appendError(const QString& text) { append(text, Style::Error); }
 
 private:
     enum class Style { Normal, Error, Command };

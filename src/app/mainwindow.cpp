@@ -351,7 +351,7 @@ void MainWindow::createActions() {
     m_nextPage = view->addAction(tr("&Next page"), QKeySequence(tr("Ctrl+PgDown")), this,
                                  [this] { showPage(1); });
     view->addSeparator();
-    // Veusz view.select, view.graphzoom, view.graphzoomout,
+    // Veusz view.select, view.pick, view.graphzoom, view.graphzoomout,
     // view.graphrecenter and view.graphreset (slotSelectMode()): what
     // clicking the page does
     auto* modes = new QActionGroup(this);
@@ -361,6 +361,8 @@ void MainWindow::createActions() {
         const char* name;
     } clickModes[] = {{PageView::ClickMode::Select, tr("Select items or scroll"),
                        tr("Select items from the graph or scroll"), "ViewSelect"},
+                      {PageView::ClickMode::Pick, tr("Read data points"),
+                       tr("Read data points on the graph"), "ViewPick"},
                       {PageView::ClickMode::GraphZoom, tr("Zoom into graph"),
                        tr("Click or draw a rectangle to zoom graph axes"), "ViewGraphZoom"},
                       {PageView::ClickMode::GraphZoomOut, tr("Zoom out of graph"),
@@ -375,6 +377,9 @@ void MainWindow::createActions() {
             m_clickMode = mode;
             if (m_pageView)
                 m_pageView->setClickMode(mode);
+            // Veusz slotPickerEnabled()
+            m_pickerLabel->setText(tr("No point selected"));
+            m_pickerLabel->setVisible(mode == PageView::ClickMode::Pick);
         });
         a->setCheckable(true);
         a->setChecked(mode == PageView::ClickMode::Select);
@@ -405,6 +410,16 @@ void MainWindow::createActions() {
         });
     fullScreen->setObjectName(QStringLiteral("ViewFullScreen"));
     fullScreen->setStatusTip(tr("View plot full screen"));
+    // Veusz _setPickerFont(): bold and larger
+    m_pickerLabel = new QLabel(this);
+    m_pickerLabel->setObjectName(QStringLiteral("PickerLabel"));
+    QFont pickerFont = m_pickerLabel->font();
+    pickerFont.setBold(true);
+    pickerFont.setPointSizeF(pickerFont.pointSizeF() * 1.2);
+    m_pickerLabel->setFont(pickerFont);
+    m_pickerLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    statusBar()->addPermanentWidget(m_pickerLabel);
+    m_pickerLabel->hide();
     m_zoomLabel = new QLabel(this);
     statusBar()->addPermanentWidget(m_zoomLabel);
 
@@ -561,6 +576,9 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
         m_zoomLabel->setText(zoom > 0 ? tr("Zoom %1%").arg(qRound(zoom * 100)) : QString());
     });
     connect(m_pageView, &PageView::widgetClicked, this, &MainWindow::selectPath);
+    connect(m_pageView, &PageView::pointPicked, this, &MainWindow::showPicked);
+    if (m_pickerLabel)
+        m_pickerLabel->setText(tr("No point selected"));
     createDocks();
     m_tree->expandAll();
     connect(m_doc.get(), &Document::historyChanged, this, &MainWindow::updateActions);
@@ -1218,6 +1236,26 @@ void MainWindow::showPage(int step) {
     const int page = shownPage() + step;
     if (page >= 0 && page < pages.size())
         selectPath(pages[page]);
+}
+
+void MainWindow::showPicked(const QString& text) {
+    // Veusz slotUpdatePickerLabel(): to the console and clipboard as the
+    // preferences say
+    m_pickerLabel->setText(text);
+    const Preferences& prefs = Preferences::instance();
+#ifdef FEUSZ_WITH_PYTHON
+    if (m_console && prefs.value(QStringLiteral("picker_to_console")).toBool())
+        m_console->appendError(text + QLatin1Char('\n'));
+#endif
+    if (prefs.value(QStringLiteral("picker_to_clipboard")).toBool()) {
+        // (added to text there)
+        QClipboard* clipboard = QApplication::clipboard();
+        const QMimeData* mime = clipboard->mimeData();
+        if (mime && mime->hasText())
+            clipboard->setText(clipboard->text() + QLatin1Char('\n') + text);
+        else
+            clipboard->setText(text);
+    }
 }
 
 void MainWindow::showError(const QString& msg) {

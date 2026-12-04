@@ -26,10 +26,14 @@ class Context;
 bool functionRange(const Document& doc, const Widget& function, Axis& variableAxis, bool logAxis,
                    std::array<double, 2>& range);
 
+struct PickSet;
+
 // Draws `function` against its axes in the bounds `posn`. Returns why
-// Feusz cannot draw it (nothing is drawn then), or an empty string.
+// Feusz cannot draw it (nothing is drawn then), or an empty string. Its
+// points for the data picker go to `pick` (Veusz
+// FunctionPlotter._pickable(); its bounds are left)
 QString drawFunction(const Context& ctx, DisplayList& out, const Widget& function, Axis& xaxis,
-                     Axis& yaxis, const QRectF& posn);
+                     Axis& yaxis, const QRectF& posn, PickSet* pick = nullptr);
 
 // Veusz FunctionPlotter.drawKeySymbol(): a line across the middle of the
 // box (x, y, width, height)
