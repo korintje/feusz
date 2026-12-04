@@ -34,6 +34,7 @@
 #include "python/runtime.h"
 #endif
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
@@ -350,6 +351,38 @@ void MainWindow::createActions() {
     m_nextPage = view->addAction(tr("&Next page"), QKeySequence(tr("Ctrl+PgDown")), this,
                                  [this] { showPage(1); });
     view->addSeparator();
+    // Veusz view.select, view.graphzoom, view.graphzoomout,
+    // view.graphrecenter and view.graphreset (slotSelectMode()): what
+    // clicking the page does
+    auto* modes = new QActionGroup(this);
+    const struct {
+        PageView::ClickMode mode;
+        QString text, tip;
+        const char* name;
+    } clickModes[] = {{PageView::ClickMode::Select, tr("Select items or scroll"),
+                       tr("Select items from the graph or scroll"), "ViewSelect"},
+                      {PageView::ClickMode::GraphZoom, tr("Zoom into graph"),
+                       tr("Click or draw a rectangle to zoom graph axes"), "ViewGraphZoom"},
+                      {PageView::ClickMode::GraphZoomOut, tr("Zoom out of graph"),
+                       tr("Click to zoom out of graph axes"), "ViewGraphZoomOut"},
+                      {PageView::ClickMode::GraphRecenter, tr("Recenter graph"),
+                       tr("Click to recenter graph axes"), "ViewGraphRecenter"},
+                      {PageView::ClickMode::GraphReset, tr("Reset axes"),
+                       tr("Click to reset graph axes"), "ViewGraphReset"}};
+    for (const auto& cm : clickModes) {
+        const PageView::ClickMode mode = cm.mode;
+        QAction* a = view->addAction(cm.text, this, [this, mode] {
+            m_clickMode = mode;
+            if (m_pageView)
+                m_pageView->setClickMode(mode);
+        });
+        a->setCheckable(true);
+        a->setChecked(mode == PageView::ClickMode::Select);
+        a->setStatusTip(cm.tip);
+        a->setObjectName(QLatin1String(cm.name));
+        modes->addAction(a);
+    }
+    view->addSeparator();
     // Veusz View > Windows: the docked windows, shown or hidden
     QMenu* windows = view->addMenu(tr("&Windows"));
     connect(windows, &QMenu::aboutToShow, this, [this, windows] {
@@ -517,6 +550,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     m_ci = std::make_unique<CommandInterface>(*m_doc);
 
     m_pageView = new PageView(m_doc.get());
+    m_pageView->setClickMode(m_clickMode);
     m_pageScroll = new QScrollArea(this);
     m_pageScroll->setObjectName(QStringLiteral("PageScroll"));
     m_pageScroll->setFrameShape(QFrame::NoFrame);

@@ -213,6 +213,28 @@ AxisBox::Range AxisBox::range(double pixel) const {
     return {c1, c2, roundNear(c1, d1), roundNear(c2, d2)};
 }
 
+std::pair<double, double> AxisBox::zoomOnPoint(QPointF pt, double factor) const {
+    // (Veusz: from the graph's bounds along the axis)
+    const double rng = horizontal ? maxposn.width() : maxposn.height();
+    const double click = horizontal ? pt.x() : pt.y();
+    const double delta = rng / factor / 2;
+    double lo = inverse(click - delta), hi = inverse(click + delta);
+    if (!horizontal)
+        std::swap(lo, hi);
+    return {lo, hi};
+}
+
+std::pair<double, double> AxisBox::zoomRect(QPointF p1, QPointF p2, double pixel) const {
+    const double a = horizontal ? p1.x() : p1.y(), b = horizontal ? p2.x() : p2.y();
+    double r0 = inverse(a), r1 = inverse(b), r2 = inverse(a + pixel), r3 = inverse(b - pixel);
+    // invert if min and max are inverted
+    if (r1 < r0) {
+        std::swap(r0, r1);
+        std::swap(r2, r3);
+    }
+    return {roundNear(r0, r2), roundNear(r1, r3)};
+}
+
 int AxisBox::resetSetting(int handle) const {
     const int reset = handle == 2 ? 0 : 1;
     return inverse(minzoom) > inverse(maxzoom) ? 1 - reset : reset;
