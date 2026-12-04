@@ -250,7 +250,9 @@ private slots:
         QTRY_VERIFY(view->width() > 300 && view->height() > 300);
         auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
         auto* model = tree->model();
-        QVERIFY(!view->marginBox()); // (the page is selected)
+        // (the page is selected: its box, from the top left)
+        QVERIFY(view->marginBox());
+        QCOMPARE(view->marginBox()->topLeft(), QPointF(0, 0));
         tree->setCurrentIndex(model->index(0, 0, model->index(0, 0, model->index(0, 0))));
         QCOMPARE(view->selectedPath(), QStringLiteral("/page1/graph1"));
         QVERIFY(view->marginBox());
@@ -314,7 +316,83 @@ private slots:
         QTest::mouseClick(view, Qt::LeftButton, {},
                           view->viewPos(QPointF(box.right() + cm, box.center().y())).toPoint());
         QCOMPARE(view->selectedPath(), QStringLiteral("/page1"));
-        QVERIFY(!view->marginBox());
+        QCOMPARE(view->marginBox()->topLeft(), QPointF(0, 0)); // (the page's)
+    }
+
+    // Veusz Page and Root ControlMarginBox: a page's corners change its
+    // size (in the units it has); the document's, all pages'
+    void dragPageSize() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("page.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Set('width', '15cm')\nSet('height', '100mm')\n"
+                    "Add('page', name='page1', autoadd=False)\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1"));
+        const double cm = 720.0 / 25.4;
+        QVERIFY(view->marginBox());
+        const QRectF page = *view->marginBox();
+        QVERIFY(std::abs(page.width() - 15 * cm) < 1e-6);
+        QVERIFY(std::abs(page.height() - 10 * cm) < 1e-6);
+
+        auto value = [&](const QString& path) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
+                        e = p->itemWidget(*it, 1);
+            if (auto* l = qobject_cast<QLineEdit*>(e))
+                return l->text();
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        auto drag = [&](QPointF from, QPointF to) {
+            QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+            QTest::mouseMove(view, view->viewPos(to).toPoint());
+            QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(to).toPoint());
+        };
+        auto pt = [&](const QString& text) {
+            return feusz::render::distanceToPt(text, 0).value_or(-1);
+        };
+
+        // the bottom right corner 1cm out: the page's own size, in the
+        // document's units (cm and mm)
+        drag(page.bottomRight(), page.bottomRight() + QPointF(cm, cm));
+        QTRY_VERIFY(value(QStringLiteral("/page1/width")).endsWith(QLatin1String("cm")) &&
+                    std::abs(pt(value(QStringLiteral("/page1/width"))) - 16 * cm) <
+                        1.5 / view->zoomFactor());
+        QVERIFY2(value(QStringLiteral("/page1/height")).endsWith(QLatin1String("mm")),
+                 qPrintable(value(QStringLiteral("/page1/height"))));
+        QVERIFY(std::abs(pt(value(QStringLiteral("/page1/height"))) - 11 * cm) <
+                1.5 / view->zoomFactor());
+        QTRY_VERIFY(std::abs(view->marginBox()->width() - 16 * cm) < 1.5 / view->zoomFactor());
+        // (edges do not move it)
+        const QRectF grown = *view->marginBox();
+        drag(QPointF(grown.center().x(), grown.bottom()),
+             QPointF(grown.center().x(), grown.bottom() + cm));
+        QCOMPARE(*view->marginBox(), grown);
+        QAction* undo = action(&w, QStringLiteral("&Undo change page size"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_VERIFY(std::abs(view->marginBox()->width() - 15 * cm) < 1e-6);
+
+        // the document selected: its size
+        view->setSelectedPath(QStringLiteral("/"));
+        QVERIFY(view->marginBox());
+        drag(page.bottomRight(), page.bottomRight() - QPointF(cm, 0));
+        QTRY_VERIFY(std::abs(view->marginBox()->width() - 14 * cm) < 1.5 / view->zoomFactor());
+        view->setSelectedPath(QStringLiteral("/page1"));
+        QTRY_VERIFY(std::abs(view->marginBox()->width() - 14 * cm) < 1.5 / view->zoomFactor());
     }
 
     // Veusz ControlMovableBox: a label's positions are dragged with their
