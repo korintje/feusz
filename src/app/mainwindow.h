@@ -6,6 +6,8 @@
 #include <memory>
 
 class QAction;
+class QLabel;
+class QScrollArea;
 class QTreeView;
 
 namespace feusz {
@@ -61,6 +63,12 @@ private:
     void deleteSelected();
     void renameSelected();
     void selectPath(const QString& path);
+    // Veusz slotViewPreviousPage(), slotViewNextPage(): the page `step`
+    // pages from the one shown
+    void showPage(int step);
+    // the paths of the document's pages, and the index of the one shown
+    QStringList pagePaths() const;
+    int shownPage() const;
     void onSelectionChanged();
     void updateActions();
     void showError(const QString& msg);
@@ -78,6 +86,8 @@ private:
     PropertyEditor* m_formatting = nullptr;
     DataBrowser* m_data = nullptr;
     PageView* m_pageView = nullptr;
+    QScrollArea* m_pageScroll = nullptr; // holds the page view
+    QLabel* m_zoomLabel = nullptr;
     QString m_selectedPath;
     QString m_filename;
 
@@ -85,6 +95,8 @@ private:
     QAction* m_redo = nullptr;
     QAction* m_delete = nullptr;
     QAction* m_rename = nullptr;
+    QAction* m_prevPage = nullptr;
+    QAction* m_nextPage = nullptr;
     QList<QAction*> m_insertActions;
 };
 

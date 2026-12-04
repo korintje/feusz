@@ -23,9 +23,11 @@
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSaveFile>
+#include <QScrollArea>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
@@ -151,6 +153,28 @@ void MainWindow::createActions() {
     m_delete =
         edit->addAction(tr("&Delete"), QKeySequence::Delete, this, &MainWindow::deleteSelected);
 
+    // Veusz PlotWindow's view actions (and shortcuts)
+    QMenu* view = menuBar()->addMenu(tr("&View"));
+    view->addAction(tr("Zoom &In"), QKeySequence(tr("Ctrl++")), this,
+                    [this] { m_pageView->zoomIn(); });
+    view->addAction(tr("Zoom &Out"), QKeySequence(tr("Ctrl+-")), this,
+                    [this] { m_pageView->zoomOut(); });
+    view->addAction(tr("Zoom 1:1"), QKeySequence(tr("Ctrl+1")), this,
+                    [this] { m_pageView->setZoomFactor(1); });
+    view->addAction(tr("Zoom to width"), this,
+                    [this] { m_pageView->setFit(PageView::Fit::Width); });
+    view->addAction(tr("Zoom to height"), this,
+                    [this] { m_pageView->setFit(PageView::Fit::Height); });
+    view->addAction(tr("Zoom to page"), QKeySequence(tr("Ctrl+0")), this,
+                    [this] { m_pageView->setFit(PageView::Fit::Page); });
+    view->addSeparator();
+    m_prevPage = view->addAction(tr("&Previous page"), QKeySequence(tr("Ctrl+PgUp")), this,
+                                 [this] { showPage(-1); });
+    m_nextPage = view->addAction(tr("&Next page"), QKeySequence(tr("Ctrl+PgDown")), this,
+                                 [this] { showPage(1); });
+    m_zoomLabel = new QLabel(this);
+    statusBar()->addPermanentWidget(m_zoomLabel);
+
     QMenu* insert = menuBar()->addMenu(tr("&Insert"));
     QToolBar* toolbar = addToolBar(tr("Insert"));
     toolbar->setObjectName(QStringLiteral("InsertToolbar"));
@@ -192,7 +216,8 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
         removeDockWidget(d);
         delete d;
     }
-    delete m_pageView;
+    delete m_pageScroll; // (and the page view in it)
+    m_pageView = nullptr;
     m_tree = nullptr;
     m_treeModel = nullptr;
     m_properties = m_formatting = nullptr;
@@ -202,8 +227,16 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     m_doc = std::move(doc);
     m_ci = std::make_unique<CommandInterface>(*m_doc);
 
-    m_pageView = new PageView(m_doc.get(), this);
-    setCentralWidget(m_pageView);
+    m_pageView = new PageView(m_doc.get());
+    m_pageScroll = new QScrollArea(this);
+    m_pageScroll->setObjectName(QStringLiteral("PageScroll"));
+    m_pageScroll->setFrameShape(QFrame::NoFrame);
+    m_pageScroll->setWidgetResizable(true); // (the view's minimum size scrolls)
+    m_pageScroll->setWidget(m_pageView);
+    setCentralWidget(m_pageScroll);
+    connect(m_pageView, &PageView::zoomChanged, this, [this](double zoom) {
+        m_zoomLabel->setText(zoom > 0 ? tr("Zoom %1%").arg(qRound(zoom * 100)) : QString());
+    });
     connect(m_pageView, &PageView::widgetClicked, this, &MainWindow::selectPath);
     createDocks();
     m_tree->expandAll();
@@ -499,6 +532,29 @@ void MainWindow::updateActions() {
     m_rename->setEnabled(w && !w->isRoot());
     for (QAction* a : m_insertActions)
         a->setEnabled(insertionParent(a->data().toString()) != nullptr);
+    // Veusz PlotWindow.updatePageToolbar()
+    const int page = shownPage();
+    m_prevPage->setEnabled(page > 0);
+    m_nextPage->setEnabled(page >= 0 && page + 1 < pagePaths().size());
+}
+
+QStringList MainWindow::pagePaths() const {
+    QStringList out;
+    for (const auto& c : m_doc->root()->children())
+        if (c->typeName() == QLatin1String("page"))
+            out << c->path();
+    return out;
+}
+
+int MainWindow::shownPage() const {
+    return m_pageView ? int(pagePaths().indexOf(m_pageView->pagePath())) : -1;
+}
+
+void MainWindow::showPage(int step) {
+    const QStringList pages = pagePaths();
+    const int page = shownPage() + step;
+    if (page >= 0 && page < pages.size())
+        selectPath(pages[page]);
 }
 
 void MainWindow::showError(const QString& msg) {
