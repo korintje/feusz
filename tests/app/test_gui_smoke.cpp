@@ -6,6 +6,7 @@
 #include "core/derived.h"
 #include "core/document.h"
 #include "core/expression.h"
+#include "core/operations.h"
 #include "core/pyrepr.h"
 #include "core/readhdf5.h"
 #include "databrowser.h"
@@ -17,6 +18,7 @@
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "filterdialog.h"
+#include "fullscreenview.h"
 #include "histodatadialog.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
@@ -47,6 +49,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -1615,6 +1618,35 @@ private slots:
         QVERIFY(action("EditPaste")->isEnabled());
         action("EditPaste")->trigger();
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
+    }
+
+    // Veusz view.fullscreen: the page shown in its own window, which page
+    // keys turn and Escape (or the action again) closes
+    void fullScreen() {
+        MainWindow w;
+        w.document()->applyOperation(std::make_unique<feusz::OperationWidgetAdd>(
+            QStringLiteral("/"), QStringLiteral("page"), QString(), false, -1));
+        auto* action = w.findChild<QAction*>(QStringLiteral("ViewFullScreen"));
+        action->trigger();
+        QPointer<feusz::app::FullScreenView> f = w.findChild<feusz::app::FullScreenView*>();
+        QVERIFY(f);
+        QVERIFY(f->isWindow());
+        QCOMPARE(f->pageView()->pagePath(), QStringLiteral("/page1"));
+        f->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(f));
+        // (keys go to the page view, which has the focus)
+        QTest::keyClick(f->pageView(), Qt::Key_PageDown);
+        QCOMPARE(f->pageView()->pagePath(), QStringLiteral("/page2"));
+        QTest::keyClick(f->pageView(), Qt::Key_PageDown);
+        QCOMPARE(f->pageView()->pagePath(), QStringLiteral("/page2"));
+        QTest::keyClick(f->pageView(), Qt::Key_Escape);
+        QTRY_VERIFY(!f);
+
+        action->trigger();
+        f = w.findChild<feusz::app::FullScreenView*>();
+        QVERIFY(f);
+        action->trigger();
+        QTRY_VERIFY(!f);
     }
 
     // Veusz file.new.*: a page holding the kind of graph chosen, the

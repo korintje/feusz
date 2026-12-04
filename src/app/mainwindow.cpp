@@ -17,6 +17,7 @@
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "filterdialog.h"
+#include "fullscreenview.h"
 #include "histodatadialog.h"
 #include "importdialog.h"
 #include "pageview.h"
@@ -308,7 +309,22 @@ void MainWindow::createActions() {
         windows->clear();
         for (QDockWidget* d : findChildren<QDockWidget*>())
             windows->addAction(d->toggleViewAction());
+        windows->addSeparator();
+        for (QToolBar* t : findChildren<QToolBar*>(Qt::FindDirectChildrenOnly))
+            windows->addAction(t->toggleViewAction());
     });
+    // Veusz view.fullscreen: the page shown full screen (again: closed)
+    QAction* fullScreen =
+        view->addAction(tr("Full screen"), QKeySequence(tr("Ctrl+F11")), this, [this] {
+            if (auto* f = findChild<FullScreenView*>()) {
+                f->close();
+                return;
+            }
+            auto* f = new FullScreenView(m_doc.get(), m_pageView->pagePath(), this);
+            f->showFullScreen();
+        });
+    fullScreen->setObjectName(QStringLiteral("ViewFullScreen"));
+    fullScreen->setStatusTip(tr("View plot full screen"));
     m_zoomLabel = new QLabel(this);
     statusBar()->addPermanentWidget(m_zoomLabel);
 
@@ -423,6 +439,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<ReloadDialog*>();
     delete findChild<CustomDialog*>();
     delete findChild<StylesheetDialog*>();
+    delete findChild<FullScreenView*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)
