@@ -126,6 +126,26 @@ public:
     virtual PluginResult datasetPlugin(const Document& doc, const QString& name,
                                        const QVariantMap& fields, bool compute,
                                        QStringList& log) = 0;
+
+    // An input of a plugin (Veusz plugins/field.py): `type` is the class
+    // name (FieldInt, FieldDataset, ...), `options` its options (items,
+    // editable, minval, maxval, dims, datatype, ...); fields sharing a
+    // row are shown side by side.
+    struct PluginField {
+        QString type, name, descr;
+        QVariant defaultValue;
+        QVariantMap options;
+        int row = 0, column = 0;
+    };
+    struct PluginInfo {
+        QString name;
+        QStringList menu; // the menu path, ending with the item text
+        QString descriptionShort, descriptionFull, author;
+        bool hasParameters = true;
+        std::vector<PluginField> fields;
+    };
+    // The dataset plugins in their registry order. Throws feusz::Error.
+    virtual std::vector<PluginInfo> datasetPlugins() { return {}; }
 };
 
 void setExpressionEvaluator(ExpressionEvaluator* evaluator);

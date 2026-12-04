@@ -729,6 +729,26 @@ def _plugin_output(dp, ds):
         return (ds.name, 'text', [str(x) for x in ds.data])
     raise RuntimeError('Plugin returned an unknown kind of dataset: %r' % (ds,))
 
+def dataset_plugin_list():
+    """The dataset plugins for menus and dialogs (Veusz
+    MainWindow.definePlugins() and PluginDialog.addFields()): a list of
+    (name, menu, description_short, description_full, author,
+    has_parameters, fields), each field (class, name, descr, default,
+    options, row, column)."""
+    out = []
+    for kls in _plugins().datasetpluginregistry:
+        plugin = kls()
+        fields = []
+        for row, entry in enumerate(plugin.fields):
+            row_fields = entry if isinstance(entry, (list, tuple)) else [entry]
+            for col, f in enumerate(row_fields):
+                fields.append((type(f).__name__, f.name, f.descr, f.default,
+                               dict(getattr(f, 'options', {})), row, col))
+        out.append((kls.name, list(kls.menu), kls.description_short,
+                    kls.description_full, kls.author, bool(kls.has_parameters),
+                    fields))
+    return out
+
 def has_dataset_plugin(name):
     return any(k.name == name for k in _plugins().datasetpluginregistry)
 

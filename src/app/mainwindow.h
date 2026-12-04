@@ -61,6 +61,9 @@ public:
     void showHistogramDialog(const QString& dataset = {});
     // Veusz slotDataFilter(): the filter dialog
     void showFilterDialog(const QString& dataset = {});
+    // Veusz handlePlugin(): the dialog of dataset plugin `plugin`,
+    // showing how `dataset` was made if given
+    void showPluginDialog(const QString& plugin, const QString& dataset = {});
 
 protected:
     void closeEvent(QCloseEvent* event) override;

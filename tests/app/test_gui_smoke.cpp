@@ -21,6 +21,7 @@
 #include "importtreemodel.h"
 #include "mainwindow.h"
 #include "pageview.h"
+#include "plugindialog.h"
 #include "propertyeditor.h"
 #include "render/style.h"
 #include "settingicons.h"
@@ -39,6 +40,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -51,6 +53,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextEdit>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -1373,6 +1376,114 @@ private slots:
         QCOMPARE(browser->checkedNames(), (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
         QVERIFY(!d.reEdit(QStringLiteral("x")));
         QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("x_f")));
+    }
+
+    // Veusz PluginDialog: the Operations menu; a plugin run from its
+    // dialog; bad fields and plugin errors reported; list fields; plugin
+    // datasets re-edited
+    void pluginDialog() {
+        // the text of the next message box, which is closed
+        QString boxText;
+        const auto closeBox = [&boxText] {
+            QTimer::singleShot(0, [&boxText] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    boxText = box->text();
+                    box->close();
+                }
+            });
+        };
+        {
+            MainWindow w;
+            auto* ops = w.findChild<QMenu*>(QStringLiteral("DataOps"));
+            QVERIFY(ops);
+            emit ops->aboutToShow();
+            if (!feusz::expressionEvaluator()) {
+                QCOMPARE(ops->actions().size(), 1);
+                QVERIFY(!ops->actions().first()->isEnabled());
+                QVERIFY(ops->actions().first()->text().contains(QLatin1String("Python")));
+                return;
+            }
+            auto* multiply = w.findChild<QAction*>(QStringLiteral("DataOps.Multiply.By constant"));
+            QVERIFY(multiply);
+            QCOMPARE(multiply->text(), QStringLiteral("By constant…"));
+            multiply->trigger();
+            auto* d = w.findChild<feusz::app::PluginDialog*>();
+            QVERIFY(d);
+            QCOMPARE(d->windowTitle(), QStringLiteral("Multiply: By constant"));
+        }
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1.0, 2.0, 3.0});
+        ci.SetData(QStringLiteral("t"), QVariantList{4.0});
+        const auto* info = feusz::app::PluginDialog::plugin(QStringLiteral("Multiply"));
+        QVERIFY(info);
+        feusz::app::PluginDialog d(&doc, *info);
+        auto* status = d.findChild<QLabel*>(QStringLiteral("Status"));
+        auto* apply = d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply);
+        auto* in = d.findChild<QComboBox*>(QStringLiteral("ds_in"));
+        auto* factor = d.findChild<QComboBox*>(QStringLiteral("factor"));
+        auto* out = d.findChild<QComboBox*>(QStringLiteral("ds_out"));
+        QCOMPARE(in->itemText(0), QStringLiteral("t")); // (sorted)
+        QCOMPARE(factor->currentText(), QStringLiteral("1"));
+        in->setEditText(QStringLiteral("x"));
+        out->setEditText(QStringLiteral("y"));
+        factor->setEditText(QStringLiteral("abc"));
+        closeBox();
+        apply->click();
+        QCOMPARE(boxText, QStringLiteral("Invalid value for 'Factor': 'abc'"));
+        QVERIFY(!doc.dataset(QStringLiteral("y")));
+        factor->setEditText(QStringLiteral("2"));
+        apply->click();
+        QCOMPARE(status->text(), QStringLiteral("Created datasets: y"));
+        const auto y =
+            std::dynamic_pointer_cast<const feusz::Dataset1D>(doc.evaluated(QStringLiteral("y")));
+        QCOMPARE(y->data(), (feusz::Column{2.0, 4.0, 6.0}));
+        // the plugin's own error: nothing made
+        in->setEditText(QStringLiteral("nosuch"));
+        out->setEditText(QStringLiteral("y2"));
+        boxText.clear();
+        closeBox();
+        apply->click();
+        QVERIFY2(!boxText.isEmpty(), "no message box");
+        QVERIFY(!doc.dataset(QStringLiteral("y2")));
+        // in the list of datasets once made
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0});
+        QCOMPARE(in->itemText(0), QStringLiteral("a"));
+
+        // Reset; re-editing
+        d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Reset)->click();
+        factor = d.findChild<QComboBox*>(QStringLiteral("factor"));
+        QCOMPARE(factor->currentText(), QStringLiteral("1"));
+        QCOMPARE(feusz::app::PluginDialog::pluginOf(doc, QStringLiteral("y")),
+                 QStringLiteral("Multiply"));
+        QVERIFY(d.reEdit(QStringLiteral("y")));
+        QCOMPARE(d.findChild<QComboBox*>(QStringLiteral("ds_in"))->currentText(),
+                 QStringLiteral("x"));
+        QCOMPARE(factor->currentText(), QStringLiteral("2"));
+        QVERIFY(!d.reEdit(QStringLiteral("x")));
+        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("y")));
+
+        // a list of datasets, with + and -
+        feusz::app::PluginDialog c(
+            &doc, *feusz::app::PluginDialog::plugin(QStringLiteral("Concatenate")));
+        auto* list = c.findChild<QWidget*>(QStringLiteral("ds_in"));
+        QCOMPARE(list->findChildren<QComboBox*>().size(), 1);
+        list->findChildren<QToolButton*>().first()->click(); // +
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        auto combos = list->findChildren<QComboBox*>();
+        QCOMPARE(combos.size(), 2);
+        combos[0]->setEditText(QStringLiteral("x"));
+        combos[1]->setEditText(QStringLiteral("t"));
+        c.findChild<QComboBox*>(QStringLiteral("ds_out"))->setEditText(QStringLiteral("cat"));
+        c.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        const auto cat =
+            std::dynamic_pointer_cast<const feusz::Dataset1D>(doc.evaluated(QStringLiteral("cat")));
+        QCOMPARE(cat->data(), (feusz::Column{1.0, 2.0, 3.0, 4.0}));
+        QVERIFY(c.reEdit(QStringLiteral("cat")));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        combos = list->findChildren<QComboBox*>();
+        QCOMPARE(combos.size(), 2);
+        QCOMPARE(combos[1]->currentText(), QStringLiteral("t"));
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric
