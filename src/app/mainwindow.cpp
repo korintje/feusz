@@ -35,6 +35,7 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QDesktopServices>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -51,6 +52,7 @@
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
+#include <QUrl>
 
 namespace feusz::app {
 
@@ -416,6 +418,18 @@ void MainWindow::createActions() {
     reloadAction->setStatusTip(tr("Reload linked datasets"));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
+    // Veusz help.home and help.bug (the project's pages)
+    QAction* home = help->addAction(tr("Home page"), this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral(FEUSZ_HOMEPAGE_URL)));
+    });
+    home->setObjectName(QStringLiteral("HelpHome"));
+    home->setStatusTip(tr("Go to the Feusz home page on the internet"));
+    QAction* bug = help->addAction(tr("Suggestions and bugs"), this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral(FEUSZ_HOMEPAGE_URL "/issues")));
+    });
+    bug->setObjectName(QStringLiteral("HelpBug"));
+    bug->setStatusTip(tr("Report a bug on the internet"));
+    help->addSeparator();
 #ifdef FEUSZ_WITH_PYTHON
     help->addAction(tr("&Python Diagnostics"), this, [this] {
         QMessageBox box(QMessageBox::Information, tr("Python Diagnostics"),
