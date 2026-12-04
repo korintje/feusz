@@ -1758,6 +1758,84 @@ private slots:
         QCOMPARE(catcher.urls[1].toString(), catcher.urls[0].toString() + QLatin1String("/issues"));
     }
 
+    // Veusz's graph tools: clicking a graph zooms, recentres or resets the
+    // ranges of its axes; a rectangle drawn zooms into it
+    void graphTools() {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        for (const char* a : {"x", "y"}) {
+            ci.Set(QStringLiteral("/page1/graph1/%1/min").arg(QLatin1String(a)), 0.0);
+            ci.Set(QStringLiteral("/page1/graph1/%1/max").arg(QLatin1String(a)), 10.0);
+        }
+        // (the graph's box is where its axes are)
+        auto* view = w.findChild<PageView*>();
+        QVERIFY(view->marginBox());
+        const QRectF inner = *view->marginBox();
+        auto range = [&](const char* a) {
+            const QVariant lo =
+                ci.Get(QStringLiteral("/page1/graph1/%1/min").arg(QLatin1String(a)));
+            const QVariant hi =
+                ci.Get(QStringLiteral("/page1/graph1/%1/max").arg(QLatin1String(a)));
+            return std::pair<QVariant, QVariant>(lo, hi);
+        };
+        auto click = [&](QPointF pagePoint) {
+            const QPoint p = view->viewPos(pagePoint).toPoint();
+            QTest::mousePress(view, Qt::LeftButton, {}, p);
+            QTest::mouseRelease(view, Qt::LeftButton, {}, p);
+        };
+
+        // a quarter of the way in: the range moves there, its width kept
+        w.findChild<QAction*>(QStringLiteral("ViewGraphRecenter"))->trigger();
+        QCOMPARE(view->clickMode(), PageView::ClickMode::GraphRecenter);
+        click(QPointF(inner.left() + inner.width() / 4, inner.center().y()));
+        auto [lo, hi] = range("x");
+        QVERIFY2(std::abs(lo.toDouble() + 2.5) < 0.2, qPrintable(lo.toString()));
+        QVERIFY(std::abs(hi.toDouble() - lo.toDouble() - 10) < 1e-6);
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("recenter graph"));
+
+        // zoomed out about the middle: 1/0.8 as wide
+        w.document()->undo();
+        w.findChild<QAction*>(QStringLiteral("ViewGraphZoomOut"))->trigger();
+        click(inner.center());
+        std::tie(lo, hi) = range("y");
+        QVERIFY(std::abs(hi.toDouble() - lo.toDouble() - 12.5) < 0.2);
+
+        // a rectangle over the middle half of x: 2.5 to 7.5
+        w.document()->undo();
+        w.findChild<QAction*>(QStringLiteral("ViewGraphZoom"))->trigger();
+        const QPoint from =
+            view->viewPos(QPointF(inner.left() + inner.width() / 4, inner.top() + 5)).toPoint();
+        const QPoint to =
+            view->viewPos(QPointF(inner.right() - inner.width() / 4, inner.bottom() - 5)).toPoint();
+        QTest::mousePress(view, Qt::LeftButton, {}, from);
+        QTest::mouseMove(view, to);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, to);
+        std::tie(lo, hi) = range("x");
+        QVERIFY2(std::abs(lo.toDouble() - 2.5) < 0.2, qPrintable(lo.toString()));
+        QVERIFY2(std::abs(hi.toDouble() - 7.5) < 0.2, qPrintable(hi.toString()));
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("zoom axes"));
+
+        // reset: both axes Auto
+        w.findChild<QAction*>(QStringLiteral("ViewGraphReset"))->trigger();
+        click(inner.center());
+        QCOMPARE(range("x").first.toString(), QStringLiteral("Auto"));
+        QCOMPARE(range("y").second.toString(), QStringLiteral("Auto"));
+
+        // the mode stays for a new document; outside a graph nothing changes
+        w.document()->setModified(false); // (no question about saving)
+        w.findChild<QAction*>(QStringLiteral("FileNew.graph"))->trigger();
+        view = w.findChild<PageView*>(); // (a new view for the new document)
+        QCOMPARE(view->clickMode(), PageView::ClickMode::GraphReset);
+        QVERIFY(!w.document()->canUndo());
+        click(QPointF(1, 1));
+        QVERIFY(!w.document()->canUndo());
+        w.findChild<QAction*>(QStringLiteral("ViewSelect"))->trigger();
+        QCOMPARE(w.findChild<PageView*>()->clickMode(), PageView::ClickMode::Select);
+    }
+
     // Veusz view.fullscreen: the page shown in its own window, which page
     // keys turn and Escape (or the action again) closes
     void fullScreen() {
