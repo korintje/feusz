@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 namespace feusz::app {
@@ -130,6 +131,7 @@ void PageView::rebuild() {
     m_shapes = std::move(r.shapeBoxes);
     m_keys = std::move(r.keyBoxes);
     m_lines = std::move(r.lineBoxes);
+    m_axes = std::move(r.axisBoxes);
     m_drag = -1;
 }
 
@@ -219,6 +221,27 @@ std::vector<render::LineBox> PageView::lineBoxes() const {
     return out;
 }
 
+const render::AxisBox* PageView::selectedAxis() const {
+    for (const render::AxisBox& a : m_axes)
+        if (a.path == m_selected)
+            return &a;
+    return nullptr;
+}
+
+std::optional<render::AxisBox> PageView::axisBox() const {
+    if (m_drag >= 16 && m_drag <= 20)
+        return m_dragAxis;
+    if (const render::AxisBox* a = selectedAxis())
+        return *a;
+    return std::nullopt;
+}
+
+QPointF PageView::axisHandle(const render::AxisBox& b, int i) const {
+    const double along[4] = {b.minpos, b.maxpos, b.minzoom, b.maxzoom};
+    const double off = i >= 2 ? 15 / scale() : 0;
+    return b.horizontal ? QPointF(along[i], b.axispos - off) : QPointF(b.axispos + off, along[i]);
+}
+
 std::optional<QRectF> PageView::keyBox() const {
     if (m_drag == 12)
         return m_dragBox;
@@ -259,6 +282,18 @@ int PageView::handleAt(QPointF pos, int* item) const {
         const QPointF d = viewPos(point) - pos;
         return std::abs(d.x()) <= near && std::abs(d.y()) <= near;
     };
+    // an axis' handles, or its line (Veusz _GraphAxisLine)
+    if (const render::AxisBox* a = selectedAxis(); a && m_hasPage) {
+        for (int i = 0; i < (a->zoomable ? 4 : 2); ++i)
+            if (at(axisHandle(*a, i)))
+                return 16 + i;
+        const QPointF from =
+            a->horizontal ? QPointF(a->minpos, a->axispos) : QPointF(a->axispos, a->minpos);
+        const QPointF to =
+            a->horizontal ? QPointF(a->maxpos, a->axispos) : QPointF(a->axispos, a->maxpos);
+        if (distanceToSegment(pos, viewPos(from), viewPos(to)) <= 3)
+            return 20;
+    }
     // a line's ends, or the line (Veusz _GraphLine)
     for (size_t i = m_lines.size(); i-- > 0;) {
         const render::LineBox& l = m_lines[i];
@@ -343,7 +378,9 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_drag = h;
         m_dragItem = item;
         m_dragStart = pagePos(event->position());
-        if (h >= 13)
+        if (h >= 16)
+            m_dragAxis = *selectedAxis();
+        else if (h >= 13)
             m_dragLine = m_lines[size_t(item)];
         else if (h == 12)
             m_dragBox = m_keys[size_t(item)].bounds;
@@ -359,6 +396,20 @@ void PageView::mousePressEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    if (m_drag >= 16) {
+        // (from the axis as it was, each time)
+        const render::AxisBox& a = *selectedAxis();
+        const QPointF d = pagePos(event->position()) - m_dragStart;
+        m_dragAxis = a;
+        if (m_drag == 20) {
+            m_dragAxis.dragLine(a.axispos + (a.horizontal ? d.y() : d.x()));
+        } else {
+            const QPointF h = axisHandle(a, m_drag - 16);
+            m_dragAxis.dragHandle(m_drag - 16, a.horizontal ? h.x() + d.x() : h.y() + d.y());
+        }
+        update();
+        return;
+    }
     if (m_drag >= 13) {
         const render::LineBox& l = m_lines[size_t(m_dragItem)];
         const QPointF d = pagePos(event->position()) - m_dragStart;
@@ -407,7 +458,16 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
             setCursor(Qt::SizeAllCursor);
         else if (h == 11 || h == 14 || h == 15)
             setCursor(Qt::CrossCursor);
-        else if (h == 13)
+        else if (h >= 16) {
+            // (Veusz _GraphAxisLine.curs, curs_zoom)
+            const bool horz = selectedAxis()->horizontal;
+            if (h == 20)
+                setCursor(horz ? Qt::SizeVerCursor : Qt::SizeHorCursor);
+            else if (h <= 17)
+                setCursor(horz ? Qt::SizeHorCursor : Qt::SizeVerCursor);
+            else
+                setCursor(horz ? Qt::SplitHCursor : Qt::SplitVCursor);
+        } else if (h == 13)
             setCursor(Qt::SizeAllCursor);
         else
             unsetCursor();
@@ -435,7 +495,9 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
     const int drag = std::exchange(m_drag, -1);
-    if (drag >= 13) {
+    if (drag >= 16) {
+        applyAxis(m_dragAxis);
+    } else if (drag >= 13) {
         const render::LineBox& l = m_lines[size_t(m_dragItem)];
         if (m_dragLine.p1 != l.p1 || m_dragLine.p2 != l.p2)
             applyLine(m_dragLine);
@@ -478,6 +540,67 @@ void PageView::applyLabel(const render::LabelBox& box, QPointF cross) {
             op->add(OperationSettingSet::value(path, list));
         }
         m_doc->applyOperation(std::move(op));
+    } catch (const Error&) {
+    }
+}
+
+void PageView::mouseDoubleClickEvent(QMouseEvent* event) {
+    // Veusz _AxisRange.mouseDoubleClickEvent(): a range's end to Auto
+    const int h = event->button() == Qt::LeftButton ? handleAt(event->position()) : -1;
+    if (h == 18 || h == 19) {
+        m_drag = -1;
+        resetAxis(*selectedAxis(), h - 16);
+        return;
+    }
+    QWidget::mouseDoubleClickEvent(event);
+}
+
+void PageView::resetAxis(const render::AxisBox& box, int handle) {
+    const char* name = box.resetSetting(handle) == 0 ? "min" : "max";
+    try {
+        auto op = std::make_unique<OperationMultiple>(tr("reset axis"));
+        op->add(OperationSettingSet::value(box.path + QLatin1Char('/') + QLatin1String(name),
+                                           QStringLiteral("Auto")));
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error&) {
+    }
+}
+
+void PageView::applyAxis(const render::AxisBox& moved) {
+    try {
+        const auto path = [&](const char* name) {
+            return moved.path + QLatin1Char('/') + QLatin1String(name);
+        };
+        const auto value = [&](const char* name) {
+            return m_doc->resolveSetting(nullptr, path(name))->value();
+        };
+        if (moved.zoomed()) {
+            // the range's ends; only those that moved (Veusz allclose(),
+            // rtol 1e-8) or were Auto
+            const render::AxisBox::Range r = moved.range(1 / scale());
+            auto op = std::make_unique<OperationMultiple>(tr("zoom axis"));
+            const std::tuple<const char*, double, double> ends[] = {{"min", r.min, r.minRounded},
+                                                                    {"max", r.max, r.maxRounded}};
+            for (const auto& [name, exact, rounded] : ends) {
+                const QVariant cur = value(name);
+                const bool isAuto = cur.typeId() == QMetaType::QString;
+                const double c = cur.toDouble();
+                if ((isAuto || !(std::abs(exact - c) <= 1e-8 + 1e-8 * std::abs(c))) &&
+                    std::isfinite(rounded))
+                    op->add(OperationSettingSet::value(path(name), rounded));
+            }
+            m_doc->applyOperation(std::move(op));
+        } else if (moved.moved()) {
+            // the ends and line as fractions, to 3 decimals
+            const render::AxisBox::Fractions f = moved.fractions();
+            auto op = std::make_unique<OperationMultiple>(tr("adjust axis"));
+            const std::pair<const char*, double> values[] = {
+                {"lowerPosition", f.lower}, {"upperPosition", f.upper}, {"otherPosition", f.other}};
+            for (const auto& [name, v] : values)
+                if (value(name).toDouble() != v)
+                    op->add(OperationSettingSet::value(path(name), std::round(v * 1000) / 1000));
+            m_doc->applyOperation(std::move(op));
+        }
     } catch (const Error&) {
     }
 }
@@ -607,6 +730,22 @@ void PageView::paintEvent(QPaintEvent*) {
         p.setBrush(c.lighter(150));
         for (int i = 0; i < 4; ++i)
             p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(3, 3), QSizeF(6, 6)));
+    } else if (const std::optional<render::AxisBox> axis = axisBox()) {
+        // an axis' line (as zoomed), ends and range's ends (Veusz
+        // _GraphAxisLine)
+        const render::AxisBox& a = *axis;
+        const QColor c = palette().color(QPalette::Highlight);
+        const double lo = a.zoomed() ? a.minzoom : a.minpos;
+        const double hi = a.zoomed() ? a.maxzoom : a.maxpos;
+        p.setPen(QPen(c, 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawLine(viewPos(a.horizontal ? QPointF(lo, a.axispos) : QPointF(a.axispos, lo)),
+                   viewPos(a.horizontal ? QPointF(hi, a.axispos) : QPointF(a.axispos, hi)));
+        p.setPen(QPen(c, 1));
+        for (int i = 0; i < (a.zoomable ? 4 : 2); ++i) {
+            p.setBrush(i < 2 ? c.lighter(150) : c);
+            p.drawRect(QRectF(viewPos(axisHandle(a, i)) - QPointF(3, 3), QSizeF(6, 6)));
+        }
     } else if (const std::vector<render::LineBox> lines = lineBoxes(); !lines.empty()) {
         // a line and its ends (Veusz _GraphLine)
         const QColor c = palette().color(QPalette::Highlight);
