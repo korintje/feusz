@@ -113,6 +113,23 @@ private slots:
         QCOMPARE(Preferences(file).value(QStringLiteral("picker_sig_figs")), QVariant(5));
         QCOMPARE(Preferences(file).value(QStringLiteral("picker_to_console")), QVariant(true));
     }
+
+    // the export dialog's: Veusz' defaults, DPI 10 to 10000, quality to 100
+    void exportPreferences() {
+        QTemporaryDir tmp;
+        Preferences p(tmp.filePath(QStringLiteral("p.json")));
+        QCOMPARE(p.value(QStringLiteral("export_format")).toString(), QStringLiteral("pdf"));
+        QCOMPARE(p.value(QStringLiteral("export_template_multi")).toString(),
+                 QStringLiteral("%DOCNAME%_%PAGE00%"));
+        QCOMPARE(p.value(QStringLiteral("export_background")).toString(),
+                 QStringLiteral("#ffffff00"));
+        QCOMPARE(p.value(QStringLiteral("export_DPI")), QVariant(100));
+        QVERIFY_THROWS_EXCEPTION(feusz::Error, p.setValue(QStringLiteral("export_DPI"), 5));
+        p.setValue(QStringLiteral("export_quality"), 0);
+        QVERIFY_THROWS_EXCEPTION(feusz::Error, p.setValue(QStringLiteral("export_quality"), 101));
+        QCOMPARE(p.value(QStringLiteral("dirname_export_location")).toString(),
+                 QStringLiteral("doc"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPreferences)

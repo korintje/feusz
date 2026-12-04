@@ -19,6 +19,7 @@
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
+#include "exportdialog.h"
 #include "filterdialog.h"
 #include "fullscreenview.h"
 #include "histodatadialog.h"
@@ -1837,6 +1838,97 @@ private slots:
         QVERIFY(!w.document()->canUndo());
         w.findChild<QAction*>(QStringLiteral("ViewSelect"))->trigger();
         QCOMPARE(w.findChild<PageView*>()->clickMode(), PageView::ClickMode::Select);
+    }
+
+    // Veusz file.export: the page shown, all pages in one PDF or a file
+    // each, a list of pages, bitmaps at a DPI; hidden pages left out; the
+    // choices kept for next time
+    void exportDialog() {
+        auto& prefs = feusz::Preferences::instance();
+        QTemporaryDir tmp;
+        prefs.setValue(QStringLiteral("dirname_export"), tmp.path());
+        {
+            // (Veusz' File tab of the preferences)
+            feusz::app::PreferencesDialog p;
+            auto* single = p.findChild<QLineEdit*>(QStringLiteral("ExportTemplateSingle"));
+            QCOMPARE(single->text(), QStringLiteral("%DOCNAME%"));
+            QCOMPARE(p.findChild<QLineEdit*>(QStringLiteral("ExportTemplateMulti"))->text(),
+                     QStringLiteral("%DOCNAME%_%PAGE00%"));
+            QVERIFY(p.findChild<QRadioButton*>(QStringLiteral("ExportDirDoc"))->isChecked());
+            single->setText(QStringLiteral(" %DOCNAME%-out "));
+            p.findChild<QRadioButton*>(QStringLiteral("ExportDirPrev"))->setChecked(true);
+            p.accept();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("dirname_export_location")).toString(),
+                 QStringLiteral("prev"));
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/"));
+        ci.Add(QStringLiteral("page"), {{QStringLiteral("name"), QStringLiteral("second")}});
+        w.findChild<QAction*>(QStringLiteral("FileExport"))->trigger();
+        auto* d = w.findChild<feusz::app::ExportDialog*>();
+        QVERIFY(d);
+        auto* name = d->findChild<QLineEdit*>(QStringLiteral("FileName"));
+        auto click = [&](const char* button) {
+            d->findChild<QAbstractButton*>(QLatin1String(button))->click();
+        };
+        auto exists = [&](const char* file) {
+            return QFileInfo::exists(tmp.filePath(QLatin1String(file)));
+        };
+        QCOMPARE(name->text(), tmp.filePath(QStringLiteral("export-out.pdf")));
+        QCOMPARE(d->findChild<QLineEdit*>(QStringLiteral("PageList"))->text(),
+                 QStringLiteral("1-2"));
+        d->findChild<QCheckBox*>(QStringLiteral("Overwrite"))->setChecked(true);
+        QVERIFY(d->exportPages());
+        QCOMPARE(d->status(), QStringLiteral("Exported 1 page(s)"));
+        QVERIFY(exists("export-out.pdf"));
+
+        // all pages: one PDF, or one file a page
+        click("PageAll");
+        QVERIFY(d->exportPages());
+        QFile pdf(tmp.filePath(QStringLiteral("export-out.pdf")));
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QVERIFY(pdf.readAll().contains("/Count 2"));
+        pdf.close();
+        click("MultiPage");
+        QCOMPARE(name->text(), tmp.filePath(QStringLiteral("export_%PAGE00%.pdf")));
+        QVERIFY(d->exportPages());
+        QVERIFY(exists("export_01.pdf") && exists("export_02.pdf"));
+
+        // bitmaps at a DPI (the page is 15 cm square by default)
+        click("FormatPNG");
+        QCOMPARE(name->text(), tmp.filePath(QStringLiteral("export_%PAGE00%.png")));
+        auto* dpi = d->findChild<QComboBox*>(QStringLiteral("DPI"));
+        QVERIFY(!dpi->isHidden());
+        QVERIFY(d->findChild<QSpinBox*>(QStringLiteral("Quality"))->isHidden());
+        dpi->setEditText(QStringLiteral("72"));
+        click("PagePages");
+        d->findChild<QLineEdit*>(QStringLiteral("PageList"))->setText(QStringLiteral("2"));
+        QVERIFY(d->exportPages());
+        QVERIFY(exists("export_02.png") && !exists("export_01.png"));
+        QCOMPARE(QImage(tmp.filePath(QStringLiteral("export_02.png"))).width(), 425);
+
+        // one file a page needs the page in its name; hidden pages are
+        // left out
+        name->setText(tmp.filePath(QStringLiteral("x.png")));
+        QVERIFY(!d->exportPages());
+        QCOMPARE(d->status(), QStringLiteral("Error: page name or number must be in filename"));
+        ci.Set(QStringLiteral("/page1/hide"), true);
+        name->setText(tmp.filePath(QStringLiteral("p_%PAGENAME%.png")));
+        click("PageAll");
+        QVERIFY(d->exportPages());
+        QCOMPARE(d->status(), QStringLiteral("Exported 1 page(s)"));
+        QVERIFY(exists("p_second.png") && !exists("p_page1.png"));
+
+        // kept for next time
+        QCOMPARE(prefs.value(QStringLiteral("export_format")).toString(), QStringLiteral("png"));
+        QCOMPARE(prefs.value(QStringLiteral("export_page")).toString(), QStringLiteral("all"));
+        QCOMPARE(prefs.value(QStringLiteral("export_DPI")).toInt(), 72);
+        QCOMPARE(prefs.value(QStringLiteral("dirname_export")).toString(), tmp.path());
+        for (const char* k :
+             {"export_format", "export_page", "export_multipage", "export_overwrite", "export_DPI",
+              "dirname_export", "dirname_export_location", "export_template_single"})
+            prefs.reset(QLatin1String(k));
     }
 
     // Veusz data.capture: from a file (stopping after a number of lines),

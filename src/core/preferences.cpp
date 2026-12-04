@@ -41,6 +41,21 @@ const std::vector<Key>& keys() {
         {"picker_to_console", QMetaType::Bool, true},
         {"picker_to_clipboard", QMetaType::Bool, false},
         {"picker_sig_figs", QMetaType::Int, 5, 0, 1, 20},
+        // the export dialog (Veusz export_*, its DPI box takes 10 to 10000)
+        {"export_format", QMetaType::QString, QStringLiteral("pdf")},
+        {"export_page", QMetaType::QString, QStringLiteral("single")},
+        {"export_multipage", QMetaType::Bool, true},
+        {"export_overwrite", QMetaType::Bool, false},
+        {"export_antialias", QMetaType::Bool, true},
+        {"export_quality", QMetaType::Int, 85, 0, 0, 100},
+        {"export_DPI", QMetaType::Int, 100, 0, 10, 10000},
+        {"export_background", QMetaType::QString, QStringLiteral("#ffffff00")},
+        {"export_template_single", QMetaType::QString, QStringLiteral("%DOCNAME%")},
+        {"export_template_multi", QMetaType::QString, QStringLiteral("%DOCNAME%_%PAGE00%")},
+        // where it starts: "doc" (the document's), "cwd" or "prev"
+        // (dirname_export, the last used)
+        {"dirname_export_location", QMetaType::QString, QStringLiteral("doc")},
+        {"dirname_export", QMetaType::QString, QString()},
     };
     return k;
 }

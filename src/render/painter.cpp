@@ -160,10 +160,10 @@ QRectF drawnBounds(const DisplayList& list, const QString& path) {
     return out;
 }
 
-void replay(const DisplayList& list, QPainter& painter) {
+void replay(const DisplayList& list, QPainter& painter, bool antialias) {
     painter.save();
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::TextAntialiasing);
+    painter.setRenderHint(QPainter::Antialiasing, antialias);
+    painter.setRenderHint(QPainter::TextAntialiasing, antialias);
     int depth = 0;
     for (const Item& item : list.items()) {
         if (std::holds_alternative<ClipBegin>(item))

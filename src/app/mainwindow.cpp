@@ -19,6 +19,7 @@
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
+#include "exportdialog.h"
 #include "filterdialog.h"
 #include "fullscreenview.h"
 #include "histodatadialog.h"
@@ -245,7 +246,8 @@ void MainWindow::createActions() {
     file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
     file->addSeparator();
     file->addAction(tr("&Export..."), QKeySequence(tr("Ctrl+Shift+E")), this,
-                    &MainWindow::exportDialog);
+                    &MainWindow::exportDialog)
+        ->setObjectName(QStringLiteral("FileExport"));
     file->addSeparator();
     // Veusz file.print
     QAction* print =
@@ -562,6 +564,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<StylesheetDialog*>();
     delete findChild<FullScreenView*>();
     delete findChild<CaptureDialog*>();
+    delete findChild<ExportDialog*>();
     qDeleteAll(findChildren<CapturingDialog*>());
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
@@ -1189,25 +1192,15 @@ QString MainWindow::exportPage(const QString& filename) {
 }
 
 void MainWindow::exportDialog() {
-    // Veusz suggests the document's name with the last format used
-    static QString lastSuffix = QStringLiteral("pdf");
-    const QFileInfo doc(m_filename);
-    const QString base = m_filename.isEmpty() ? tr("untitled") : doc.completeBaseName();
-    const QString dir = m_filename.isEmpty() ? QString() : doc.absolutePath();
-    const QString filters =
-        tr("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;"
-           "BMP image (*.bmp);;TIFF image (*.tif *.tiff)");
-    const QString filename = QFileDialog::getSaveFileName(
-        this, tr("Export page"), QDir(dir).filePath(base + QLatin1Char('.') + lastSuffix), filters);
-    if (filename.isEmpty())
-        return;
-    const QString error = exportPage(filename);
-    if (!error.isEmpty()) {
-        QMessageBox::warning(this, tr("Export failed"), error);
+    // Veusz slotFileExport(): the export dialog, for the page shown
+    if (auto* open = findChild<ExportDialog*>()) {
+        open->raise();
+        open->activateWindow();
         return;
     }
-    lastSuffix = QFileInfo(filename).suffix().toLower();
-    statusBar()->showMessage(tr("Exported %1").arg(QDir::toNativeSeparators(filename)), 5000);
+    auto* d = new ExportDialog(m_doc.get(), m_filename, shownPage(), this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->show();
 }
 
 void MainWindow::updateActions() {

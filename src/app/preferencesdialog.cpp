@@ -4,6 +4,7 @@
 #include "core/preferences.h"
 #include "core/spec.h"
 
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -14,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -44,9 +46,54 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     setObjectName(QStringLiteral("PreferencesDialog"));
     setWindowTitle(tr("Preferences - Feusz"));
     const Preferences& prefs = Preferences::instance();
+    auto* tabs = new QTabWidget(this);
+
+    // Veusz "File" tab: how exports are named, and where they go
+    auto* file = new QWidget(tabs);
+    auto* templates = new QGroupBox(tr("Export filename templates"), file);
+    m_templateSingle =
+        new QLineEdit(prefs.value(QStringLiteral("export_template_single")).toString(), templates);
+    m_templateSingle->setObjectName(QStringLiteral("ExportTemplateSingle"));
+    m_templateSingle->setToolTip(
+        tr("Template filename when written to a single file. This can include %DOCNAME% for "
+           "the document name. A filename extension is automatically added."));
+    m_templateMulti =
+        new QLineEdit(prefs.value(QStringLiteral("export_template_multi")).toString(), templates);
+    m_templateMulti->setObjectName(QStringLiteral("ExportTemplateMulti"));
+    m_templateMulti->setToolTip(
+        tr("Template filename when exporting to multiple files. This can include %DOCNAME% for "
+           "the document name, %PAGENAME% for the page name and %PAGE% for the page number. "
+           "%PAGE00% and %PAGE000% force two and three-character page numbers. An extension is "
+           "automatically added."));
+    auto* tl = new QFormLayout(templates);
+    tl->addRow(tr("Single file"), m_templateSingle);
+    tl->addRow(tr("Multiple files"), m_templateMulti);
+    auto* exportDir = new QGroupBox(tr("Export default directory"), file);
+    m_exportDir = new QButtonGroup(this);
+    auto* el = new QVBoxLayout(exportDir);
+    const QString location = prefs.value(QStringLiteral("dirname_export_location")).toString();
+    const struct {
+        const char* value;
+        QString text;
+        const char* name;
+    } dirs[] = {{"doc", tr("Document director&y"), "ExportDirDoc"},
+                {"prev", tr("Previous session"), "ExportDirPrev"},
+                {"cwd", tr("Curren&t working directory"), "ExportDirCwd"}};
+    for (const auto& d : dirs) {
+        auto* r = new QRadioButton(d.text, exportDir);
+        r->setObjectName(QLatin1String(d.name));
+        r->setProperty("value", QLatin1String(d.value));
+        r->setChecked(location == QLatin1String(d.value));
+        m_exportDir->addButton(r);
+        el->addWidget(r);
+    }
+    auto* fl = new QVBoxLayout(file);
+    fl->addWidget(templates);
+    fl->addWidget(exportDir);
+    fl->addStretch();
+    tabs->addTab(file, tr("File"));
 
     // Veusz "New documents" tab
-    auto* tabs = new QTabWidget(this);
     auto* newDocs = new QWidget(tabs);
     auto* files = new QGroupBox(
         tr("Default stylesheet and custom definition files to load in new documents"), newDocs);
@@ -119,6 +166,11 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 
 void PreferencesDialog::accept() {
     Preferences& prefs = Preferences::instance();
+    // (Veusz strips the templates)
+    prefs.setValue(QStringLiteral("export_template_single"), m_templateSingle->text().trimmed());
+    prefs.setValue(QStringLiteral("export_template_multi"), m_templateMulti->text().trimmed());
+    if (QAbstractButton* b = m_exportDir->checkedButton())
+        prefs.setValue(QStringLiteral("dirname_export_location"), b->property("value").toString());
     prefs.setValue(QStringLiteral("stylesheet_default"), m_stylesheet->text().trimmed());
     prefs.setValue(QStringLiteral("custom_default"), m_custom->text().trimmed());
     prefs.setValue(QStringLiteral("colortheme_default"), m_theme->currentText());
