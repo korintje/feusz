@@ -1055,6 +1055,63 @@ private slots:
         QVERIFY(plugins->findChild<QPlainTextEdit*>(QStringLiteral("names")));
     }
 
+    // Veusz ImportTabFITS with Veusz' FITS self-test file: a table and an
+    // image imported, the image with its WCS mode; the link saved
+    void importFits() {
+        using Model = feusz::app::ImportTreeModel;
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.findChild<QAction*>(QStringLiteral("DataImport"))->trigger();
+        auto* d = w.findChild<ImportDialog*>();
+        d->setFileName(QStringLiteral(FEUSZ_SELFTEST_DIR) + QStringLiteral("/fits_test.fits"));
+        d->guessTab();
+        auto* tab = d->tabs()->currentWidget();
+        QCOMPARE(tab->objectName(), QStringLiteral("FitsTab"));
+        QVERIFY(d->importButton()->isEnabled());
+        auto* tree = tab->findChild<QTreeView*>(QStringLiteral("ImportTree"));
+        auto* model = qobject_cast<Model*>(tree->model());
+        const auto at = [&](const QString& name, int column) {
+            for (const auto& top : model->root()->children) {
+                if (top->info.fullName == name)
+                    return model->indexOf(top.get(), column);
+                for (const auto& c : top->children)
+                    if (c->info.fullName == name)
+                        return model->indexOf(c.get(), column);
+            }
+            return QModelIndex();
+        };
+        QCOMPARE(at(QStringLiteral("/hdu1"), Model::DataType).data().toString(),
+                 QStringLiteral("Table"));
+        QCOMPARE(at(QStringLiteral("/hdu1/target"), Model::DataType).data().toString(),
+                 QStringLiteral("Text"));
+        QVERIFY(model->setData(at(QStringLiteral("/hdu2"), Model::ToImport), Qt::Checked,
+                               Qt::CheckStateRole));
+        QVERIFY(model->setData(at(QStringLiteral("/wcstest42"), Model::ToImport), Qt::Checked,
+                               Qt::CheckStateRole));
+        // an image's options: its WCS mode
+        auto* wcs = tab->findChild<QComboBox*>(QStringLiteral("WcsMode"));
+        tree->setCurrentIndex(at(QStringLiteral("/wcstest42"), Model::Name));
+        QVERIFY(wcs->isVisibleTo(tab));
+        QCOMPARE(wcs->currentIndex(), 0);
+        wcs->setCurrentIndex(1); // (pixels)
+        tree->setCurrentIndex(at(QStringLiteral("/hdu1/v_mag"), Model::Name));
+        QVERIFY(!wcs->isVisibleTo(tab)); // (1D)
+
+        d->importButton()->click();
+        const QString status = tab->findChild<QLabel*>(QStringLiteral("ImportStatus"))->text();
+        QVERIFY2(status.startsWith(QLatin1String("Import complete (")), qPrintable(status));
+        QTemporaryDir tmp;
+        const QString saved = tmp.filePath(QStringLiteral("f.vsz"));
+        QVERIFY(w.saveFile(saved));
+        QFile f(saved);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(f.readAll());
+        QVERIFY2(text.contains(QStringLiteral("['/hdu2', '/wcstest42'], linked=True, "
+                                              "wcsmodes={'/wcstest42': 'pixel'})")),
+                 qPrintable(text));
+    }
+
     // Veusz convertTextToSlice() and convertSliceToText()
     void importSlices() {
         using feusz::app::sliceToText;

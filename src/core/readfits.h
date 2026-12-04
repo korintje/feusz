@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/importplugins.h"
+#include "core/importtree.h"
 
 #include <QString>
 #include <QStringList>
@@ -27,6 +28,11 @@ struct FitsImportParams {
 // the datasets by name (before prefix, suffix and renames). Throws
 // feusz::Error if the file cannot be read or an item is not in it.
 ImportedDatasets importFits(const QString& filename, const FitsImportParams& params);
+
+// Veusz dialog_fits.constructTree(): the HDUs of `filename`, images as
+// datasets and tables with their columns. Throws feusz::Error if the file
+// cannot be read.
+ImportTreeNode fitsTree(const QString& filename);
 
 // Veusz getFITSHduNames(): the names of the HDUs of a FITS file, as items
 // use them. Throws feusz::Error if the file cannot be read.

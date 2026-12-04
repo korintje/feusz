@@ -12,6 +12,7 @@
 #include "core/linkedfile.h"
 #include "core/operations.h"
 #include "core/pyrepr.h"
+#include "core/readfits.h"
 #include "core/readhdf5.h"
 #include "core/simpleread.h"
 #include "core/vszreader.h"
@@ -23,6 +24,7 @@
 #include <QtEndian>
 
 #include <cmath>
+#include <functional>
 
 using namespace feusz;
 
@@ -399,6 +401,49 @@ private slots:
         QVERIFY(rb.ok);
         QCOMPARE(rb.preservedCount, 1);
         QVERIFY(!rb.warnings.isEmpty());
+    }
+
+    // What the import dialog shows of Veusz' FITS self-test file: as
+    // Veusz' dialog_fits.constructTree() makes it (recorded with Veusz
+    // 4.2.1 and astropy 7.1.0)
+    void fitsTreeOfSelfTestFile() {
+        const ImportTreeNode root =
+            fitsTree(QStringLiteral(FEUSZ_SELFTEST_DIR) + QStringLiteral("/fits_test.fits"));
+        QStringList lines;
+        const std::function<void(const ImportTreeNode&, int)> walk = [&](const ImportTreeNode& n,
+                                                                         int depth) {
+            static const char* const kinds[] = {"Group", "Table", "Data", "Empty"};
+            QString line = QString(depth * 2, QLatin1Char(' ')) +
+                           QStringLiteral("%1 %2 [%3]")
+                               .arg(QLatin1String(kinds[int(n.type)]), n.name, n.fullName);
+            QStringList shape;
+            for (qsizetype s : n.shape)
+                shape << QString::number(s);
+            if (n.type == ImportTreeNode::Type::Data)
+                line += QStringLiteral(" %1 %2").arg(n.dataType, n.rawType);
+            if (!shape.isEmpty())
+                line += QStringLiteral(" (%1)").arg(shape.join(QLatin1Char(',')));
+            for (auto it = n.attrs.constBegin(); it != n.attrs.constEnd(); ++it)
+                line += QStringLiteral(" %1=%2").arg(it.key(), it.value().toString());
+            lines << line;
+            for (const ImportTreeNode& c : n.children)
+                walk(c, depth + 1);
+        };
+        walk(root, 0);
+        const QStringList expected = {
+            QStringLiteral("Group / [/]"),
+            QStringLiteral("  Data primary [0] [/primary] numeric -64 (5,5)"),
+            QStringLiteral("  Table hdu1 [1] [/hdu1] (3)"),
+            QStringLiteral("    Data target [/hdu1/target] text 20A (3)"),
+            QStringLiteral("    Data v_mag [/hdu1/v_mag] numeric E (3)"),
+            QStringLiteral("  Table hdu2 [2] [/hdu2] (10)"),
+            QStringLiteral("    Data x [/hdu2/x] numeric E (10)"),
+            QStringLiteral("    Data y [/hdu2/y] numeric E (10)"),
+            QStringLiteral("    Data yerr [/hdu2/yerr] numeric E (10) name=y (+-)"),
+            QStringLiteral("    Data ycomb [/hdu2/ycomb] numeric 2E (10,2) twod_as_oned=1"),
+            QStringLiteral("  Data wcstest42 [3] [/wcstest42] numeric -64 (8,8)"),
+        };
+        QCOMPARE(lines, expected);
     }
 
     // FITS files (Veusz ImportFileFITS), read by Feusz itself: Veusz'
