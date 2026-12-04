@@ -7,10 +7,14 @@
 #include "render/painter.h"
 #include "render/renderer.h"
 
+#include <QAbstractScrollArea>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QStyle>
+#include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 namespace feusz::app {
 
@@ -19,13 +23,88 @@ PageView::PageView(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
     setBackgroundRole(QPalette::Mid);
     connect(doc, &Document::changed, this, [this] {
         rebuild();
+        updateSize(); // (the page size may have changed)
         update();
     });
+}
+
+namespace {
+constexpr double kMargin = 24.0; // around the page, in view pixels
+} // namespace
+
+QAbstractScrollArea* PageView::scrollArea() const {
+    // a scroll area's widget is a child of its viewport
+    return parentWidget() ? qobject_cast<QAbstractScrollArea*>(parentWidget()->parentWidget())
+                          : nullptr;
+}
+
+void PageView::setFit(Fit fit) {
+    m_fit = fit;
+    updateSize();
+    update();
+}
+
+double PageView::zoomFactor() const {
+    return scale() / (logicalDpiX() / 72.0);
+}
+
+void PageView::setZoomFactor(double factor) {
+    m_zoom = std::clamp(factor, 0.05, 20.0);
+    setFit(Fit::None);
+}
+
+void PageView::zoomIn() {
+    setZoomFactor(zoomFactor() * std::sqrt(2.0));
+}
+
+void PageView::zoomOut() {
+    setZoomFactor(zoomFactor() / std::sqrt(2.0));
+}
+
+void PageView::updateSize() {
+    QSize min(0, 0);
+    const QSizeF pt = m_list.pageSize();
+    if (m_hasPage && !pt.isEmpty()) {
+        const double s = scale();
+        const QSize content(int(std::ceil(pt.width() * s + 2 * kMargin)),
+                            int(std::ceil(pt.height() * s + 2 * kMargin)));
+        // (fitted sides follow the view; the others may scroll)
+        if (m_fit == Fit::None || m_fit == Fit::Height)
+            min.setWidth(content.width());
+        if (m_fit == Fit::None || m_fit == Fit::Width)
+            min.setHeight(content.height());
+    }
+    if (minimumSize() != min)
+        setMinimumSize(min);
+    const double zoom = m_hasPage ? zoomFactor() : 0;
+    if (zoom != m_lastZoom) {
+        m_lastZoom = zoom;
+        emit zoomChanged(zoom);
+    }
+}
+
+void PageView::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    updateSize();
+}
+
+void PageView::wheelEvent(QWheelEvent* event) {
+    // Veusz PlotWindow.wheelEvent(): Ctrl zooms, by a step every 120
+    if (!(event->modifiers() & Qt::ControlModifier))
+        return QWidget::wheelEvent(event); // (the scroll area scrolls)
+    const QPoint d = event->angleDelta();
+    m_wheelDelta += d.x() != 0 ? d.x() : d.y();
+    for (; m_wheelDelta <= -120; m_wheelDelta += 120)
+        zoomOut();
+    for (; m_wheelDelta >= 120; m_wheelDelta -= 120)
+        zoomIn();
+    event->accept();
 }
 
 void PageView::setPagePath(const QString& path) {
     m_pagePath = path;
     rebuild();
+    updateSize();
     update();
 }
 
@@ -52,9 +131,25 @@ double PageView::scale() const {
     const QSizeF pt = m_list.pageSize();
     if (pt.isEmpty())
         return 1;
-    const double margin = 24.0;
-    return std::max(
-        0.01, std::min((width() - 2 * margin) / pt.width(), (height() - 2 * margin) / pt.height()));
+    if (m_fit == Fit::None)
+        return m_zoom * logicalDpiX() / 72.0;
+    // Veusz slotViewZoomPage(), slotViewZoomWidth(), slotViewZoomHeight():
+    // the space without scroll bars, less one where the other side scrolls
+    const QAbstractScrollArea* area = scrollArea();
+    const QSizeF space = area ? QSizeF(area->maximumViewportSize()) : QSizeF(size());
+    const double bar = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+    const double w = space.width() - 2 * kMargin, h = space.height() - 2 * kMargin;
+    double s = std::min(w / pt.width(), h / pt.height());
+    if (m_fit == Fit::Width) {
+        s = w / pt.width();
+        if (area && pt.height() * s > h)
+            s = (w - bar) / pt.width();
+    } else if (m_fit == Fit::Height) {
+        s = h / pt.height();
+        if (area && pt.width() * s > w)
+            s = (h - bar) / pt.height();
+    }
+    return std::max(0.01, s);
 }
 
 QRectF PageView::pageRect() const {
