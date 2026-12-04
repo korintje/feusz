@@ -1885,6 +1885,35 @@ private slots:
             prefs.reset(QLatin1String(k));
     }
 
+    // Veusz PlotWindow.contextMenuEvent(): zoom, pages, drawing again,
+    // full screen and antialiasing
+    void pageMenu() {
+        MainWindow w;
+        std::unique_ptr<QMenu> menu(w.createPageMenu());
+        QStringList texts;
+        QAction* antialias = nullptr;
+        for (QAction* a : menu->actions()) {
+            texts << a->text();
+            if (a->text() == QLatin1String("Antialias"))
+                antialias = a;
+            if (a->menu())
+                QCOMPARE(a->menu()->actions().size(), 6);
+        }
+        QVERIFY2(texts.contains(QStringLiteral("Zoom")), qPrintable(texts.join(u',')));
+        QVERIFY(texts.contains(QStringLiteral("&Next page")));
+        QVERIFY(texts.contains(QStringLiteral("Force update")));
+        QVERIFY(texts.contains(QStringLiteral("Full screen")));
+        QVERIFY(antialias && antialias->isChecked());
+        antialias->trigger();
+        auto& prefs = feusz::Preferences::instance();
+        QCOMPARE(prefs.value(QStringLiteral("plot_antialias")), QVariant(false));
+        for (QAction* a : menu->actions())
+            if (a->text() == QLatin1String("Force update"))
+                a->trigger();
+        QVERIFY(!w.findChild<PageView*>()->displayList().items().empty());
+        prefs.reset(QStringLiteral("plot_antialias"));
+    }
+
     // Veusz file.export: the page shown, all pages in one PDF or a file
     // each, a list of pages, bitmaps at a DPI; hidden pages left out; the
     // choices kept for next time

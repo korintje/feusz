@@ -10,6 +10,7 @@
 
 class QAction;
 class QLabel;
+class QMenu;
 class QScrollArea;
 class QTreeView;
 
@@ -44,6 +45,9 @@ public:
     // Veusz dirname: where the open and save dialogs start (the folder last
     // used, or with the preference dirname_usecwd the working directory)
     QString dialogDirectory() const { return m_dirname; }
+    // Veusz PlotWindow.contextMenuEvent(): the page view's menu (zoom,
+    // pages, drawing again, full screen, antialiasing); the caller owns it
+    QMenu* createPageMenu();
     // Veusz printPages(): pages (counted from 0) printed onto `device`,
     // hidden ones left out; empty on success, else the problem
     QString printPages(QPagedPaintDevice& device, const std::vector<int>& pages);
@@ -143,6 +147,7 @@ private:
     // Veusz pickerlabel: the point the data picker read, shown in Pick mode
     QLabel* m_pickerLabel = nullptr;
     void showPicked(const QString& text);
+    QList<QAction*> m_zoomActions;
     QString m_selectedPath;
     QString m_filename;
     // Veusz MainWindow.dirname: where the open and save dialogs start

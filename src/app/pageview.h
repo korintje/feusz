@@ -28,6 +28,11 @@ public:
     explicit PageView(Document* doc, QWidget* parent = nullptr);
 
     void setPagePath(const QString& path);
+    // drawn again from the document (Veusz actionForceUpdate())
+    void refresh() {
+        rebuild();
+        update();
+    }
     QString pagePath() const { return m_pagePath; }
     QSize sizeHint() const override { return {640, 480}; }
 
