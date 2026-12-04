@@ -9,11 +9,15 @@
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
 #include <QTreeWidget>
+#include <QWheelEvent>
 
+#include <cmath>
 #include <optional>
 
 using feusz::app::MainWindow;
@@ -78,6 +82,78 @@ private slots:
             QTest::qWait(50);
             QVERIFY(w.grab().save(shot));
         }
+    }
+
+    // Veusz PlotWindow's zoom and page actions
+    void zoomAndPages() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("pages.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='first', autoadd=False)\n"
+                    "Add('page', name='second', autoadd=False)\n");
+        }
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        auto* scroll = w.findChild<QScrollArea*>(QStringLiteral("PageScroll"));
+        QVERIFY(view && scroll);
+        QCOMPARE(scroll->widget(), view);
+        QTRY_VERIFY(view->width() > 300);
+
+        // pages, as Veusz' previous and next page actions
+        QAction* prev = action(&w, QStringLiteral("&Previous page"));
+        QAction* next = action(&w, QStringLiteral("&Next page"));
+        QVERIFY(prev && next);
+        QCOMPARE(view->pagePath(), QStringLiteral("/first"));
+        QVERIFY(!prev->isEnabled());
+        QVERIFY(next->isEnabled());
+        next->trigger();
+        QCOMPARE(view->pagePath(), QStringLiteral("/second"));
+        QVERIFY(prev->isEnabled());
+        QVERIFY(!next->isEnabled());
+        prev->trigger();
+        QCOMPARE(view->pagePath(), QStringLiteral("/first"));
+
+        // fitted to the page at first: no scroll bars
+        QCOMPARE(view->fit(), PageView::Fit::Page);
+        QCOMPARE(view->minimumSize(), QSize(0, 0));
+        const double fitted = view->zoomFactor();
+        QVERIFY(fitted > 0);
+
+        // zooming in: by √2, then larger than the view, which scrolls
+        action(&w, QStringLiteral("Zoom &In"))->trigger();
+        QCOMPARE(view->fit(), PageView::Fit::None);
+        QVERIFY(qAbs(view->zoomFactor() - fitted * std::sqrt(2.0)) < 1e-9);
+        view->setZoomFactor(4);
+        QCOMPARE(view->zoomFactor(), 4.0);
+        QTRY_VERIFY(scroll->verticalScrollBar()->isVisible());
+        QVERIFY(view->minimumWidth() > scroll->viewport()->width());
+        view->setZoomFactor(1000); // (at most 20)
+        QCOMPARE(view->zoomFactor(), 20.0);
+        action(&w, QStringLiteral("Zoom 1:1"))->trigger();
+        QCOMPARE(view->zoomFactor(), 1.0);
+
+        // Ctrl and the wheel: a step each 120
+        const QPointF centre(view->width() / 2.0, view->height() / 2.0);
+        QWheelEvent wheel(centre, view->mapToGlobal(centre), QPoint(), QPoint(0, 120), Qt::NoButton,
+                          Qt::ControlModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(view, &wheel);
+        QVERIFY(qAbs(view->zoomFactor() - std::sqrt(2.0)) < 1e-9);
+
+        // fitted to the width: only the height may scroll
+        action(&w, QStringLiteral("Zoom to width"))->trigger();
+        QCOMPARE(view->fit(), PageView::Fit::Width);
+        QCOMPARE(view->minimumWidth(), 0);
+        action(&w, QStringLiteral("Zoom to page"))->trigger();
+        QCOMPARE(view->minimumSize(), QSize(0, 0));
+        QTRY_VERIFY(!scroll->verticalScrollBar()->isVisible());
+        QVERIFY(qAbs(view->zoomFactor() - fitted) < 1e-9);
     }
 
     // clicking the page selects the widget drawn there (Veusz
