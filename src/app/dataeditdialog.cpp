@@ -8,6 +8,7 @@
 #include "core/operations.h"
 #include "core/pyrepr.h"
 #include "databrowser.h"
+#include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "render/data2d.h"
 
@@ -523,7 +524,7 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
     connect(m_edit, &QPushButton::clicked, this, [this] {
         // Veusz slotDatasetEdit(): each that can be re-edited
         for (const QString& n : m_browser->selectedNames())
-            if (DataCreateDialog::canReEdit(*m_doc, n))
+            if (canRecreate(*m_doc, n))
                 emit editRequested(n);
     });
 
@@ -590,6 +591,10 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
 
 DataEditDialog::~DataEditDialog() = default;
 
+bool DataEditDialog::canRecreate(const Document& doc, const QString& name) {
+    return DataCreateDialog::canReEdit(doc, name) || DataCreate2DDialog::canReEdit(doc, name);
+}
+
 void DataEditDialog::selectDatasets(const QStringList& names) {
     m_browser->select(names);
     datasetsSelected(m_browser->selectedNames());
@@ -630,7 +635,7 @@ void DataEditDialog::updateButtons() {
         if (it == m_doc->datasets().end())
             continue;
         canUnlink = canUnlink || datasetCanUnlink(it->second);
-        canEdit = canEdit || DataCreateDialog::canReEdit(*m_doc, name);
+        canEdit = canEdit || canRecreate(*m_doc, name);
         if (m_names.size() > 1)
             info << name;
         info << datasetLinkedInformation(*m_doc, name);

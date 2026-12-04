@@ -28,6 +28,10 @@ public:
     explicit DataEditDialog(Document* doc, QWidget* parent = nullptr);
     ~DataEditDialog() override;
 
+    // Veusz recreate_register: datasets a dialog can show again as they
+    // were made (expressions, ranges, ...)
+    static bool canRecreate(const Document& doc, const QString& name);
+
     // Veusz selectDataset()
     void selectDatasets(const QStringList& names);
 
