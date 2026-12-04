@@ -49,6 +49,9 @@ public:
     // Veusz slotDataEdit(): the dataset editor (not modal; one at a time),
     // showing `dataset` if given
     void showDataEditDialog(const QString& dataset = {});
+    // Veusz slotDataCreate() and recreateDataset(): the dataset creation
+    // dialog (one at a time), re-editing `dataset` if given
+    void showDataCreateDialog(const QString& dataset = {});
 
 protected:
     void closeEvent(QCloseEvent* event) override;

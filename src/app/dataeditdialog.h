@@ -38,6 +38,11 @@ public:
 signals:
     // the Import… button (Veusz slotDatasetImport)
     void importRequested();
+    // the Create… button (Veusz slotDatasetCreate)
+    void createRequested();
+    // the Edit button: dataset `name` to re-edit in the dialog that made
+    // it (Veusz slotDatasetEdit)
+    void editRequested(const QString& name);
 
 private:
     void datasetsSelected(const QStringList& names);
@@ -55,7 +60,7 @@ private:
     DataBrowser* m_browser;
     QTableView* m_table;
     QPlainTextEdit* m_linked;
-    QPushButton *m_unlink, *m_delete, *m_duplicate;
+    QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
     QStringList m_names; // shown in the table
 };
 

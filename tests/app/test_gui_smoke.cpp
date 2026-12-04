@@ -4,8 +4,10 @@
 #include "core/commandinterface.h"
 #include "core/dataset.h"
 #include "core/document.h"
+#include "core/expression.h"
 #include "core/readhdf5.h"
 #include "databrowser.h"
+#include "datacreatedialog.h"
 #include "dataeditdialog.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
@@ -20,6 +22,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
@@ -29,8 +32,10 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalSpy>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -48,6 +53,7 @@
 #include <optional>
 
 using feusz::app::DataBrowser;
+using feusz::app::DataCreateDialog;
 using feusz::app::DataEditDialog;
 using feusz::app::datasetDescription;
 using feusz::app::ImportDialog;
@@ -1058,6 +1064,121 @@ private slots:
             ->setCurrentText(QStringLiteral("QDP import"));
         QVERIFY(!plugins->findChild<QSpinBox*>(QStringLiteral("offset")));
         QVERIFY(plugins->findChild<QPlainTextEdit*>(QStringLiteral("names")));
+    }
+
+    // Veusz DataCreateDialog: ranges (linked or as values), parametric
+    // and expression datasets made and replaced; errors in the status;
+    // datasets re-edited, also from the dataset editor's Edit button
+    void dataCreateDialog() {
+        {
+            MainWindow w;
+            w.findChild<QAction*>(QStringLiteral("DataCreate"))->trigger();
+            QVERIFY(w.findChild<DataCreateDialog*>());
+        }
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0});
+        DataCreateDialog d(&doc);
+        d.show();
+        const auto combo = [&](const char* name) {
+            return d.findChild<QComboBox*>(QLatin1String(name));
+        };
+        const auto button = [&](const char* name) {
+            return d.findChild<QPushButton*>(QLatin1String(name));
+        };
+        const auto status = [&] { return d.findChild<QLabel*>(QStringLiteral("Status"))->text(); };
+        QVERIFY(!button("CreateButton")->isEnabled());
+        combo("NameEdit")->setEditText(QStringLiteral("r"));
+        combo("Value")->setEditText(QStringLiteral("0:1"));
+        QVERIFY(!button("CreateButton")->isEnabled()); // (no number of steps)
+        combo("NumSteps")->setEditText(QStringLiteral("3"));
+        combo("SymError")->setEditText(QStringLiteral("0.5"));
+        QVERIFY(button("CreateButton")->isEnabled());
+        button("CreateButton")->click();
+        QCOMPARE(status(), QStringLiteral("Created dataset 'r'"));
+        QCOMPARE(doc.dataset(QStringLiteral("r"))->veuszClass(), QStringLiteral("DatasetRange"));
+        const auto r =
+            std::dynamic_pointer_cast<const feusz::Dataset1D>(doc.evaluated(QStringLiteral("r")));
+        QCOMPARE(r->data(), (feusz::Column{0, 0.5, 1}));
+        QCOMPARE(*r->serr(), (feusz::Column{0.5, 0.5, 0.5}));
+        QVERIFY(button("ReplaceButton")->isVisibleTo(&d));
+        QVERIFY(!button("CreateButton")->isVisibleTo(&d));
+
+        // values only; a bad range
+        d.findChild<QCheckBox*>(QStringLiteral("LinkCheck"))->setChecked(false);
+        combo("Value")->setEditText(QStringLiteral("5"));
+        button("ReplaceButton")->click();
+        QCOMPARE(status(), QStringLiteral("Replaced dataset 'r'"));
+        QCOMPARE(doc.dataset(QStringLiteral("r"))->veuszClass(), QStringLiteral("Dataset"));
+        combo("Value")->setEditText(QStringLiteral("1:2:3"));
+        button("ReplaceButton")->click();
+        QCOMPARE(status(),
+                 QStringLiteral("Replacement failed: Incorrect range format, use form 1:10"));
+
+        // an expression of a dataset, and a parametric one
+        d.findChild<QCheckBox*>(QStringLiteral("LinkCheck"))->setChecked(true);
+        d.findChild<QRadioButton*>(QStringLiteral("ExpressionRadio"))->click();
+        QVERIFY(!combo("NumSteps")->isEnabled());
+        combo("NameEdit")->setEditText(QStringLiteral("e"));
+        combo("Value")->setEditText(QStringLiteral("a"));
+        combo("SymError")->setEditText(QString());
+        combo("NegError")->setEditText(QStringLiteral("a")); // (a has no such errors)
+        button("CreateButton")->click();
+        QVERIFY2(status().startsWith(QLatin1String("Creation failed: ")), qPrintable(status()));
+        QVERIFY(!doc.datasets().count(QStringLiteral("e")));
+        combo("NegError")->setEditText(QString());
+        button("CreateButton")->click();
+        if (!feusz::expressionEvaluator()) {
+            // (Feusz without Python evaluates no expressions)
+            QVERIFY2(status().endsWith(QLatin1String("this build of Feusz has no Python")),
+                     qPrintable(status()));
+            d.findChild<QCheckBox*>(QStringLiteral("LinkCheck"))->setChecked(false);
+            ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("a"), {}, {}, {}, true);
+            d.findChild<QCheckBox*>(QStringLiteral("LinkCheck"))->setChecked(true);
+        } else {
+            QCOMPARE(status(), QStringLiteral("Created dataset 'e'"));
+        }
+        const auto& e =
+            dynamic_cast<const feusz::DatasetExpression&>(*doc.dataset(QStringLiteral("e")));
+        QCOMPARE(e.parts().data, QStringLiteral("a"));
+        QVERIFY(e.parts().nerr.isEmpty());
+
+        d.findChild<QRadioButton*>(QStringLiteral("ParametricRadio"))->click();
+        QVERIFY(!button("CreateButton")->isEnabled()); // (no t range)
+        combo("TStart")->setEditText(QLocale().toString(0));
+        combo("TEnd")->setEditText(QLocale().toString(2));
+        combo("TSteps")->setEditText(QStringLiteral("5"));
+        combo("NameEdit")->setEditText(QStringLiteral("p"));
+        combo("Value")->setEditText(QStringLiteral("t"));
+        button("CreateButton")->click();
+        QCOMPARE(doc.dataset(QStringLiteral("p"))->saveText(QStringLiteral("p")),
+                 QStringLiteral("SetDataExpression('p', 't', parametric=(0.0, 2.0, 5), "
+                                "linked=True)\n"));
+
+        // re-editing
+        d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Reset)->click();
+        QVERIFY(d.findChild<QRadioButton*>(QStringLiteral("ValueRadio"))->isChecked());
+        QVERIFY(combo("Value")->currentText().isEmpty());
+        QVERIFY(d.reEdit(QStringLiteral("p")));
+        QVERIFY(d.findChild<QRadioButton*>(QStringLiteral("ParametricRadio"))->isChecked());
+        QCOMPARE(combo("TEnd")->currentText(), QStringLiteral("2"));
+        QCOMPARE(combo("TSteps")->currentText(), QStringLiteral("5"));
+        QCOMPARE(combo("Value")->currentText(), QStringLiteral("t"));
+        QCOMPARE(combo("NameEdit")->currentText(), QStringLiteral("p"));
+        QVERIFY(!d.reEdit(QStringLiteral("a")));
+        // (names entered before are offered again)
+        QVERIFY(combo("NameEdit")->findText(QStringLiteral("r")) >= 0);
+
+        DataEditDialog editor(&doc);
+        editor.selectDatasets({QStringLiteral("a")});
+        auto* edit = editor.findChild<QPushButton*>(QStringLiteral("EditButton"));
+        QVERIFY(!edit->isVisibleTo(&editor));
+        editor.selectDatasets({QStringLiteral("e")});
+        QVERIFY(edit->isVisibleTo(&editor));
+        QSignalSpy spy(&editor, &DataEditDialog::editRequested);
+        edit->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy[0][0].toString(), QStringLiteral("e"));
     }
 
     // Veusz DataEditDialog: the first dataset shown; values edited, rows
