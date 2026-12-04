@@ -11,6 +11,7 @@ add_library(feusz_gui STATIC
     filterdialog.h filterdialog.cpp
     plugindialog.h plugindialog.cpp
     reloaddialog.h reloaddialog.cpp
+    capturedialog.h capturedialog.cpp
     customdialog.h customdialog.cpp
     stylesheetdialog.h stylesheetdialog.cpp
     fullscreenview.h fullscreenview.cpp
@@ -22,7 +23,7 @@ add_library(feusz_gui STATIC
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(feusz_gui PUBLIC Feusz::core Feusz::render Qt6::Gui Qt6::Widgets
+target_link_libraries(feusz_gui PUBLIC Feusz::core Feusz::render Qt6::Gui Qt6::Network Qt6::Widgets
                                         Qt6::PrintSupport)
 feusz_set_warnings(feusz_gui)
 target_compile_definitions(feusz_gui PRIVATE FEUSZ_HOMEPAGE_URL="${PROJECT_HOMEPAGE_URL}")

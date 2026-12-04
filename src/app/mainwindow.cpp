@@ -14,6 +14,7 @@
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "capturedialog.h"
 #include "customdialog.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
@@ -497,6 +498,19 @@ void MainWindow::createActions() {
     create2DAction->setObjectName(QStringLiteral("DataCreate2D"));
     create2DAction->setStatusTip(
         tr("Create new 2D datasets from existing datasets, or as a function of x and y"));
+    // Veusz data.capture
+    QAction* captureAction = dataMenu->addAction(tr("Ca&pture…"), this, [this] {
+        if (auto* open = findChild<CaptureDialog*>()) {
+            open->raise();
+            open->activateWindow();
+            return;
+        }
+        auto* d = new CaptureDialog(m_doc.get(), this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+        d->show();
+    });
+    captureAction->setObjectName(QStringLiteral("DataCapture"));
+    captureAction->setStatusTip(tr("Capture remote data"));
     QAction* filterAction =
         dataMenu->addAction(tr("&Filter…"), this, [this] { showFilterDialog(); });
     filterAction->setObjectName(QStringLiteral("DataFilter"));
@@ -547,6 +561,8 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<CustomDialog*>();
     delete findChild<StylesheetDialog*>();
     delete findChild<FullScreenView*>();
+    delete findChild<CaptureDialog*>();
+    qDeleteAll(findChildren<CapturingDialog*>());
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)

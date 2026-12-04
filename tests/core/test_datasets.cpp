@@ -3,6 +3,7 @@
 //
 // The data_cases test replays edge cases recorded from Veusz itself
 // (tests/data/data_cases.txt, made by tools/spec_extract/make_data_cases.py).
+#include "core/capture.h"
 #include "core/commandinterface.h"
 #include "core/datasetedit.h"
 #include "core/dates.h"
@@ -811,6 +812,58 @@ private slots:
                                                        QVariantList{QStringLiteral("nope")}));
         QVERIFY(ci.GetDatasets().isEmpty());
         QVERIFY(!doc.canUndo());
+    }
+
+    // Veusz CaptureStream and SimpleRead as used by data capture: expected
+    // values from Veusz 4.2.1 given the same text in the same pieces
+    void capture() {
+        auto values = [](const std::shared_ptr<const Dataset>& ds) {
+            return std::dynamic_pointer_cast<const Dataset1D>(ds)->data();
+        };
+        // only complete lines are read
+        DataCapture c(QStringLiteral(" x y,+- "));
+        c.addData(QStringLiteral("1 2 0.1\n3 4"));
+        c.addData(QStringLiteral(" 0.2\n5 6 0.3\n7 8"));
+        QCOMPARE(c.linesRead(), qsizetype(3));
+        auto ds = c.datasets();
+        QCOMPARE(ds.size(), size_t(2));
+        QCOMPARE(values(ds.at(QStringLiteral("x"))), (Column{1, 3, 5}));
+        const auto y = std::dynamic_pointer_cast<const Dataset1D>(ds.at(QStringLiteral("y")));
+        QCOMPARE(y->data(), (Column{2, 4, 6}));
+        QCOMPARE(*y->serr(), (Column{0.1, 0.2, 0.3}));
+        QCOMPARE(c.counts().at(QStringLiteral("y")), qsizetype(3));
+        // (Windows line ends, even split)
+        DataCapture w(QStringLiteral("x"));
+        w.addData(QStringLiteral("1\r"));
+        w.addData(QStringLiteral("\n2\r\n"));
+        QCOMPARE(values(w.datasets().at(QStringLiteral("x"))), (Column{1, 2}));
+
+        // stopping after a number of lines
+        DataCapture m(QStringLiteral("x y,+-"));
+        m.setMaxLines(3);
+        m.addData(QStringLiteral("1 2 0.1\n3 4"));
+        QVERIFY(!m.maxLinesRead());
+        m.addData(QStringLiteral(" 0.2\n5 6 0.3\n7 8 0.4\n"));
+        QVERIFY(m.maxLinesRead());
+        QCOMPARE(m.linesRead(), qsizetype(3));
+        QCOMPARE(values(m.datasets().at(QStringLiteral("x"))), (Column{1, 3, 5}));
+
+        // only the latest values kept, of all read; errors and text too
+        DataCapture t(QStringLiteral("x y,+-"));
+        t.setTail(2);
+        t.addData(QStringLiteral("1 2 0.1\n3 4 0.2\n5 6 0.3\n7 8 0.4\n"));
+        ds = t.datasets();
+        QCOMPARE(values(ds.at(QStringLiteral("x"))), (Column{5, 7}));
+        QCOMPARE(*std::dynamic_pointer_cast<const Dataset1D>(ds.at(QStringLiteral("y")))->serr(),
+                 (Column{0.3, 0.4}));
+        QCOMPARE(t.counts().at(QStringLiteral("x")), qsizetype(4));
+        DataCapture text(QStringLiteral("a(text) b"));
+        text.setTail(1);
+        text.addData(QStringLiteral("p 1\nq 2\nr 3\n"));
+        QCOMPARE(
+            std::dynamic_pointer_cast<const DatasetText>(text.datasets().at(QStringLiteral("a")))
+                ->data(),
+            QStringList{QStringLiteral("r")});
     }
 
     void invalidConversions() {
