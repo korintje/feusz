@@ -1,27 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "propertyeditor.h"
 
+#include "core/dataset.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/operations.h"
 #include "core/setting.h"
+#include "core/spec.h"
 #include "core/widget.h"
+#include "render/style.h"
 
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
+#include <QFontDatabase>
+#include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
+#include <QImage>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPixmap>
 #include <QScrollBar>
+#include <QSpinBox>
+#include <QToolButton>
 
 namespace feusz::app {
 
 namespace {
 
-constexpr int kPathRole = Qt::UserRole + 1;   // absolute setting path
-constexpr int kGroupRole = Qt::UserRole + 2;  // relative group path
+constexpr int kPathRole = Qt::UserRole + 1;  // absolute setting path
+constexpr int kGroupRole = Qt::UserRole + 2; // relative group path
 
-bool isChoiceLike(const SettingSpec& sp) { return !sp.choices.isEmpty(); }
+bool isChoiceLike(const SettingSpec& sp) {
+    return !sp.choices.isEmpty();
+}
 
 bool isEditableChoice(const SettingSpec& sp) {
     // ChoiceOrMore-style settings accept values outside the list
@@ -53,6 +66,8 @@ PropertyEditor::PropertyEditor(Document* doc, Mode mode, QWidget* parent)
     connect(doc, &Document::changed, this, &PropertyEditor::rebuild);
 }
 
+PropertyEditor::~PropertyEditor() = default;
+
 void PropertyEditor::setWidgetPath(const QString& path) {
     if (path == m_widgetPath)
         return;
@@ -63,6 +78,7 @@ void PropertyEditor::setWidgetPath(const QString& path) {
 void PropertyEditor::rebuild() {
     const int scroll = verticalScrollBar() ? verticalScrollBar()->value() : 0;
     clear();
+    m_colors = std::make_unique<render::DocColors>(*m_doc);
     if (m_widgetPath.isEmpty())
         return;
     Widget* w = nullptr;
@@ -76,7 +92,8 @@ void PropertyEditor::rebuild() {
     for (const auto& node : w->settings().children()) {
         if (node->isGroup()) {
             // StyleSheet is edited through its own dialog in Veusz
-            if (m_mode == Mode::Formatting && !(w->isRoot() && node->name() == QLatin1String("StyleSheet")))
+            if (m_mode == Mode::Formatting &&
+                !(w->isRoot() && node->name() == QLatin1String("StyleSheet")))
                 addGroup(nullptr, *static_cast<SettingsGroup*>(node.get()));
         } else {
             auto* s = static_cast<Setting*>(node.get());
@@ -131,6 +148,34 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
         text = e.message();
     }
 
+    if (sp.cls == QLatin1String("Color"))
+        return colorEditor(path, text);
+
+    if (sp.cls == QLatin1String("Int")) {
+        // Veusz controls Int: a spin box within the setting's limits
+        auto* spin = new QSpinBox;
+        spin->setRange(sp.minval.isValid() ? sp.minval.toInt() : -1000000000,
+                       sp.maxval.isValid() ? sp.maxval.toInt() : 1000000000);
+        spin->setValue(text.toInt());
+        spin->setKeyboardTracking(false); // (typed numbers count when done)
+        spin->setFrame(false);
+        connect(spin, &QSpinBox::valueChanged, this,
+                [this, path](int v) { commit(path, QString::number(v)); });
+        return spin;
+    }
+
+    if (sp.cls == QLatin1String("Dataset") || sp.cls == QLatin1String("DatasetExtended") ||
+        sp.cls == QLatin1String("DatasetOrStr"))
+        return textCombo(path, datasetNames(sp), text);
+
+    if (sp.cls == QLatin1String("Axis"))
+        return textCombo(path, axisNames(*s), text);
+
+    if (sp.cls == QLatin1String("FontFamily")) {
+        // Veusz controls FontFamily: the fonts installed
+        return textCombo(path, QFontDatabase::families(), text);
+    }
+
     if (sp.cls == QLatin1String("Bool") || sp.cls == QLatin1String("BoolSwitch")) {
         auto* cb = new QCheckBox;
         cb->setChecked(text == QLatin1String("True"));
@@ -169,6 +214,119 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
             commit(path, edit->text());
     });
     return edit;
+}
+
+namespace {
+
+// Veusz ColorModel.makeIcon(): a swatch; checks for "auto" and
+// "transparent"
+QIcon colorIcon(const render::DocColors& colors, const QString& name) {
+    constexpr int xw = 16, yw = 12;
+    QImage image(xw, yw, QImage::Format_ARGB32);
+    const QString lower = name.toLower();
+    if (lower == QLatin1String("auto") || lower == QLatin1String("transparent")) {
+        const QList<QColor> cols =
+            lower == QLatin1String("auto")
+                ? QList<QColor>{QColor(QStringLiteral("orange")), QColor(QStringLiteral("skyblue")),
+                                QColor(QStringLiteral("green"))}
+                : QList<QColor>{QColor(QStringLiteral("lightgrey")),
+                                QColor(QStringLiteral("darkgrey"))};
+        for (int x = 0; x < xw; ++x)
+            for (int y = 0; y < yw; ++y)
+                image.setPixelColor(x, y, cols[(x / 4 + y / 4) % cols.size()]);
+    } else {
+        image.fill(colors.get(name));
+    }
+    return QIcon(QPixmap::fromImage(image));
+}
+
+} // namespace
+
+QWidget* PropertyEditor::colorEditor(const QString& path, const QString& text) {
+    auto* box = new QWidget;
+    auto* layout = new QHBoxLayout(box);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+
+    QStringList names = m_colors->names();
+    if (!names.contains(text))
+        names << text; // (a colour typed in, as "#ff8000")
+    QComboBox* combo = textCombo(path, names, text);
+    for (int i = 0; i < combo->count(); ++i)
+        combo->setItemIcon(i, colorIcon(*m_colors, combo->itemText(i)));
+    layout->addWidget(combo, 1);
+
+    // Veusz Color.slotButtonClicked(): QColorDialog, giving #rrggbb
+    auto* button = new QToolButton;
+    button->setText(QStringLiteral("..."));
+    button->setToolTip(tr("Choose a colour"));
+    button->setAutoRaise(true);
+    const QColor current = m_colors->get(text);
+    connect(button, &QToolButton::clicked, this, [this, path, current] {
+        const QColor c = QColorDialog::getColor(current, this);
+        if (c.isValid())
+            commit(path, c.name());
+    });
+    layout->addWidget(button);
+    return box;
+}
+
+QComboBox* PropertyEditor::textCombo(const QString& path, const QStringList& items,
+                                     const QString& text) {
+    auto* combo = new QComboBox;
+    combo->setEditable(true);
+    combo->setInsertPolicy(QComboBox::NoInsert);
+    combo->addItems(items);
+    if (combo->findText(text) < 0)
+        combo->addItem(text);
+    combo->setCurrentIndex(combo->findText(text));
+    connect(combo->lineEdit(), &QLineEdit::editingFinished, this,
+            [this, path, combo] { commit(path, combo->currentText()); });
+    connect(combo, &QComboBox::activated, this,
+            [this, path, combo](int) { commit(path, combo->currentText()); });
+    return combo;
+}
+
+QStringList PropertyEditor::datasetNames(const SettingSpec& sp) const {
+    // Veusz Dataset._populateEntries(): of the dimensions and type wanted
+    QStringList out;
+    for (const auto& [name, entry] : m_doc->datasets()) {
+        const Dataset& ds = *entry.dataset;
+        const bool okdims = sp.dimensions == 0 || ds.dimensions() == sp.dimensions;
+        const bool oktype = sp.datatype.isEmpty() || sp.datatype == QLatin1String("all") ||
+                            ds.dataType() == sp.datatype;
+        if (okdims && oktype)
+            out << name;
+    }
+    out.sort();
+    return out;
+}
+
+QStringList PropertyEditor::axisNames(const Setting& s) const {
+    // Veusz Axis._populateEntries(): the children of the widget and its
+    // ancestors that are axes in the setting's direction
+    QStringList out;
+    const Widget* w = nullptr;
+    try {
+        w = m_doc->resolveWidget(nullptr, m_widgetPath);
+    } catch (const Error&) {
+        return out;
+    }
+    const QString direction = s.spec().direction;
+    for (; w; w = w->parent())
+        for (const auto& c : w->children()) {
+            const QString t = c->typeName();
+            if (t != QLatin1String("axis") && t != QLatin1String("axis-broken") &&
+                t != QLatin1String("axis-function") && t != QLatin1String("axis3d"))
+                continue;
+            const Setting* d = c->settings().setting(QStringLiteral("direction"));
+            if ((direction.isEmpty() || direction == QLatin1String("both") ||
+                 (d && d->value().toString() == direction)) &&
+                !out.contains(c->name()))
+                out << c->name();
+        }
+    out.sort();
+    return out;
 }
 
 void PropertyEditor::commit(const QString& settingPath, const QString& text) {

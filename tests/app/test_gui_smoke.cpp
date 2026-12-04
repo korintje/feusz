@@ -7,14 +7,18 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QWheelEvent>
 
 #include <cmath>
@@ -82,6 +86,109 @@ private slots:
             QTest::qWait(50);
             QVERIFY(w.grab().save(shot));
         }
+    }
+
+    // the editor of a setting (by its path) in either property editor
+    static QWidget* editorOf(MainWindow& w, const QString& path) {
+        for (PropertyEditor* e : w.findChildren<PropertyEditor*>())
+            for (QTreeWidgetItemIterator it(e); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
+                    return e->itemWidget(*it, 1);
+        return nullptr;
+    }
+
+    static QStringList comboItems(const QComboBox* c) {
+        QStringList out;
+        for (int i = 0; i < c->count(); ++i)
+            out << c->itemText(i);
+        return out;
+    }
+
+    // Veusz setting/controls.py: editors for colours, integers, datasets,
+    // axes and fonts
+    void settingEditors() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("editors.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("SetData('a', [1.0, 2.0])\nSetData('b', [3.0, 4.0])\n"
+                    "SetDataText('t', ['p', 'q'])\nSetData2D('img', [[1.0, 2.0], [3.0, 4.0]])\n"
+                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                    "Add('axis', name='x', autoadd=False)\n"
+                    "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                    "Set('direction', 'vertical')\nTo('..')\n"
+                    "Add('axis', name='x2', autoadd=False)\n"
+                    "Add('xy', name='xy1', autoadd=False)\n");
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        // select xy1 (root, page1, graph1, then its fourth child)
+        const QModelIndex graph = model->index(0, 0, model->index(0, 0, model->index(0, 0)));
+        tree->setCurrentIndex(model->index(3, 0, graph));
+        QCOMPARE(tree->currentIndex().data().toString(), QStringLiteral("xy1"));
+        const QString xy = QStringLiteral("/page1/graph1/xy1/");
+
+        // datasets of the dimensions and type wanted
+        auto* xData = qobject_cast<QComboBox*>(editorOf(w, xy + QStringLiteral("xData")));
+        QVERIFY(xData);
+        QCOMPARE(comboItems(xData),
+                 (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("x")}));
+        QCOMPARE(xData->currentText(), QStringLiteral("x")); // (not a dataset)
+        auto* labels = qobject_cast<QComboBox*>(editorOf(w, xy + QStringLiteral("labels")));
+        QVERIFY(labels);
+        QVERIFY(comboItems(labels).contains(QStringLiteral("t")));
+        QVERIFY(!comboItems(labels).contains(QStringLiteral("a")));
+        xData->setCurrentIndex(0);
+        emit xData->activated(0);
+        QTRY_COMPARE(editorOf(w, xy + QStringLiteral("xData"))->property("currentText").toString(),
+                     QStringLiteral("a"));
+
+        // axes in the setting's direction, up the tree
+        auto* xAxis = qobject_cast<QComboBox*>(editorOf(w, xy + QStringLiteral("xAxis")));
+        QVERIFY(xAxis);
+        QCOMPARE(comboItems(xAxis), (QStringList{QStringLiteral("x"), QStringLiteral("x2")}));
+        auto* yAxis = qobject_cast<QComboBox*>(editorOf(w, xy + QStringLiteral("yAxis")));
+        QCOMPARE(comboItems(yAxis), QStringList{QStringLiteral("y")});
+
+        // colours: the document's, with swatches
+        QWidget* color = editorOf(w, xy + QStringLiteral("color"));
+        QVERIFY(color);
+        auto* colors = color->findChild<QComboBox*>();
+        QVERIFY(colors);
+        QCOMPARE(colors->currentText(), QStringLiteral("auto"));
+        QCOMPARE(colors->itemText(0), QStringLiteral("auto"));
+        QVERIFY(comboItems(colors).contains(QStringLiteral("theme1")));
+        QVERIFY(!colors->itemIcon(colors->findText(QStringLiteral("red"))).isNull());
+        QVERIFY(color->findChild<QToolButton*>());
+        const int red = colors->findText(QStringLiteral("red"));
+        colors->setCurrentIndex(red);
+        emit colors->activated(red);
+        QTRY_COMPARE(
+            editorOf(w, xy + QStringLiteral("color"))->findChild<QComboBox*>()->currentText(),
+            QStringLiteral("red"));
+
+        // integers within their limits (thinfactor: 1 to 1000000)
+        auto* thin = qobject_cast<QSpinBox*>(editorOf(w, xy + QStringLiteral("thinfactor")));
+        QVERIFY(thin);
+        QCOMPARE(thin->minimum(), 1);
+        QCOMPARE(thin->value(), 1);
+        thin->setValue(3);
+        QTRY_COMPARE(
+            qobject_cast<QSpinBox*>(editorOf(w, xy + QStringLiteral("thinfactor")))->value(), 3);
+
+        // font families (the label font of an axis)
+        const QString family = QStringLiteral("/page1/graph1/x/Label/font");
+        tree->setCurrentIndex(model->index(0, 0, graph));
+        auto* font = qobject_cast<QComboBox*>(editorOf(w, family));
+        QVERIFY(font);
+        QVERIFY(font->isEditable());
     }
 
     // Veusz PlotWindow's zoom and page actions
