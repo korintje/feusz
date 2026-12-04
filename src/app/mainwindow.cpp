@@ -5,6 +5,7 @@
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/linkedfile.h"
 #include "core/preferences.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
@@ -23,6 +24,7 @@
 #include "importdialog.h"
 #include "pageview.h"
 #include "plugindialog.h"
+#include "preferencesdialog.h"
 #include "propertyeditor.h"
 #include "reloaddialog.h"
 #include "render/export.h"
@@ -293,6 +295,13 @@ void MainWindow::createActions() {
             QStringLiteral("Edit") +
             a->text().remove(QLatin1Char('&')).remove(QLatin1Char(' ')).remove(QLatin1Char('.')));
     edit->addSeparator();
+    // Veusz edit.prefs
+    QAction* prefs = edit->addAction(tr("Preferences…"), this, [this] {
+        PreferencesDialog d(this);
+        d.exec();
+    });
+    prefs->setObjectName(QStringLiteral("EditPrefs"));
+    prefs->setStatusTip(tr("Edit preferences"));
     // Veusz edit.custom
     QAction* custom = edit->addAction(tr("Custom definitions…"), this, [this] {
         auto* d = findChild<CustomDialog*>();
@@ -820,6 +829,30 @@ void MainWindow::newDocument(const QString& mode) {
         m_ci->Add(mode);
     }
     m_ci->To(QStringLiteral("/"));
+    // Veusz setupDefaultDoc(): the color theme and the files chosen in
+    // the preferences (their commands run as literal calls only)
+    auto& prefs = Preferences::instance();
+    try {
+        m_ci->Set(QStringLiteral("/colorTheme"), prefs.value(QStringLiteral("colortheme_default")));
+    } catch (const Error&) {
+    }
+    const struct {
+        const char* key;
+        QString descr, problem;
+    } files[] = {{"stylesheet_default", tr("load stylesheet"),
+                  tr("Unable to load default stylesheet '%1'\n\n%2")},
+                 {"custom_default", tr("load custom definitions"),
+                  tr("Unable to load custom definitions '%1'\n\n%2")}};
+    for (const auto& f : files) {
+        const QString filename = prefs.value(QString::fromLatin1(f.key)).toString();
+        if (filename.isEmpty())
+            continue;
+        try {
+            runCommandsOnDocument(*m_doc, readTextFile(filename), f.descr);
+        } catch (const Error& e) {
+            QMessageBox::warning(this, tr("Error - Feusz"), f.problem.arg(filename, e.message()));
+        }
+    }
     m_doc->clearHistory();
     m_doc->setModified(false);
     m_filename.clear();

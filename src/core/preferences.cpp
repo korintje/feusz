@@ -32,6 +32,10 @@ struct Key {
 const std::vector<Key>& keys() {
     static const std::vector<Key> k = {
         {"main_recentfiles", QMetaType::QStringList, QStringList(), 10},
+        // files loaded into new documents, and their color theme
+        {"stylesheet_default", QMetaType::QString, QString()},
+        {"custom_default", QMetaType::QString, QString()},
+        {"colortheme_default", QMetaType::QString, QStringLiteral("default-latest")},
     };
     return k;
 }
