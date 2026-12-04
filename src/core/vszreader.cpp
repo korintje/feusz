@@ -1239,6 +1239,25 @@ ScriptRunner::ScriptRunner(Document& doc, Live) : d(std::make_unique<Impl>(doc, 
 
 ScriptRunner::~ScriptRunner() = default;
 
+void runCommandsOnDocument(Document& doc, const QString& text, const QString& descr) {
+    doc.beginBatch(descr);
+    try {
+        ScriptRunner runner(doc, ScriptRunner::Live{});
+        for (const ScriptStatement& st : parseCommandScript(text)) {
+            if (!st.isLiteralCall)
+                throw Error(QStringLiteral("Line %1: %2").arg(st.line).arg(st.problem));
+            runner.run(st);
+        }
+    } catch (const ScriptSyntaxError& e) {
+        doc.abortBatch();
+        throw Error(QStringLiteral("Line %1: %2").arg(e.line()).arg(e.message()));
+    } catch (...) {
+        doc.abortBatch();
+        throw;
+    }
+    doc.endBatch();
+}
+
 const QHash<QString, int>& ScriptRunner::invalidConversions() const {
     return d->ci.lastInvalidConversions();
 }

@@ -12,6 +12,7 @@
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "customdialog.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
@@ -51,6 +52,8 @@
 #include <QSignalSpy>
 #include <QSlider>
 #include <QSpinBox>
+#include <QTabWidget>
+#include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1610,6 +1613,77 @@ private slots:
         QVERIFY(action("EditPaste")->isEnabled());
         action("EditPaste")->trigger();
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
+    }
+
+    // Veusz CustomDialog: entries added on the empty last row and checked,
+    // moved and removed; saved and loaded again; a file that is not
+    // literal commands refused
+    void customDialog() {
+        {
+            MainWindow w;
+            w.findChild<QAction*>(QStringLiteral("EditCustom"))->trigger();
+            QVERIFY(w.findChild<feusz::app::CustomDialog*>());
+        }
+        using Kind = feusz::CustomKind;
+        feusz::Document doc;
+        feusz::app::CustomDialog d(&doc);
+        auto* defs = d.findChild<QTableView*>(QStringLiteral("DefinitionView"))->model();
+        QCOMPARE(defs->rowCount(), 1);
+        QVERIFY(!defs->setData(defs->index(0, 0), QStringLiteral("1bad")));
+        QVERIFY(defs->setData(defs->index(0, 0), QStringLiteral("f(x, y)")));
+        QVERIFY(defs->setData(defs->index(0, 1), QStringLiteral("x+y")));
+        QVERIFY(defs->setData(defs->index(1, 0), QStringLiteral("k")));
+        QVERIFY(!defs->setData(defs->index(1, 1), QStringLiteral("  ")));
+        QVERIFY(defs->setData(defs->index(1, 1), QStringLiteral("2")));
+        QCOMPARE(defs->rowCount(), 3);
+        QCOMPARE(doc.customs(Kind::Definition).size(), size_t(2));
+        QCOMPARE(defs->index(0, 1).data().toString(), QStringLiteral("x+y"));
+        QCOMPARE(doc.undoDescription(), QStringLiteral("set a custom definition"));
+
+        auto* maps = d.findChild<QTableView*>(QStringLiteral("ColormapView"))->model();
+        QVERIFY(maps->setData(maps->index(0, 0), QStringLiteral("grey")));
+        QCOMPARE(maps->index(0, 1).data().toString(),
+                 QStringLiteral("((0, 0, 0), (255, 255, 255))"));
+        QVERIFY(!maps->setData(maps->index(0, 1), QStringLiteral("((0,0")));
+        QVERIFY(maps->setData(maps->index(0, 1), QStringLiteral("((1,2,3),(4,5,6))")));
+        auto* imports = d.findChild<QTableView*>(QStringLiteral("ImportView"))->model();
+        QVERIFY(!imports->setData(imports->index(0, 0), QStringLiteral("a b")));
+        QVERIFY(imports->setData(imports->index(0, 0), QStringLiteral("scipy.special")));
+
+        // move "k" up, then remove "f"
+        auto* tabs = d.findChild<QTabWidget*>();
+        tabs->setCurrentIndex(0);
+        auto* view = d.findChild<QTableView*>(QStringLiteral("DefinitionView"));
+        view->setCurrentIndex(defs->index(1, 0));
+        d.findChild<QPushButton*>(QStringLiteral("UpButton"))->click();
+        QCOMPARE(doc.customs(Kind::Definition)[0].first, QStringLiteral("k"));
+        QCOMPARE(view->currentIndex().row(), 0);
+        view->setCurrentIndex(defs->index(1, 0));
+        d.findChild<QPushButton*>(QStringLiteral("RemoveButton"))->click();
+        QCOMPARE(doc.customs(Kind::Definition).size(), size_t(1));
+
+        // saved, then loaded into another document as one undo step
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("c.vsz"));
+        QCOMPARE(d.saveTo(file), QString());
+        feusz::Document other;
+        feusz::app::CustomDialog d2(&other);
+        QCOMPARE(d2.loadFrom(file), QString());
+        QCOMPARE(other.customs(Kind::Definition), doc.customs(Kind::Definition));
+        QCOMPARE(other.customs(Kind::Colormap).size(), size_t(1));
+        QCOMPARE(other.customs(Kind::Import)[0].first, QStringLiteral("scipy.special"));
+        QCOMPARE(other.undoDescription(), QStringLiteral("load custom definitions"));
+        other.undo();
+        QVERIFY(other.customs(Kind::Definition).empty());
+
+        // not literal commands: refused, nothing changed
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("AddCustom('constant', 'a', '1')\nimport os\n");
+        }
+        QVERIFY(!d2.loadFrom(file).isEmpty());
+        QVERIFY(other.customs(Kind::Definition).empty());
     }
 
     // Veusz DataCreateDialog: ranges (linked or as values), parametric

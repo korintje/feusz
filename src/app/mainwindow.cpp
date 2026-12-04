@@ -12,6 +12,7 @@
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "customdialog.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
@@ -227,6 +228,20 @@ void MainWindow::createActions() {
         a->setObjectName(
             QStringLiteral("Edit") +
             a->text().remove(QLatin1Char('&')).remove(QLatin1Char(' ')).remove(QLatin1Char('.')));
+    edit->addSeparator();
+    // Veusz edit.custom
+    QAction* custom = edit->addAction(tr("Custom definitions…"), this, [this] {
+        auto* d = findChild<CustomDialog*>();
+        if (!d) {
+            d = new CustomDialog(m_doc.get(), this);
+            d->setAttribute(Qt::WA_DeleteOnClose);
+        }
+        d->show();
+        d->raise();
+        d->activateWindow();
+    });
+    custom->setObjectName(QStringLiteral("EditCustom"));
+    custom->setStatusTip(tr("Edit custom functions, constants, colors and colormaps"));
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
 
     // Veusz PlotWindow's view actions (and shortcuts)
@@ -368,6 +383,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<FilterDialog*>();
     delete findChild<PluginDialog*>();
     delete findChild<ReloadDialog*>();
+    delete findChild<CustomDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)
