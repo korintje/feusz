@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QString>
+#include <QTextEdit>
 #include <QTreeWidget>
 
 #include <memory>
@@ -25,6 +26,20 @@ namespace feusz::app {
 // "Formatting" panels). In Properties mode it lists the widget's
 // non-formatting settings; in Formatting mode the formatting settings
 // and setting groups (Line, Fill, Label, ...).
+// A text box for several lines that tells when it loses the focus
+class MultiLineEdit : public QTextEdit {
+    Q_OBJECT
+
+public:
+    using QTextEdit::QTextEdit;
+
+signals:
+    void focusLost();
+
+protected:
+    void focusOutEvent(QFocusEvent* event) override;
+};
+
 class PropertyEditor : public QTreeWidget {
     Q_OBJECT
 
@@ -45,6 +60,8 @@ private:
     void addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group);
     void addSetting(QTreeWidgetItem* parentItem, Setting* s);
     QWidget* makeEditor(Setting* s);
+    QWidget* sliderEditor(const QString& path, const SettingSpec& sp, const QString& text);
+    QWidget* multiLineEditor(const QString& path, const QString& text, bool wrap);
     // Veusz setting/controls.py Color: a list of the document's colours
     // and a button for any colour
     QWidget* colorEditor(const QString& path, const QString& text);

@@ -11,6 +11,7 @@
 #include "render/style.h"
 #include "settingicons.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -24,10 +25,20 @@
 #include <QPixmap>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QSlider>
 #include <QSpinBox>
+#include <QTextDocument>
 #include <QToolButton>
 
+#include <algorithm>
+#include <cmath>
+
 namespace feusz::app {
+
+void MultiLineEdit::focusOutEvent(QFocusEvent* event) {
+    QTextEdit::focusOutEvent(event);
+    emit focusLost();
+}
 
 namespace {
 
@@ -152,6 +163,12 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
 
     if (sp.cls == QLatin1String("Color"))
         return colorEditor(path, text);
+
+    if (sp.cls == QLatin1String("FloatSlider"))
+        return sliderEditor(path, sp, text);
+
+    if (sp.cls == QLatin1String("Notes") || sp.cls == QLatin1String("FloatDict"))
+        return multiLineEditor(path, text, sp.cls == QLatin1String("Notes"));
 
     if (sp.cls == QLatin1String("Int")) {
         // Veusz controls Int: a spin box within the setting's limits
@@ -280,6 +297,60 @@ QStringList PropertyEditor::distanceChoices(const QString& text, bool allowAuto,
     if (allowAuto)
         out.prepend(QStringLiteral("Auto"));
     return out;
+}
+
+QWidget* PropertyEditor::sliderEditor(const QString& path, const SettingSpec& sp,
+                                      const QString& text) {
+    // Veusz controls FloatSlider: a slider (positions of `scale`) and the
+    // value as text
+    auto* box = new QWidget;
+    auto* layout = new QHBoxLayout(box);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    const double scale = sp.slider.scale != 0 ? sp.slider.scale : 1;
+    auto* slider = new QSlider(Qt::Horizontal);
+    slider->setMinimum(int(sp.minval.toDouble() / scale));
+    slider->setMaximum(int(sp.maxval.toDouble() / scale));
+    slider->setPageStep(int(sp.slider.step / scale));
+    slider->setTickInterval(int(sp.slider.tick / scale));
+    slider->setTickPosition(QSlider::TicksAbove);
+    bool ok = false;
+    const double value = text.toDouble(&ok);
+    if (ok)
+        slider->setValue(int(std::lround(value / scale)));
+    layout->addWidget(slider, 2);
+    auto* edit = new QLineEdit(text);
+    edit->setFrame(false);
+    layout->addWidget(edit, 1);
+    // Veusz movedPosition(): the position times the scale
+    connect(slider, &QSlider::valueChanged, this,
+            [this, path, scale](int pos) { commit(path, QString::number(pos * scale)); });
+    connect(edit, &QLineEdit::editingFinished, this, [this, path, edit] {
+        if (edit->isModified())
+            commit(path, edit->text());
+    });
+    return box;
+}
+
+QWidget* PropertyEditor::multiLineEditor(const QString& path, const QString& text, bool wrap) {
+    // Veusz controls MultiLine (Notes wraps words): as high as its text,
+    // set when it loses the focus
+    auto* edit = new MultiLineEdit;
+    edit->setPlainText(text);
+    edit->setWordWrapMode(wrap ? QTextOption::WordWrap : QTextOption::NoWrap);
+    edit->setTabChangesFocus(true);
+    edit->setFrameShape(QFrame::NoFrame);
+    auto fit = [edit] {
+        const QMargins m = edit->contentsMargins();
+        const double h = edit->document()->size().height() + m.top() + m.bottom();
+        edit->setFixedHeight(int(std::clamp(h, double(edit->fontMetrics().height() + 8), 2048.0)));
+    };
+    connect(edit->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+            edit, fit);
+    fit();
+    connect(edit, &MultiLineEdit::focusLost, this,
+            [this, path, edit] { commit(path, edit->toPlainText()); });
+    return edit;
 }
 
 QWidget* PropertyEditor::colorEditor(const QString& path, const QString& text) {
