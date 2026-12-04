@@ -14,6 +14,7 @@
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "capturedialog.h"
 #include "customdialog.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
@@ -67,6 +68,8 @@
 #include <QTabWidget>
 #include <QTableView>
 #include <QTableWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextEdit>
@@ -1834,6 +1837,100 @@ private slots:
         QVERIFY(!w.document()->canUndo());
         w.findChild<QAction*>(QStringLiteral("ViewSelect"))->trigger();
         QCOMPARE(w.findChild<PageView*>()->clickMode(), PageView::ClickMode::Select);
+    }
+
+    // Veusz data.capture: from a file (stopping after a number of lines),
+    // with the document updated while capturing (and cancelled), and from
+    // a command's output
+    void dataCapture() {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("data.txt"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 2\n3 4\n5 6\n");
+        }
+        MainWindow w;
+        auto* doc = w.document();
+        w.findChild<QAction*>(QStringLiteral("DataCapture"))->trigger();
+        auto* d = w.findChild<feusz::app::CaptureDialog*>();
+        QVERIFY(d);
+        auto field = [&](const char* name) {
+            return d->findChild<QLineEdit*>(QLatin1String(name));
+        };
+        auto button = [&](const char* name) {
+            return d->findChild<QAbstractButton*>(QLatin1String(name));
+        };
+        QVERIFY(field("Filename")->isEnabled() && !field("Host")->isEnabled());
+        field("Descriptor")->setText(QStringLiteral("x y"));
+        field("Filename")->setText(file);
+        button("StopLines")->click();
+        QVERIFY(field("Lines")->isEnabled());
+        field("Lines")->setText(QStringLiteral("2"));
+        feusz::app::CapturingDialog* c = d->startCapture();
+        QVERIFY(c);
+        QTRY_VERIFY(!c->isReading());
+        QCOMPARE(c->findChild<QLabel*>(QStringLiteral("StatusLabel"))->text(),
+                 QStringLiteral("Maximum number of lines read"));
+        auto* tree = c->findChild<QTreeWidget*>(QStringLiteral("DatasetTree"));
+        QCOMPARE(tree->topLevelItemCount(), 2);
+        QCOMPARE(tree->topLevelItem(0)->text(1), QStringLiteral("2"));
+        c->finish();
+        auto values = [&](const QString& name) {
+            return std::dynamic_pointer_cast<const feusz::Dataset1D>(doc->dataset(name))->data();
+        };
+        QCOMPARE(values(QStringLiteral("x")), (feusz::Column{1, 3}));
+        QCOMPARE(doc->undoDescription(), QStringLiteral("data capture"));
+
+        // updated as it goes; cancelling takes the update back
+        field("Descriptor")->setText(QStringLiteral("u"));
+        button("StopClicking")->click();
+        d->findChild<QCheckBox*>(QStringLiteral("UpdateCheck"))->setChecked(true);
+        field("UpdateInterval")->setText(QStringLiteral("0.05"));
+        c = d->startCapture();
+        QVERIFY(c);
+        QTRY_VERIFY(doc->dataset(QStringLiteral("u")));
+        QCOMPARE(values(QStringLiteral("u")), (feusz::Column{1, 3, 5}));
+        QVERIFY(c->isReading()); // (a file is read on as it grows)
+        c->cancel();
+        QVERIFY(!doc->dataset(QStringLiteral("u")));
+        QCOMPARE(doc->undoDescription(), QStringLiteral("data capture"));
+        QVERIFY(doc->dataset(QStringLiteral("x")));
+        d->findChild<QCheckBox*>(QStringLiteral("UpdateCheck"))->setChecked(false);
+
+        // a command run by the shell, until it ends
+        button("CaptureProgram")->click();
+        QVERIFY(field("CommandLine")->isEnabled() && !field("Filename")->isEnabled());
+        field("CommandLine")->setText(QStringLiteral("echo 7 8"));
+        field("Descriptor")->setText(QStringLiteral("a b"));
+        c = d->startCapture();
+        QVERIFY(c);
+        QTRY_VERIFY_WITH_TIMEOUT(!c->isReading(), 10000);
+        QCOMPARE(c->findChild<QLabel*>(QStringLiteral("StatusLabel"))->text(),
+                 QStringLiteral("Process ended (status code 0)"));
+        c->finish();
+        QCOMPARE(values(QStringLiteral("a")), (feusz::Column{7}));
+        QCOMPARE(values(QStringLiteral("b")), (feusz::Column{8}));
+
+        // a socket (on this computer), until the other end closes it
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&server] {
+            QTcpSocket* s = server.nextPendingConnection();
+            s->write("9\n10\n");
+            s->disconnectFromHost();
+        });
+        button("CaptureSocket")->click();
+        field("Host")->setText(QStringLiteral("127.0.0.1"));
+        field("Port")->setText(QString::number(server.serverPort()));
+        field("Descriptor")->setText(QStringLiteral("s"));
+        c = d->startCapture();
+        QVERIFY(c);
+        QTRY_VERIFY(!c->isReading());
+        QCOMPARE(c->findChild<QLabel*>(QStringLiteral("StatusLabel"))->text(),
+                 QStringLiteral("Remote socket closed"));
+        c->finish();
+        QCOMPARE(values(QStringLiteral("s")), (feusz::Column{9, 10}));
     }
 
     // Veusz view.pick: the point nearest a click read, then the arrow keys
