@@ -31,6 +31,7 @@
 #include <QBuffer>
 #include <QDir>
 #include <QFileInfo>
+#include <QImageWriter>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QRegularExpression>
@@ -864,6 +865,73 @@ private slots:
         QVERIFY(!exportList(list, dir.filePath(QStringLiteral("out.xyz"))).isEmpty());
         const QImage png(dir.filePath(QStringLiteral("out.png")));
         QCOMPARE(png.size(), QSize(278, 139)); // 100 dpi
+
+        // Veusz export_background: PNG files transparent where nothing is
+        // drawn (by default) or opaque; other formats always opaque
+        const DisplayList empty(QSizeF(72, 72));
+        ExportOptions o;
+        o.dpi = 72;
+        auto pixel = [&](const char* ext, const ExportOptions& opts) {
+            const QString f = dir.filePath(QStringLiteral("bg.") + QLatin1String(ext));
+            if (const QString e = exportList(empty, f, opts); !e.isEmpty())
+                qWarning() << e;
+            return QImage(f).pixelColor(10, 10);
+        };
+        QCOMPARE(pixel("png", o).alpha(), 0);
+        QCOMPARE(pixel("bmp", o), QColor(Qt::white));
+        QCOMPARE(exportFormats().contains(QStringLiteral("tif")),
+                 QImageWriter::supportedImageFormats().contains("tif"));
+        o.background = QColor(255, 0, 0, 128);
+        QCOMPARE(pixel("png", o), QColor(Qt::red));
+        QCOMPARE(pixel("bmp", o), QColor(Qt::red));
+        // without antialiasing only the colours drawn
+        o = ExportOptions();
+        o.antialias = false;
+        const QString aliased = dir.filePath(QStringLiteral("aliased.png"));
+        QCOMPARE(exportList(list, aliased, o), QString());
+        QVERIFY(QImage(aliased) != png);
+
+        // several pages in one PDF file, each its own size; not in others
+        const DisplayList wide(QSizeF(300, 150));
+        const QString pdf = dir.filePath(QStringLiteral("pages.pdf"));
+        QCOMPARE(exportLists({&list, &wide, &empty}, pdf), QString());
+        QFile pdfFile(pdf);
+        QVERIFY(pdfFile.open(QIODevice::ReadOnly));
+        const QByteArray pdfData = pdfFile.readAll();
+        QVERIFY(pdfData.contains("/Count 3"));
+        QStringList boxes;
+        auto it = QRegularExpression(QStringLiteral("/MediaBox \\[([^\\]]*)\\]"))
+                      .globalMatch(QString::fromLatin1(pdfData));
+        while (it.hasNext())
+            boxes << it.next().captured(1).simplified();
+        QCOMPARE(boxes.size(), 3);
+        QVERIFY2(boxes.contains(QStringLiteral("0 0 300.000000 150.000000")),
+                 qPrintable(boxes.join(u'|')));
+        QVERIFY2(boxes.contains(QStringLiteral("0 0 72.000000 72.000000")),
+                 qPrintable(boxes.join(u'|')));
+        QVERIFY(!exportLists({&list, &wide}, dir.filePath(QStringLiteral("two.svg"))).isEmpty());
+        QVERIFY(!exportLists({}, pdf).isEmpty());
+    }
+
+    // Veusz ExportDialog: file names for each page, and lists of pages
+    void exportNamesAndPages() {
+        const QString t = QStringLiteral("a_%PAGE00%_%PAGE%_%PAGE000%_%PAGENAME%.png");
+        QCOMPARE(exportFileName(t, 3, QStringLiteral("pg")), QStringLiteral("a_03_3_003_pg.png"));
+        QCOMPARE(exportFileName(t, 12, QStringLiteral("x")), QStringLiteral("a_12_12_012_x.png"));
+        QCOMPARE(exportFileName(t, 0, QString()), QStringLiteral("a_none_none_none_none.png"));
+        QVERIFY(hasPagePlaceholder(t));
+        QVERIFY(!hasPagePlaceholder(QStringLiteral("a.png")));
+
+        QString error;
+        const std::vector<int> visible{0, 1, 2, 3};
+        QCOMPARE(*parsePageList(QStringLiteral("1-2, 4"), 5, visible, error),
+                 (std::vector<int>{0, 1, 3}));
+        // (pages hidden or not there are left out, as in Veusz)
+        QCOMPARE(*parsePageList(QStringLiteral("4,5, 9"), 5, visible, error),
+                 (std::vector<int>{3}));
+        QVERIFY(parsePageList(QStringLiteral("2-1"), 5, visible, error)->empty());
+        QVERIFY(!parsePageList(QStringLiteral("1,x"), 5, visible, error));
+        QCOMPARE(error, QStringLiteral("Error: invalid list of pages"));
     }
 
     // pages and graph frames as Veusz draws them
