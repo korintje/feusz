@@ -8,6 +8,7 @@
 #include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/importplugins.h"
 #include "core/linkedfile.h"
 #include "core/operations.h"
 #include "core/pyrepr.h"
@@ -210,6 +211,80 @@ private slots:
                                                "encoding='latin_1', linked=True, shape=(3, 2))")),
                  qPrintable(saved));
         QVERIFY(saved.contains(QStringLiteral("ImportFileND('n.dat', 'plain', linked=True)")));
+    }
+
+    // What the import dialog shows of plugins: their fields and previews
+    // (Veusz ImportPlugin.getPreview()); fields as the dialog passes
+    // them are saved in links as Veusz saves them (only those not false)
+    void importPluginPreviews() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        auto write = [&](const QString& name, const QByteArray& bytes) -> QString {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size())
+                return {}; // (the checks below then fail)
+            return tmp.filePath(name);
+        };
+        QStringList names;
+        for (const ImportPluginInfo& p : feusz::importPlugins())
+            names << p.name;
+        QCOMPARE(names, (QStringList{QStringLiteral("Numpy NPY import"),
+                                     QStringLiteral("Numpy NPZ import"), QStringLiteral("QDP import"),
+                                     QStringLiteral("Binary import"),
+                                     QStringLiteral("Gnuplot 2D data import plugin")}));
+        for (const QString& n : names)
+            QVERIFY(hasImportPlugin(n));
+
+        // a Fortran-ordered 2x2 array
+        QByteArray npy("\x93NUMPY\x01\x00", 8);
+        QByteArray header = "{'descr': '<f8', 'fortran_order': True, 'shape': (2, 2), }";
+        header.append(QByteArray(63 - header.size(), ' ')).append('\n');
+        npy.append(char(header.size())).append('\0').append(header);
+        for (double v : {1.0, 2.0, 3.5, 4.0})
+            npy.append(reinterpret_cast<const char*>(&v), sizeof v); // (little-endian hosts)
+        const QString npyFile = write(QStringLiteral("a.npy"), npy);
+        const QString utf8 = QStringLiteral("utf_8");
+        ImportPluginPreview p =
+            importPluginPreview(QStringLiteral("Numpy NPY import"), npyFile, utf8, {});
+        QVERIFY(p.ok);
+        QCOMPARE(p.text, QStringLiteral("Array shape: (2, 2)\nArray datatype: <f8 (float64)\n"
+                                        "[[1. 3.5]\n [2. 4.]]"));
+        p = importPluginPreview(QStringLiteral("Numpy NPZ import"), npyFile, utf8, {});
+        QCOMPARE(p.text, QStringLiteral("Not an NPZ file"));
+        QVERIFY(!p.ok);
+        const QString junk = write(QStringLiteral("junk.npy"), "junk");
+        p = importPluginPreview(QStringLiteral("Numpy NPY import"), junk, utf8, {});
+        QCOMPARE(p.text, QStringLiteral("Cannot read file"));
+        QVERIFY(!p.ok);
+
+        // binary: a hex dump
+        const QString bin = write(QStringLiteral("x.bin"), QByteArray("AB\0", 3));
+        p = importPluginPreview(QStringLiteral("Binary import"), bin, utf8, {});
+        QVERIFY(p.ok);
+        QCOMPARE(p.text, QStringLiteral("File length: 3 bytes\n0000  41 42 00   AB."));
+        // text plugins: the text
+        const QString qdp = write(QStringLiteral("a.qdp"), "1 2\n");
+        p = importPluginPreview(QStringLiteral("QDP import"), qdp, utf8, {});
+        QVERIFY(p.ok);
+        QCOMPARE(p.text, QStringLiteral("1 2\n"));
+
+        Document doc;
+        CommandInterface ci(doc);
+        CommandInterface::FilePluginImport args;
+        args.linked = true;
+        args.fields = {{QStringLiteral("name"), QStringLiteral("b")},
+                       {QStringLiteral("datatype"), QStringLiteral("uint8")},
+                       {QStringLiteral("endian"), QStringLiteral("little")},
+                       {QStringLiteral("offset"), 0},
+                       {QStringLiteral("length"), -1}};
+        QCOMPARE(ci.ImportFilePlugin(QStringLiteral("Binary import"), bin, args),
+                 QStringList{QStringLiteral("b")});
+        QCOMPARE(oneD(doc, QStringLiteral("b"))->data(), (Column{65, 66, 0}));
+        const QString saved = dataSaveText(doc, tmp.path());
+        QVERIFY2(saved.contains(QStringLiteral(
+                     "ImportFilePlugin('Binary import', 'x.bin', datatype='uint8', "
+                     "endian='little', length=-1, linked=True, name='b')\n")),
+                 qPrintable(saved));
     }
 
     // Veusz' bundled import plugins, read natively (importplugins.h)

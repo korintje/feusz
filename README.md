@@ -18,7 +18,7 @@ runtime.
 > Python programs, and a GUI shell exist (clicking the page selects the
 > widget drawn there; graphs, labels, shapes, lines, keys and axes are
 > moved and resized by dragging, as are pages, and 3D scenes rotated;
-> pages can be zoomed and paged through; text, CSV, 2D and nD files are imported
+> pages can be zoomed and paged through; text, CSV, 2D, nD and plugin-read files are imported
 > with a dialog). Rendering has begun: pages
 > are drawn into display lists, shown in the GUI and exported to PDF,
 > SVG and bitmaps; so far pages, grids, graph frames, text, numeric

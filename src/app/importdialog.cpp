@@ -5,6 +5,7 @@
 #include "core/dataset.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/importplugins.h"
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/readcsv.h"
@@ -22,6 +23,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -630,6 +632,216 @@ private:
     QComboBox* m_shape;
 };
 
+// Veusz dialog_plugin.ImportTabPlugins: a plugin chosen, with controls
+// for its fields (Veusz Field.makeControl()); results and problems are
+// shown in the preview
+class PluginTab final : public ImportTab {
+public:
+    explicit PluginTab(QWidget* parent) : ImportTab(parent) {
+        setObjectName(QStringLiteral("PluginTab"));
+        m_plugin = new QComboBox(this);
+        m_plugin->setObjectName(QStringLiteral("Plugin"));
+        QStringList names;
+        for (const ImportPluginInfo& p : importPlugins())
+            names << p.name;
+        names.sort();
+        m_plugin->addItems(names);
+        m_description = new QLabel(this);
+        m_description->setObjectName(QStringLiteral("PluginDescription"));
+        m_description->setWordWrap(true);
+        m_fields = new QWidget(this);
+        m_fieldsLayout = new QGridLayout(m_fields);
+        m_fieldsLayout->setContentsMargins(0, 0, 0, 0);
+        m_preview = new QPlainTextEdit(this);
+        m_preview->setObjectName(QStringLiteral("Preview"));
+        m_preview->setReadOnly(true);
+        m_preview->setLineWrapMode(QPlainTextEdit::NoWrap);
+
+        auto* top = new QHBoxLayout;
+        auto* label = new QLabel(tr("&Plugin"), this);
+        label->setBuddy(m_plugin);
+        top->addWidget(label);
+        top->addWidget(m_plugin, 1);
+        auto* layout = new QVBoxLayout(this);
+        layout->addLayout(top);
+        layout->addWidget(m_description);
+        layout->addWidget(m_fields);
+        layout->addWidget(m_preview, 1);
+        connect(m_plugin, &QComboBox::currentIndexChanged, this, [this] { pluginChanged(); });
+        pluginChanged();
+    }
+
+    QStringList fileTypes() const override {
+        QStringList types;
+        for (const ImportPluginInfo& p : importPlugins())
+            types << p.extensions;
+        return types;
+    }
+    void useFileType(const QString& ext) override {
+        // (the last plugin reading it)
+        for (const ImportPluginInfo& p : importPlugins())
+            if (p.extensions.contains(ext))
+                m_plugin->setCurrentText(p.name);
+    }
+    void reset() override {
+        // (Veusz keeps the plugin and its fields)
+    }
+    bool preview(const QString& filename, const QString& encoding) override {
+        // Veusz doPreview()
+        const QFileInfo info(filename);
+        const ImportPluginInfo* p = plugin();
+        if (!info.isFile() || !info.isReadable() || !p) {
+            m_preview->setPlainText(QString());
+            return false;
+        }
+        const ImportPluginPreview r = importPluginPreview(p->name, filename, encoding, values());
+        m_preview->setPlainText(r.text);
+        return r.ok;
+    }
+    QStringList import(CommandInterface& ci, const Args& a) override {
+        // Veusz doImport()
+        CommandInterface::FilePluginImport args;
+        args.prefix = a.prefix;
+        args.suffix = a.suffix;
+        args.encoding = a.encoding;
+        args.linked = a.linked;
+        args.fields = values();
+        const QStringList names = ci.ImportFilePlugin(m_plugin->currentText(), a.filename, args);
+        return QStringList{tr("Imported data for datasets:")} + descriptions(ci.document(), names);
+    }
+    void showResult(const QStringList& lines) override {
+        m_preview->setPlainText(lines.join(QLatin1Char('\n')));
+    }
+    void showError(const QString& message) override { m_preview->setPlainText(message); }
+
+    // the fields' values, as passed to the plugin
+    QVariantMap values() const {
+        QVariantMap v;
+        const ImportPluginInfo* p = plugin();
+        if (!p)
+            return v;
+        for (size_t i = 0; i < p->fields.size() && i < m_controls.size(); ++i) {
+            const ImportPluginField& f = p->fields[i];
+            QWidget* c = m_controls[i];
+            QVariant value;
+            switch (f.kind) {
+            case ImportPluginField::Kind::Text:
+                value = static_cast<QLineEdit*>(c)->text();
+                break;
+            case ImportPluginField::Kind::TextMulti: {
+                // (one a line)
+                QVariantList items;
+                for (const QString& line :
+                     static_cast<QPlainTextEdit*>(c)->toPlainText().split(QLatin1Char('\n')))
+                    items << line;
+                value = QVariant::fromValue(PyTuple{items});
+                break;
+            }
+            case ImportPluginField::Kind::Bool:
+                value = static_cast<QCheckBox*>(c)->isChecked();
+                break;
+            case ImportPluginField::Kind::Int:
+                value = static_cast<QSpinBox*>(c)->value();
+                break;
+            case ImportPluginField::Kind::Float: {
+                bool ok = false;
+                const double d = QLocale::c().toDouble(static_cast<QLineEdit*>(c)->text(), &ok);
+                value = ok ? d : f.defaultValue.toDouble();
+                break;
+            }
+            case ImportPluginField::Kind::Combo:
+                value = static_cast<QComboBox*>(c)->currentText();
+                break;
+            }
+            v.insert(f.name, value);
+        }
+        return v;
+    }
+
+private:
+    const ImportPluginInfo* plugin() const {
+        for (const ImportPluginInfo& p : importPlugins())
+            if (p.name == m_plugin->currentText())
+                return &p;
+        return nullptr;
+    }
+
+    // Veusz pluginChanged(): controls for the plugin's fields
+    void pluginChanged() {
+        for (QWidget* w : m_fields->findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
+            delete w;
+        m_controls.clear();
+        const ImportPluginInfo* p = plugin();
+        if (!p)
+            return;
+        int row = 0;
+        for (const ImportPluginField& f : p->fields) {
+            QWidget* c = nullptr;
+            switch (f.kind) {
+            case ImportPluginField::Kind::Text:
+                c = new QLineEdit(f.defaultValue.toString(), m_fields);
+                break;
+            case ImportPluginField::Kind::TextMulti: {
+                auto* e = new QPlainTextEdit(m_fields);
+                QStringList lines;
+                for (const QVariant& item : f.defaultValue.value<PyTuple>().items)
+                    lines << item.toString();
+                e->setPlainText(lines.join(QLatin1Char('\n')));
+                e->setToolTip(tr("One item a line"));
+                e->setMaximumHeight(e->fontMetrics().lineSpacing() * 4 + 12);
+                c = e;
+                break;
+            }
+            case ImportPluginField::Kind::Bool: {
+                auto* b = new QCheckBox(m_fields);
+                b->setChecked(f.defaultValue.toBool());
+                c = b;
+                break;
+            }
+            case ImportPluginField::Kind::Int: {
+                auto* s = new QSpinBox(m_fields);
+                s->setRange(f.minimum, f.maximum);
+                s->setValue(f.defaultValue.toInt());
+                c = s;
+                break;
+            }
+            case ImportPluginField::Kind::Float: {
+                auto* e = new QLineEdit(QString::number(f.defaultValue.toDouble()), m_fields);
+                auto* v = new QDoubleValidator(e);
+                v->setLocale(QLocale::c());
+                e->setValidator(v);
+                c = e;
+                break;
+            }
+            case ImportPluginField::Kind::Combo: {
+                auto* b = new QComboBox(m_fields);
+                b->addItems(f.items);
+                b->setCurrentText(f.defaultValue.toString());
+                c = b;
+                break;
+            }
+            }
+            c->setObjectName(f.name);
+            auto* label = new QLabel(f.descr, m_fields);
+            label->setBuddy(c);
+            m_fieldsLayout->addWidget(label, row, 0);
+            m_fieldsLayout->addWidget(c, row, 1);
+            m_controls.push_back(c);
+            ++row;
+        }
+        m_description->setText(
+            QStringLiteral("%1 (%2)\n%3").arg(p->name, p->author, p->description));
+        Q_EMIT previewChanged();
+    }
+
+    QComboBox* m_plugin;
+    QLabel* m_description;
+    QWidget* m_fields;
+    QGridLayout* m_fieldsLayout;
+    std::vector<QWidget*> m_controls;
+    QPlainTextEdit* m_preview;
+};
+
 } // namespace
 
 void ImportTab::showError(const QString& message) {
@@ -702,6 +914,7 @@ ImportDialog::ImportDialog(Document* doc, QWidget* parent)
     m_tabs->addTab(new CsvTab(m_tabs), tr("CS&V"));
     m_tabs->addTab(new TwoDTab(m_tabs), tr("&2D"));
     m_tabs->addTab(new NDTab(m_tabs), tr("&ND"));
+    m_tabs->addTab(new PluginTab(m_tabs), tr("Plugins"));
 
     m_linked = new QCheckBox(tr("&Link datasets to file"), this);
     m_linked->setObjectName(QStringLiteral("Linked"));
@@ -793,11 +1006,15 @@ void ImportDialog::guessTab() {
         name = name.left(name.lastIndexOf(QLatin1Char('.')));
         ext = QFileInfo(name).suffix().toLower();
     }
+    ext.prepend(QLatin1Char('.'));
+    int found = -1;
     for (int i = 0; i < m_tabs->count(); ++i)
-        if (static_cast<ImportTab*>(m_tabs->widget(i))
-                ->fileTypes()
-                .contains(QLatin1Char('.') + ext))
-            m_tabs->setCurrentIndex(i);
+        if (static_cast<ImportTab*>(m_tabs->widget(i))->fileTypes().contains(ext))
+            found = i;
+    if (found >= 0) {
+        m_tabs->setCurrentIndex(found);
+        static_cast<ImportTab*>(m_tabs->widget(found))->useFileType(ext);
+    }
 }
 
 void ImportDialog::browse() {
