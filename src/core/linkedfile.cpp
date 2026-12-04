@@ -92,11 +92,11 @@ QString relativeFilePath(const QString& filename, const QString& dir) {
     return out.join(QLatin1Char('/'));
 }
 
-QString readTextFile(const QString& filename, const QString& encoding) {
+QString readTextFile(const QString& filename, const QString& encoding, qint64 maxBytes) {
     QFile f(filename);
     if (!f.open(QIODevice::ReadOnly))
         throw Error(QStringLiteral("Cannot read file '%1': %2").arg(filename, f.errorString()));
-    const QByteArray bytes = f.readAll();
+    const QByteArray bytes = maxBytes >= 0 ? f.read(maxBytes) : f.readAll();
 
     // Python codec names (case and '-'/'_' insensitive)
     const QString enc = encoding.toLower().replace(QLatin1Char('-'), QLatin1Char('_'));

@@ -5,6 +5,7 @@ add_library(feusz_gui STATIC
     propertyeditor.h propertyeditor.cpp
     pageview.h pageview.cpp
     databrowser.h databrowser.cpp
+    importdialog.h importdialog.cpp
     settingicons.h settingicons.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
