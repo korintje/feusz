@@ -176,9 +176,15 @@ public:
                              const File2DImport& args);
     // ImportFileND(filename, dataset, shape, transpose, mode, csvdelimiter,
     // csvtextdelimiter, csvlocale, prefix, suffix, encoding, linked); as
-    // in Veusz, shape and encoding are not used.
+    // in Veusz, shape and encoding are not used, unless `useShape` is set,
+    // as by Veusz' import dialog (dialog_nd.py), which also saves them in
+    // the link.
+    struct FileNDImport : FileMatrixImport {
+        QVariant shape; // None or a sequence of sizes
+        bool useShape = false;
+    };
     QStringList ImportFileND(const QString& filename, const QString& dataset,
-                             const FileMatrixImport& args);
+                             const FileNDImport& args);
 
     // ImportFilePlugin(plugin, filename, linked, encoding, prefix, suffix,
     // renames, **fields) for the plugins Feusz reads (importplugins.h)

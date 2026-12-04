@@ -48,15 +48,24 @@ public:
     virtual void reset() = 0;
     // Veusz doPreview(): shows the file; whether it may be imported
     virtual bool preview(const QString& filename, const QString& encoding) = 0;
-    // Veusz doImport(): returns the names of the datasets read (throws
-    // feusz::Error); `notes` gets lines to show before them
-    virtual QStringList import(CommandInterface& ci, const Args& args, QStringList& notes) = 0;
+    // Veusz doImport(): imports, returning the lines to show (throws
+    // feusz::Error)
+    virtual QStringList import(CommandInterface& ci, const Args& args) = 0;
     // shows the result (Veusz: in the tab's preview)
     virtual void showResult(const QStringList& lines) = 0;
+    // shows an import's error (Veusz: a message box, or in the preview)
+    virtual void showError(const QString& message);
 
 signals:
     // an option the preview depends on changed
     void previewChanged();
+
+protected:
+    // "name: description" for each dataset, in the order given
+    static QStringList descriptions(const Document& doc, const QStringList& names);
+    // Veusz retnDatasetInfo(): the datasets read, sorted, and whether
+    // they were linked
+    static QStringList datasetInfo(const Document& doc, QStringList names, const Args& args);
 };
 
 class ImportDialog : public QDialog {
@@ -85,7 +94,6 @@ private:
     // Veusz getPrefixSuffix()
     QString substituted(const QString& text) const;
 
-    Document* m_doc;
     std::unique_ptr<CommandInterface> m_ci;
     QComboBox* m_file;
     QComboBox* m_encoding;
