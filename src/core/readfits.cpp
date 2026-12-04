@@ -356,6 +356,29 @@ std::vector<TableColumn> tableColumns(const QByteArray& file, const Hdu& h) {
 
 using Options = QVariantMap;
 
+// Veusz hduVeuszAttrs(): VEUSZ header keywords "[COLUMN:] KEY=VALUE"
+std::pair<Options, std::map<QString, Options>> hduVeuszAttrs(const Hdu& hdu) {
+    static const QRegularExpression re(
+        QStringLiteral("^(?:([a-zA-Z0-9_]+)[ ]*:)?[ ]*([a-zA-Z0-9_]+)[ ]*=[ ]*(.*)$"));
+    Options attrs;
+    std::map<QString, Options> colattrs;
+    for (const Card& c : hdu.cards) {
+        if (c.keyword.toLower() != QLatin1String("veusz") ||
+            c.value.metaType().id() != QMetaType::QString)
+            continue;
+        const auto m = re.match(c.value.toString());
+        if (!m.hasMatch())
+            continue;
+        const QString col = m.captured(1).toLower(), key = m.captured(2).toLower();
+        const QVariant val = literalOrText(m.captured(3).trimmed());
+        if (!col.isEmpty())
+            colattrs[col][key] = val;
+        else
+            attrs[key] = val;
+    }
+    return {attrs, colattrs};
+}
+
 class FitsImport {
 public:
     FitsImport(const QByteArray& file, const FitsImportParams& params)
@@ -388,28 +411,6 @@ public:
     }
 
 private:
-    // Veusz hduVeuszAttrs(): VEUSZ header keywords "[COLUMN:] KEY=VALUE"
-    std::pair<Options, std::map<QString, Options>> veuszAttrs(const Hdu& hdu) const {
-        static const QRegularExpression re(
-            QStringLiteral("^(?:([a-zA-Z0-9_]+)[ ]*:)?[ ]*([a-zA-Z0-9_]+)[ ]*=[ ]*(.*)$"));
-        Options attrs;
-        std::map<QString, Options> colattrs;
-        for (const Card& c : hdu.cards) {
-            if (c.keyword.toLower() != QLatin1String("veusz") ||
-                c.value.metaType().id() != QMetaType::QString)
-                continue;
-            const auto m = re.match(c.value.toString());
-            if (!m.hasMatch())
-                continue;
-            const QString col = m.captured(1).toLower(), key = m.captured(2).toLower();
-            const QVariant val = literalOrText(m.captured(3).trimmed());
-            if (!col.isEmpty())
-                colattrs[col][key] = val;
-            else
-                attrs[key] = val;
-        }
-        return {attrs, colattrs};
-    }
 
     // Veusz getImageWCS()
     void imageWCS(const Hdu& hdu, const QString& dsname, Options& attr) const {
@@ -456,7 +457,7 @@ private:
 
     void readTableColumn(const Hdu& hdu, const QString& dsname) {
         const QString colname = dsname.section(QLatin1Char('/'), -1).trimmed().toLower();
-        auto [attr, colattr] = veuszAttrs(hdu);
+        auto [attr, colattr] = hduVeuszAttrs(hdu);
         if (auto it = colattr.find(colname); it != colattr.end())
             attr.insert(it->second);
         for (TableColumn& c : tableColumns(m_file, hdu))
@@ -473,7 +474,7 @@ private:
             auto data = imageData(m_file, hdu);
             if (!data)
                 return;
-            Options attr = veuszAttrs(hdu).first;
+            Options attr = hduVeuszAttrs(hdu).first;
             imageWCS(hdu, dsname, attr);
             m_import.add(std::move(*data), attr, dsname);
         } else if (hdu.isTable()) {
@@ -495,6 +496,86 @@ private:
 ImportedDatasets importFits(const QString& filename, const FitsImportParams& params) {
     const QByteArray file = readFile(filename);
     return FitsImport(file, params).run();
+}
+
+namespace {
+
+// Veusz convertFITSDataFormat(): "numeric", "text" or "invalid" for a
+// TFORM code, and the number of values in each row
+std::pair<QString, qsizetype> fitsDataFormat(const QString& format) {
+    static const QRegularExpression re(
+        QStringLiteral("^([0-9]*)([A-Za-z])([0-9]*)(\\.[0-9]+)?$"));
+    const auto m = re.match(format);
+    if (!m.hasMatch())
+        return {QStringLiteral("invalid"), 1};
+    bool ok = false;
+    qsizetype n = m.captured(1).toLongLong(&ok);
+    if (!ok)
+        n = 1;
+    const QString code = m.captured(2).toUpper();
+    if (code == QLatin1String("A") && m.captured(3).isEmpty())
+        return {QStringLiteral("text"), 1}; // (one text a row)
+    if (QStringLiteral("LXBIJKED").contains(code))
+        return {QStringLiteral("numeric"), n};
+    return {QStringLiteral("invalid"), n};
+}
+
+} // namespace
+
+ImportTreeNode fitsTree(const QString& filename) {
+    // Veusz dialog_fits.constructTree()
+    const std::vector<Hdu> hdus = readHdus(readFile(filename));
+    const QStringList names = hduNames(hdus);
+    ImportTreeNode root;
+    root.name = root.fullName = QStringLiteral("/");
+    for (size_t i = 0; i < hdus.size(); ++i) {
+        const Hdu& hdu = hdus[i];
+        const QString name = names[qsizetype(i)];
+        ImportTreeNode node;
+        node.name = QStringLiteral("%1 [%2]").arg(name).arg(i);
+        node.fullName = QLatin1Char('/') + name;
+        const auto [attrs, colattrs] = hduVeuszAttrs(hdu);
+        if (hdu.isImage()) {
+            // (astropy's shape: the last axis first)
+            if (hdu.naxis.empty()) {
+                node.type = ImportTreeNode::Type::Empty;
+            } else {
+                node.type = ImportTreeNode::Type::Data;
+                node.dataType = QStringLiteral("numeric");
+                node.rawType = hdu.get(QStringLiteral("BITPIX")).value_or(QVariant()).toString();
+                node.shape.assign(hdu.naxis.rbegin(), hdu.naxis.rend());
+                node.attrs = attrs;
+            }
+        } else if (hdu.isTable()) {
+            node.type = ImportTreeNode::Type::Table;
+            node.shape = {hdu.naxis.size() == 2 ? hdu.naxis[1] : 0};
+            const qsizetype fields = hdu.integer(QStringLiteral("TFIELDS"), 0);
+            for (qsizetype f = 1; f <= fields; ++f) {
+                ImportTreeNode col;
+                col.type = ImportTreeNode::Type::Data;
+                const auto text = [&](const char* key) {
+                    return hdu.get(QLatin1String(key) + QString::number(f))
+                        .value_or(QVariant())
+                        .toString();
+                };
+                col.name = text("TTYPE").toLower();
+                col.fullName = QStringLiteral("/%1/%2").arg(name, col.name);
+                col.rawType = text("TFORM").trimmed();
+                const auto [type, len] = fitsDataFormat(col.rawType);
+                col.dataType = type;
+                col.shape = node.shape;
+                if (len != 1)
+                    col.shape.push_back(len);
+                if (const auto it = colattrs.find(col.name); it != colattrs.end())
+                    col.attrs = it->second;
+                node.children.push_back(std::move(col));
+            }
+        } else {
+            continue;
+        }
+        root.children.push_back(std::move(node));
+    }
+    return root;
 }
 
 QStringList fitsHduNames(const QString& filename) {
