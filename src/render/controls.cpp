@@ -5,6 +5,7 @@
 
 #include <QString>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -157,6 +158,63 @@ bool LineBox::changes(double current, const Value& v) {
     if (v.position) // numpy allclose(current, exact)
         return !(std::abs(current - v.exact) <= 1e-8 + 1e-5 * std::abs(v.exact));
     return std::abs(current - v.exact) > 1e-8;
+}
+
+int AxisBox::dragHandle(int handle, double pt) {
+    double* const ends[4] = {&minpos, &maxpos, &minzoom, &maxzoom};
+    *ends[handle] = pt;
+    if (minpos > maxpos) {
+        std::swap(minpos, maxpos);
+        if (handle < 2)
+            handle = 1 - handle;
+    }
+    clip();
+    return handle;
+}
+
+void AxisBox::dragLine(double pt) {
+    axispos = pt;
+    clip();
+}
+
+void AxisBox::clip() {
+    if (horizontal) {
+        minpos = std::max(minpos, maxposn.left());
+        maxpos = std::min(maxpos, maxposn.right());
+        axispos = std::clamp(axispos, maxposn.top(), std::max(maxposn.top(), maxposn.bottom()));
+    } else {
+        minpos = std::max(minpos, maxposn.top());
+        maxpos = std::min(maxpos, maxposn.bottom());
+        axispos = std::clamp(axispos, maxposn.left(), std::max(maxposn.left(), maxposn.right()));
+    }
+}
+
+AxisBox::Fractions AxisBox::fractions() const {
+    // along: from the left, or the bottom; across: from the bottom, or
+    // the left
+    const QRectF& p = maxposn;
+    const double a1 = horizontal ? p.left() : p.bottom(), a2 = horizontal ? p.right() : p.top();
+    const double b1 = horizontal ? p.bottom() : p.left(), b2 = horizontal ? p.top() : p.right();
+    double lo = std::abs((minpos - a1) / (a2 - a1));
+    double hi = std::abs((maxpos - a1) / (a2 - a1));
+    if (lo > hi)
+        std::swap(lo, hi);
+    return {lo, hi, std::abs((axispos - b1) / (b2 - b1))};
+}
+
+AxisBox::Range AxisBox::range(double pixel) const {
+    double c1 = inverse(minzoom), c2 = inverse(maxzoom);
+    double d1 = inverse(minzoom + pixel), d2 = inverse(maxzoom - pixel);
+    if (c1 > c2) {
+        std::swap(c1, c2);
+        std::swap(d1, d2);
+    }
+    return {c1, c2, roundNear(c1, d1), roundNear(c2, d2)};
+}
+
+int AxisBox::resetSetting(int handle) const {
+    const int reset = handle == 2 ? 0 : 1;
+    return inverse(minzoom) > inverse(maxzoom) ? 1 - reset : reset;
 }
 
 QPointF KeyBox::place(const QString& h, const QString& v) const {

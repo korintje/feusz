@@ -97,6 +97,50 @@ struct LineBox : Placement {
     static bool changes(double current, const Value& v);
 };
 
+// Veusz ControlAxisLine: an axis' ends (moved within its graph), its
+// position across (moved by the line) and the ends of its range (zoomed
+// by handles beside the line)
+struct AxisBox {
+    QString path;
+    bool horizontal = true;
+    QRectF maxposn; // its graph's bounds (Veusz maxposn)
+    // along the axis (minpos < maxpos), across it
+    double minpos = 0, maxpos = 0, axispos = 0;
+    double minorig = 0, maxorig = 0, axisorig = 0;
+    // the range's ends (zoom handles), along the axis
+    double minzoom = 0, maxzoom = 0;
+    // whether the range may be zoomed: page coordinates back to values
+    // (Veusz plotterToGraphCoords(); only for linear and log axes)
+    bool zoomable = false;
+    AxisInverse inverse;
+
+    // Veusz updateFromCorner(): handle 0 and 1 (the ends), 2 and 3 (the
+    // range's ends) dragged to `pt` along the axis; ends that cross swap
+    // (returns the handle dragged from now on)
+    int dragHandle(int handle, double pt);
+    // Veusz doLineUpdate(): the line dragged across to `pt`
+    void dragLine(double pt);
+    // Veusz _GraphAxisLine.updatePos() _clip(): the ends within the graph
+    void clip();
+    bool zoomed() const { return minzoom != minorig || maxzoom != maxorig; }
+    bool moved() const { return minpos != minorig || maxpos != maxorig || axispos != axisorig; }
+    // Veusz Axis.updateControlItem(): lowerPosition, upperPosition and
+    // otherPosition for the ends and line
+    struct Fractions {
+        double lower = 0, upper = 1, other = 0;
+    };
+    Fractions fractions() const;
+    // ... and min and max for the range's ends, exact and rounded to the
+    // digits `pixel` (points) further changes (lowest first)
+    struct Range {
+        double min = 0, max = 0, minRounded = 0, maxRounded = 0;
+    };
+    Range range(double pixel) const;
+    // the setting double clicking range end handle 2 or 3 resets to
+    // "Auto": 0 min, 1 max (Veusz: swapped if the axis runs backwards)
+    int resetSetting(int handle) const;
+};
+
 // Veusz ControlKey: a key's box (points), dragged within its graph
 // `parent`; near the places Veusz aligns keys to it takes their names
 struct KeyBox {

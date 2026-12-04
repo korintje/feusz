@@ -627,6 +627,90 @@ private slots:
         QTRY_VERIFY(std::abs(view->lineBoxes()[0].p1.x() - (line.p1.x() + cm)) < 2);
     }
 
+    // Veusz ControlAxisLine: an axis' ends and line move it, the handles
+    // beside it zoom it, a double click on one resets that end
+    void dragAxis() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("axis.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=True)\nTo('graph1')\n"
+                    "Set('x/min', 0.)\nSet('x/max', 10.)\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        QVERIFY(!view->axisBox());
+        emit view->widgetClicked(QStringLiteral("/page1/graph1/x"));
+        QTRY_COMPARE(view->selectedPath(), QStringLiteral("/page1/graph1/x"));
+        QVERIFY(view->axisBox());
+        const feusz::render::AxisBox axis = *view->axisBox();
+        QVERIFY(axis.horizontal && axis.zoomable);
+        const double len = axis.maxpos - axis.minpos;
+
+        auto value = [&](const QString& name) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/graph1/x/") + name)
+                        e = p->itemWidget(*it, 1);
+            if (auto* l = qobject_cast<QLineEdit*>(e))
+                return l->text();
+            if (auto* s = qobject_cast<QSlider*>(e))
+                return QString::number(s->value());
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        auto drag = [&](QPointF from, QPointF to) {
+            QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+            QTest::mouseMove(view, view->viewPos(to).toPoint());
+            QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(to).toPoint());
+        };
+        auto near = [&](const char* name, double expected, double tol) {
+            bool ok = false;
+            const double v = value(QLatin1String(name)).toDouble(&ok);
+            if (!ok || std::abs(v - expected) > tol)
+                qWarning() << name << value(QLatin1String(name));
+            return ok && std::abs(v - expected) <= tol;
+        };
+
+        // the left end, a quarter along: lowerPosition
+        drag(view->axisHandle(axis, 0), view->axisHandle(axis, 0) + QPointF(len / 4, 0));
+        QTRY_VERIFY(near("lowerPosition", 0.25, 0.006));
+        QVERIFY(near("upperPosition", 1, 0));
+        QAction* undo = action(&w, QStringLiteral("&Undo adjust axis"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_VERIFY(near("lowerPosition", 0, 0));
+
+        // the line, half the graph up: otherPosition
+        const QPointF mid((axis.minpos + axis.maxpos) / 2, axis.axispos);
+        drag(mid, mid - QPointF(0, axis.maxposn.height() / 2));
+        QTRY_VERIFY(near("otherPosition", 0.5, 0.006));
+        undo->trigger();
+        QTRY_VERIFY(near("otherPosition", 0, 0));
+
+        // the range's left end, a tenth along: min is about 1
+        drag(view->axisHandle(axis, 2), view->axisHandle(axis, 2) + QPointF(len / 10, 0));
+        QTRY_VERIFY(near("min", 1, 0.05));
+        QCOMPARE(value(QStringLiteral("max")), QStringLiteral("10"));
+        // a double click on it: Auto
+        const auto zoomed = *view->axisBox();
+        QTest::mouseDClick(view, Qt::LeftButton, {},
+                           view->viewPos(view->axisHandle(zoomed, 2)).toPoint());
+        QTRY_COMPARE(value(QStringLiteral("min")), QStringLiteral("Auto"));
+        QAction* undoReset = action(&w, QStringLiteral("&Undo reset axis"));
+        QVERIFY(undoReset);
+    }
+
     // Veusz controls FloatSlider and Notes
     void sliderAndNotes() {
         QTemporaryDir tmp;

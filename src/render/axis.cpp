@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/axis.h"
 
-#include "render/axisticks.h"
-#include "render/clip.h"
-#include "render/numberformat.h"
-#include "render/style.h"
-#include "render/text.h"
-
 #include "core/document.h"
 #include "core/error.h"
 #include "core/expression.h"
 #include "core/setting.h"
 #include "core/widget.h"
+#include "render/axisticks.h"
+#include "render/clip.h"
+#include "render/numberformat.h"
+#include "render/style.h"
+#include "render/text.h"
 
 #include <QRegularExpression>
 
@@ -35,11 +34,14 @@ const SettingsGroup& group(const Widget& w, const QString& name) {
 } // namespace
 
 std::optional<std::pair<double, double>> autoRangeFracs(const QString& rng) {
-    static const QRegularExpression plusminus(QStringLiteral(R"(^\s*([+-][0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
+    static const QRegularExpression plusminus(
+        QStringLiteral(R"(^\s*([+-][0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
     static const QRegularExpression percrange(
         QStringLiteral(R"(^\s*(-?[0-9]+(?:\.[0-9]+)?)\s*-\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
-    static const QRegularExpression lower(QStringLiteral(R"(^\s*<\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
-    static const QRegularExpression upper(QStringLiteral(R"(^\s*>\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
+    static const QRegularExpression lower(
+        QStringLiteral(R"(^\s*<\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
+    static const QRegularExpression upper(
+        QStringLiteral(R"(^\s*>\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$)"));
     if (auto m = plusminus.match(rng); m.hasMatch()) {
         const double v = m.captured(1).toDouble() * 0.01;
         return std::pair{v, v};
@@ -89,13 +91,14 @@ enum class SolveError { None, Function, Axis };
 // wide range of t, then by bisection
 Vec solveFunction(const std::function<Vec(const Vec&)>& fn, const Vec& vals,
                   std::optional<double> mint, std::optional<double> maxt, SolveError& err) {
-    static const Vec all{
-        -1e90, -1e70, -1e50, -1e40, -1e30, -1e20, -1e10, -1e8,  -1e6,  -1e5,  -1e4,  -1e3,
-        -1e2,  -1e1,  -4e0,  -2e0,  -1e0,  -1e-1, -1e-2, -1e-3, -1e-4, -1e-6, -1e-8, -1e-10,
-        -1e-12, -1e-14, -1e-18, -1e-22, -1e-26, -1e-30, -1e-34, -1e-40, -1e-50, -1e-70, -1e-90, 0,
-        1e-90, 1e-70, 1e-50, 1e-40, 1e-34, 1e-30, 1e-26, 1e-22, 1e-18, 1e-14, 1e-12, 1e-10,
-        1e-8,  1e-6,  1e-4,  1e-3,  1e-2,  1e-1,  1e0,   2e0,   4e0,   1e1,   1e2,   1e3,
-        1e4,   1e5,   1e6,   1e8,   1e10,  1e20,  1e30,  1e40,  1e50,  1e70,  1e90};
+    static const Vec all{-1e90,  -1e70,  -1e50,  -1e40,  -1e30,  -1e20,  -1e10,  -1e8,   -1e6,
+                         -1e5,   -1e4,   -1e3,   -1e2,   -1e1,   -4e0,   -2e0,   -1e0,   -1e-1,
+                         -1e-2,  -1e-3,  -1e-4,  -1e-6,  -1e-8,  -1e-10, -1e-12, -1e-14, -1e-18,
+                         -1e-22, -1e-26, -1e-30, -1e-34, -1e-40, -1e-50, -1e-70, -1e-90, 0,
+                         1e-90,  1e-70,  1e-50,  1e-40,  1e-34,  1e-30,  1e-26,  1e-22,  1e-18,
+                         1e-14,  1e-12,  1e-10,  1e-8,   1e-6,   1e-4,   1e-3,   1e-2,   1e-1,
+                         1e0,    2e0,    4e0,    1e1,    1e2,    1e3,    1e4,    1e5,    1e6,
+                         1e8,    1e10,   1e20,   1e30,   1e40,   1e50,   1e70,   1e90};
     err = SolveError::None;
     Vec xvals;
     if (mint)
@@ -218,7 +221,8 @@ Vec Axis::function(const Vec& t) const {
         return Vec(t.size(), std::nan(""));
     QStringList log;
     try {
-        Vec out = evaluator->evaluateFunction(m_ctx.document(), m_expr, QStringLiteral("t"), t, log);
+        Vec out =
+            evaluator->evaluateFunction(m_ctx.document(), m_expr, QStringLiteral("t"), t, log);
         if (out.size() == 1 && t.size() != 1)
             out.assign(t.size(), out[0]);
         return out;
@@ -241,7 +245,8 @@ std::optional<Vec> Axis::invertFunctionVals(const Vec& vals) const {
     if (!m_function || !functionValid())
         return std::nullopt;
     SolveError err;
-    Vec out = solveFunction([this](const Vec& t) { return function(t); }, vals, m_mint, m_maxt, err);
+    Vec out =
+        solveFunction([this](const Vec& t) { return function(t); }, vals, m_mint, m_maxt, err);
     if (err != SolveError::None)
         return std::nullopt;
     return out;
@@ -416,7 +421,9 @@ Axis::Axis(const Context& ctx, const Widget& widget) : m_ctx(ctx), m_w(widget) {
     setAutoRange(std::nullopt);
 }
 
-bool Axis::hidden() const { return settingBool(m_w.settings(), QStringLiteral("hide")); }
+bool Axis::hidden() const {
+    return settingBool(m_w.settings(), QStringLiteral("hide"));
+}
 
 QString Axis::unsupported() const {
     const SettingsGroup& s = m_w.settings();
@@ -596,8 +603,8 @@ void Axis::computeTicks(bool allowAuto) {
     const SettingsGroup& s = m_w.settings();
     const SettingsGroup& major = group(m_w, QStringLiteral("MajorTicks"));
     const SettingsGroup& minor = group(m_w, QStringLiteral("MinorTicks"));
-    const bool nexttick =
-        settingString(s, QStringLiteral("autoRange"), QStringLiteral("next-tick")) == QLatin1String("next-tick");
+    const bool nexttick = settingString(s, QStringLiteral("autoRange"),
+                                        QStringLiteral("next-tick")) == QLatin1String("next-tick");
     if (m_dateMode) {
         DateTicks t;
         t.minval = m_range[0];
@@ -614,19 +621,19 @@ void Axis::computeTicks(bool allowAuto) {
             m_autoformat = t.autoformat;
         }
     } else {
-    AxisTicks t;
-    t.minval = m_range[0];
-    t.maxval = m_range[1];
-    t.numticks = int(settingNumber(major, QStringLiteral("number"), 6));
-    t.numminorticks = int(settingNumber(minor, QStringLiteral("number"), 20));
-    t.extendmin = nexttick && m_minAuto && allowAuto;
-    t.extendmax = nexttick && m_maxAuto && allowAuto;
-    t.logaxis = m_log;
-    t.compute();
-    m_range = {t.minval, t.maxval};
-    m_major = t.tickvals;
-    m_minor = t.minorticks;
-    m_autoformat = t.autoformat;
+        AxisTicks t;
+        t.minval = m_range[0];
+        t.maxval = m_range[1];
+        t.numticks = int(settingNumber(major, QStringLiteral("number"), 6));
+        t.numminorticks = int(settingNumber(minor, QStringLiteral("number"), 20));
+        t.extendmin = nexttick && m_minAuto && allowAuto;
+        t.extendmax = nexttick && m_maxAuto && allowAuto;
+        t.logaxis = m_log;
+        t.compute();
+        m_range = {t.minval, t.maxval};
+        m_major = t.tickvals;
+        m_minor = t.minorticks;
+        m_autoformat = t.autoformat;
     }
 
     auto manual = [&](const SettingsGroup& g, std::vector<double>& out) {
@@ -653,7 +660,8 @@ void Axis::updateLocation(const QRectF& b, std::optional<double> otherPosition) 
             p2 = m_posStops[*m_switch];
         }
     }
-    const double other = otherPosition.value_or(settingNumber(s, QStringLiteral("otherPosition"), 0));
+    const double other =
+        otherPosition.value_or(settingNumber(s, QStringLiteral("otherPosition"), 0));
     const double x1 = b.left(), y1 = b.top(), x2 = b.right(), y2 = b.bottom();
     const double dx = x2 - x1, dy = y2 - y1;
     if (m_horizontal) {
@@ -805,8 +813,8 @@ void Axis::drawLine(DisplayList& out) {
     }
     p1.push_back(m_posStops.back());
     p2.push_back(0.);
-    const double delta = m_horizontal ? m_bounds.right() - m_bounds.left()
-                                      : m_bounds.top() - m_bounds.bottom();
+    const double delta =
+        m_horizontal ? m_bounds.right() - m_bounds.left() : m_bounds.top() - m_bounds.bottom();
     const double minv = m_horizontal ? m_bounds.left() : m_bounds.bottom();
     for (double& v : p1)
         v = v * delta + minv;
@@ -843,7 +851,8 @@ void Axis::drawGrid(DisplayList& out, const QRectF& bounds, bool onTop) {
     const SettingsGroup& minor = group(m_w, QStringLiteral("MinorGridLines"));
     const bool majorHide = settingBool(major, QStringLiteral("hide"), true);
     const bool minorHide = settingBool(minor, QStringLiteral("hide"), true);
-    if (hidden() || (majorHide && minorHide) || settingBool(major, QStringLiteral("onTop")) != onTop)
+    if (hidden() || (majorHide && minorHide) ||
+        settingBool(major, QStringLiteral("onTop")) != onTop)
         return;
     updateLocation(bounds);
     computePlottedRange();
@@ -905,6 +914,26 @@ bool Axis::suppressText(const QRectF& parent, const std::optional<QRectF>& outer
            (other > 0.99 && std::abs(parent.top() - outer->top()) < height);
 }
 
+std::optional<AxisBox> Axis::controlBox(const QRectF& bounds) {
+    updateLocation(bounds);
+    if (hidden())
+        return std::nullopt;
+    computePlottedRange();
+    AxisBox b;
+    b.path = m_w.path();
+    b.horizontal = m_horizontal;
+    b.maxposn = bounds;
+    b.minpos = b.minorig = b.minzoom = std::min(m_parr1, m_parr2);
+    b.maxpos = b.maxorig = b.maxzoom = std::max(m_parr1, m_parr2);
+    b.axispos = b.axisorig = m_perp;
+    // graph values (not data: Veusz plotterToGraphCoords())
+    const double p0 = toPlotter(m_range[0]), p1 = toPlotter(m_range[1]);
+    b.inverse = {m_log, p0, p1, m_range[0], m_range[1]};
+    b.zoomable = !m_function && !m_broken && !m_haveTable && std::isfinite(p0) &&
+                 std::isfinite(p1) && p0 != p1 && (!m_log || (m_range[0] > 0 && m_range[1] > 0));
+    return b;
+}
+
 void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRectF>& outer) {
     updateLocation(bounds);
     if (hidden())
@@ -926,66 +955,66 @@ void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRec
     // the ticks and their labels (of each part of a broken axis, Veusz
     // AxisBroken._axisDraw())
     auto ticks = [&](const std::vector<double>& majorVals, const std::vector<double>& minorVals) {
-    std::vector<double> coords, minorCoords;
-    for (double v : majorVals)
-        coords.push_back(toPlotter(v));
-    for (double v : minorVals)
-        minorCoords.push_back(toPlotter(v));
-    m_deltaAxis = 0;
-    if (!settingBool(s, QStringLiteral("MinorTicks/hide")))
-        drawTicks(out, QStringLiteral("MinorTicks"), minorCoords, false);
-    if (!settingBool(s, QStringLiteral("MajorTicks/hide")))
-        drawTicks(out, QStringLiteral("MajorTicks"), coords, true);
-    suppress = suppressText(bounds, outer);
+        std::vector<double> coords, minorCoords;
+        for (double v : majorVals)
+            coords.push_back(toPlotter(v));
+        for (double v : minorVals)
+            minorCoords.push_back(toPlotter(v));
+        m_deltaAxis = 0;
+        if (!settingBool(s, QStringLiteral("MinorTicks/hide")))
+            drawTicks(out, QStringLiteral("MinorTicks"), minorCoords, false);
+        if (!settingBool(s, QStringLiteral("MajorTicks/hide")))
+            drawTicks(out, QStringLiteral("MajorTicks"), coords, true);
+        suppress = suppressText(bounds, outer);
 
-    // Veusz _drawTickLabels()
-    const SettingsGroup& tl = group(m_w, QStringLiteral("TickLabels"));
-    if (!settingBool(tl, QStringLiteral("hide")) && !suppress) {
-        const Font font = m_ctx.font(tl);
-        const QColor color = m_ctx.textColor(tl);
-        const TextMetrics& m = m_ctx.metrics();
-        const double spacing = m.leading(font) + m.descent(font);
-        int angle = settingString(tl, QStringLiteral("rotate"), QStringLiteral("0")).toInt();
-        if (!m_reflected && angle != 0)
-            angle = 360 - angle;
-        int ax = m_horizontal ? 0 : 1, ay = m_horizontal ? 1 : 0;
-        if (m_reflected) {
-            ax = -ax;
-            ay = -ay;
-        }
-        const double scale = settingNumber(tl, QStringLiteral("scale"), 1);
-        m_deltaAxis += m_ctx.distance(tl, QStringLiteral("offset"));
-        QString format = settingString(tl, QStringLiteral("format"), QStringLiteral("Auto"));
-        if (format.toLower() == QLatin1String("auto"))
-            format = m_autoformat;
-        const double perpposn = m_perp + sign * (m_deltaAxis + spacing);
-        double maxdim = 0;
-        std::vector<std::pair<double, QString>> ticklabels;
-        if (m_labelMode) {
-            for (const auto& [coord, text] : m_labels)
-                if (std::isfinite(coord) && m_range[0] <= coord && coord <= m_range[1])
-                    ticklabels.emplace_back(toPlotter(coord), text);
-        } else {
-            for (size_t i = 0; i < coords.size(); ++i)
-                ticklabels.emplace_back(
-                    coords[i], formatNumber(majorVals[i] * scale, format, m_ctx.decimalPoint()));
-        }
-        for (const auto& [parlposn, text] : ticklabels) {
-            const double x = m_horizontal ? parlposn : perpposn;
-            const double y = m_horizontal ? perpposn : parlposn;
-            TextRenderer r(m_ctx, font, color, x, y, text, ax, ay, angle);
-            if (outer) {
-                if (!m_horizontal)
-                    r.ensureInBox(-32767, 32767, outer->top(), outer->bottom(), true);
-                else
-                    r.ensureInBox(outer->left(), outer->right(), -32767, 32767, true);
+        // Veusz _drawTickLabels()
+        const SettingsGroup& tl = group(m_w, QStringLiteral("TickLabels"));
+        if (!settingBool(tl, QStringLiteral("hide")) && !suppress) {
+            const Font font = m_ctx.font(tl);
+            const QColor color = m_ctx.textColor(tl);
+            const TextMetrics& m = m_ctx.metrics();
+            const double spacing = m.leading(font) + m.descent(font);
+            int angle = settingString(tl, QStringLiteral("rotate"), QStringLiteral("0")).toInt();
+            if (!m_reflected && angle != 0)
+                angle = 360 - angle;
+            int ax = m_horizontal ? 0 : 1, ay = m_horizontal ? 1 : 0;
+            if (m_reflected) {
+                ax = -ax;
+                ay = -ay;
             }
-            const auto b = r.bounds();
-            maxdim = std::max(maxdim, m_horizontal ? b[3] - b[1] : b[2] - b[0]);
-            texts.push_back(std::move(r));
+            const double scale = settingNumber(tl, QStringLiteral("scale"), 1);
+            m_deltaAxis += m_ctx.distance(tl, QStringLiteral("offset"));
+            QString format = settingString(tl, QStringLiteral("format"), QStringLiteral("Auto"));
+            if (format.toLower() == QLatin1String("auto"))
+                format = m_autoformat;
+            const double perpposn = m_perp + sign * (m_deltaAxis + spacing);
+            double maxdim = 0;
+            std::vector<std::pair<double, QString>> ticklabels;
+            if (m_labelMode) {
+                for (const auto& [coord, text] : m_labels)
+                    if (std::isfinite(coord) && m_range[0] <= coord && coord <= m_range[1])
+                        ticklabels.emplace_back(toPlotter(coord), text);
+            } else {
+                for (size_t i = 0; i < coords.size(); ++i)
+                    ticklabels.emplace_back(coords[i], formatNumber(majorVals[i] * scale, format,
+                                                                    m_ctx.decimalPoint()));
+            }
+            for (const auto& [parlposn, text] : ticklabels) {
+                const double x = m_horizontal ? parlposn : perpposn;
+                const double y = m_horizontal ? perpposn : parlposn;
+                TextRenderer r(m_ctx, font, color, x, y, text, ax, ay, angle);
+                if (outer) {
+                    if (!m_horizontal)
+                        r.ensureInBox(-32767, 32767, outer->top(), outer->bottom(), true);
+                    else
+                        r.ensureInBox(outer->left(), outer->right(), -32767, 32767, true);
+                }
+                const auto b = r.bounds();
+                maxdim = std::max(maxdim, m_horizontal ? b[3] - b[1] : b[2] - b[0]);
+                texts.push_back(std::move(r));
+            }
+            m_deltaAxis += 2 * spacing + maxdim;
         }
-        m_deltaAxis += 2 * spacing + maxdim;
-    }
     };
     if (!m_broken) {
         ticks(m_major, m_minor);
@@ -1011,7 +1040,8 @@ void Axis::draw(DisplayList& out, const QRectF& bounds, const std::optional<QRec
         const double spacing = m.leading(font) + m.descent(font);
         m_deltaAxis += m_ctx.distance(lab, QStringLiteral("offset"));
         if (!label.isEmpty()) {
-            const QString position = settingString(lab, QStringLiteral("position"), QStringLiteral("centre"));
+            const QString position =
+                settingString(lab, QStringLiteral("position"), QStringLiteral("centre"));
             const int align1 = 1;
             const int align2 = position == QLatin1String("at-minimum")   ? -1
                                : position == QLatin1String("at-maximum") ? 1
