@@ -30,8 +30,10 @@ bool isShapeType(const QString& type);
 // (nothing is drawn then), or an empty string.
 // `boxes` (if given) gets the boxes of rects and ellipses users may move,
 // resize and rotate (Veusz ControlResizableBox: if they are placed by
-// numbers, not datasets).
+// numbers, not datasets); `lines` those of lines' ends (Veusz
+// ControlLine).
 QString drawShape(const Context& ctx, DisplayList& out, const Widget& shape, const QRectF& posn,
-                  Axis* xaxis, Axis* yaxis, std::vector<ShapeBox>* boxes = nullptr);
+                  Axis* xaxis, Axis* yaxis, std::vector<ShapeBox>* boxes = nullptr,
+                  std::vector<LineBox>* lines = nullptr);
 
 } // namespace feusz::render

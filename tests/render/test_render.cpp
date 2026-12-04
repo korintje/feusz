@@ -138,6 +138,12 @@ private slots:
         QCOMPARE(round2delt(5.0, 5.01), 5.0);
         QCOMPARE(round2delt(0.99999, 1.00001), 0.9); // (cut, not rounded)
         QVERIFY(std::isnan(round2delt(NAN, 1)));
+        // as round2delt() where that is within a step; finer elsewhere
+        QCOMPARE(roundNear(0.123456, 0.124987), 0.123);
+        QCOMPARE(round2delt(0.2981, 0.3005), 0.2);
+        QCOMPARE(roundNear(0.298137, 0.3005), 0.2981);
+        QCOMPARE(roundNear(0.5099, 0.5101), 0.5099);
+        QCOMPARE(roundNear(5.0, 5.0), 5.0);
 
         const AxisInverse lin{false, 10, 110, 0, 50};
         QCOMPARE(lin(60), 25.0);
@@ -281,6 +287,65 @@ private slots:
         QVERIFY(std::abs(b.bounds.top() - at.y()) < 1e-9);
         QVERIFY(b.parent.contains(b.bounds));
         QCOMPARE(b.settings(b.bounds, 1).horzPosn, QStringLiteral("right"));
+    }
+
+    // Veusz ControlLine: a line's ends, and the settings for new ones
+    void lineControls() {
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('d', [0.1])\n"
+                                        "Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Set('width', '10cm')\nSet('height', '5cm')\n"
+                                        "Add('line', name='la', autoadd=False)\nTo('la')\n"
+                                        "Set('xPos', [0.2])\nSet('yPos', [0.5])\n"
+                                        "Set('length', [0.5])\nSet('angle', [0])\nTo('..')\n"
+                                        "Add('line', name='pp', autoadd=False)\nTo('pp')\n"
+                                        "Set('mode', 'point-to-point')\n"
+                                        "Set('xPos', [0.1, 0.2])\nSet('yPos', [0.1])\n"
+                                        "Set('xPos2', [0.9])\nSet('yPos2', [0.9])\nTo('..')\n"
+                                        "Add('line', name='ds', autoadd=False)\nTo('ds')\n"
+                                        "Set('xPos', 'd')\n"))
+                    .ok);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        // one, and two cycling the point-to-point line's ends; none for
+        // the line placed by a dataset
+        QCOMPARE(r.lineBoxes.size(), size_t(3));
+        const double cm = 720.0 / 25.4;
+        // (children are drawn last first)
+        const auto find = [&](const QString& path, int index) {
+            for (const LineBox& b : r.lineBoxes)
+                if (b.path == path && b.index == index)
+                    return b;
+            return LineBox();
+        };
+        const LineBox la = find(QStringLiteral("/p/la"), 0);
+        const LineBox pp1 = find(QStringLiteral("/p/pp"), 1);
+        QCOMPARE(la.path, QStringLiteral("/p/la"));
+        QVERIFY(la.lengthAngle);
+        QCOMPARE(la.p1, QPointF(2 * cm, 2.5 * cm));
+        QVERIFY(std::abs(la.p2.x() - 7 * cm) < 1e-9 && std::abs(la.p2.y() - 2.5 * cm) < 1e-9);
+        QVERIFY(!pp1.lengthAngle);
+        QCOMPARE(pp1.p1, QPointF(2 * cm, 4.5 * cm));
+        QCOMPARE(pp1.p2, QPointF(9 * cm, 0.5 * cm));
+
+        // the second end 1cm up: the length and angle to it
+        const auto v = la.values(la.p1, la.p2 - QPointF(0, cm), 0.1);
+        QCOMPARE(v.size(), size_t(4));
+        QCOMPARE(v[0].name, QStringLiteral("xPos"));
+        QVERIFY(!LineBox::changes(0.2, v[0])); // (the first end stays)
+        QCOMPARE(v[2].name, QStringLiteral("length"));
+        QVERIFY(std::abs(v[2].exact - std::hypot(5, 1) / 10) < 1e-12);
+        QCOMPARE(v[3].name, QStringLiteral("angle"));
+        QVERIFY(std::abs(v[3].exact - (360 - std::atan(0.2) * 180 / std::numbers::pi)) < 1e-9);
+        QVERIFY(LineBox::changes(0, v[3]));
+        // rounded to what 0.1pt changes
+        QVERIFY(std::abs(v[3].rounded - v[3].exact) < 0.1);
+        QVERIFY(v[3].rounded != v[3].exact);
+
+        const auto pp = pp1.values(QPointF(0, 5 * cm), QPointF(5 * cm, 0), 0.1);
+        QCOMPARE(pp[2].name, QStringLiteral("xPos2"));
+        QCOMPARE(pp[1].exact, 0.0);
+        QCOMPARE(pp[3].exact, 1.0);
     }
 
     // Veusz Distance.convertInverse(): back to the units of the setting

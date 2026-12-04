@@ -129,6 +129,7 @@ void PageView::rebuild() {
     m_labels = std::move(r.labelBoxes);
     m_shapes = std::move(r.shapeBoxes);
     m_keys = std::move(r.keyBoxes);
+    m_lines = std::move(r.lineBoxes);
     m_drag = -1;
 }
 
@@ -210,6 +211,14 @@ const render::KeyBox* PageView::selectedKey() const {
     return nullptr;
 }
 
+std::vector<render::LineBox> PageView::lineBoxes() const {
+    std::vector<render::LineBox> out;
+    for (size_t i = 0; i < m_lines.size(); ++i)
+        if (m_lines[i].path == m_selected)
+            out.push_back(m_drag >= 13 && m_dragItem == int(i) ? m_dragLine : m_lines[i]);
+    return out;
+}
+
 std::optional<QRectF> PageView::keyBox() const {
     if (m_drag == 12)
         return m_dragBox;
@@ -250,6 +259,21 @@ int PageView::handleAt(QPointF pos, int* item) const {
         const QPointF d = viewPos(point) - pos;
         return std::abs(d.x()) <= near && std::abs(d.y()) <= near;
     };
+    // a line's ends, or the line (Veusz _GraphLine)
+    for (size_t i = m_lines.size(); i-- > 0;) {
+        const render::LineBox& l = m_lines[i];
+        if (l.path != m_selected || !m_hasPage)
+            continue;
+        const int h = at(l.p1)                                                    ? 14
+                      : at(l.p2)                                                  ? 15
+                      : distanceToSegment(pos, viewPos(l.p1), viewPos(l.p2)) <= 3 ? 13
+                                                                                  : -1;
+        if (h >= 0) {
+            if (item)
+                *item = int(i);
+            return h;
+        }
+    }
     // a key's box, anywhere in it (Veusz _GraphControlKey)
     for (size_t i = 0; i < m_keys.size(); ++i) {
         const render::KeyBox& k = m_keys[i];
@@ -319,7 +343,9 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_drag = h;
         m_dragItem = item;
         m_dragStart = pagePos(event->position());
-        if (h == 12)
+        if (h >= 13)
+            m_dragLine = m_lines[size_t(item)];
+        else if (h == 12)
             m_dragBox = m_keys[size_t(item)].bounds;
         else if (h >= 6)
             m_dragShape = m_shapes[size_t(item)];
@@ -333,6 +359,14 @@ void PageView::mousePressEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    if (m_drag >= 13) {
+        const render::LineBox& l = m_lines[size_t(m_dragItem)];
+        const QPointF d = pagePos(event->position()) - m_dragStart;
+        m_dragLine.p1 = l.p1 + (m_drag != 15 ? d : QPointF());
+        m_dragLine.p2 = l.p2 + (m_drag != 14 ? d : QPointF());
+        update();
+        return;
+    }
     if (m_drag == 12) {
         // (anywhere: Veusz does not keep it within the graph)
         m_dragBox =
@@ -371,8 +405,10 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
             setCursor(Qt::SizeBDiagCursor);
         else if (h == 4 || h == 5 || h == 10 || h == 12)
             setCursor(Qt::SizeAllCursor);
-        else if (h == 11)
+        else if (h == 11 || h == 14 || h == 15)
             setCursor(Qt::CrossCursor);
+        else if (h == 13)
+            setCursor(Qt::SizeAllCursor);
         else
             unsetCursor();
         return;
@@ -399,7 +435,11 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
     const int drag = std::exchange(m_drag, -1);
-    if (drag == 12) {
+    if (drag >= 13) {
+        const render::LineBox& l = m_lines[size_t(m_dragItem)];
+        if (m_dragLine.p1 != l.p1 || m_dragLine.p2 != l.p2)
+            applyLine(m_dragLine);
+    } else if (drag == 12) {
         const render::KeyBox& k = m_keys[size_t(m_dragItem)];
         if (m_dragBox != k.bounds)
             applyKey(k, m_dragBox);
@@ -427,14 +467,36 @@ void PageView::applyLabel(const render::LabelBox& box, QPointF cross) {
     try {
         auto op = std::make_unique<OperationMultiple>(tr("move label"));
         const std::pair<const char*, double> values[] = {
-            {"xPos", render::round2delt(pos.x(), next.x())},
-            {"yPos", render::round2delt(pos.y(), next.y())}};
+            {"xPos", render::roundNear(pos.x(), next.x())},
+            {"yPos", render::roundNear(pos.y(), next.y())}};
         for (const auto& [name, v] : values) {
             const QString path = box.path + QLatin1Char('/') + QLatin1String(name);
             QVariantList list = m_doc->resolveSetting(nullptr, path)->value().toList();
             if (box.index >= list.size())
                 return;
             list[box.index] = v;
+            op->add(OperationSettingSet::value(path, list));
+        }
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error&) {
+    }
+}
+
+void PageView::applyLine(const render::LineBox& moved) {
+    try {
+        auto op = std::make_unique<OperationMultiple>(tr("adjust lines"));
+        for (const render::LineBox::Value& v : moved.values(moved.p1, moved.p2, 1 / scale())) {
+            if (!std::isfinite(v.exact))
+                return;
+            const QString path = moved.path + QLatin1Char('/') + v.name;
+            const QVariant value = m_doc->resolveSetting(nullptr, path)->value();
+            QVariantList list =
+                value.typeId() == QMetaType::QVariantList ? value.toList() : QVariantList{value};
+            if (list.isEmpty())
+                return;
+            const qsizetype i = std::min(qsizetype(moved.index), list.size() - 1);
+            if (render::LineBox::changes(list[i].toDouble(), v))
+                list[i] = v.rounded;
             op->add(OperationSettingSet::value(path, list));
         }
         m_doc->applyOperation(std::move(op));
@@ -545,6 +607,17 @@ void PageView::paintEvent(QPaintEvent*) {
         p.setBrush(c.lighter(150));
         for (int i = 0; i < 4; ++i)
             p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(3, 3), QSizeF(6, 6)));
+    } else if (const std::vector<render::LineBox> lines = lineBoxes(); !lines.empty()) {
+        // a line and its ends (Veusz _GraphLine)
+        const QColor c = palette().color(QPalette::Highlight);
+        for (const render::LineBox& l : lines) {
+            p.setPen(QPen(c, 1, Qt::DashLine));
+            p.drawLine(viewPos(l.p1), viewPos(l.p2));
+            p.setPen(QPen(c, 1));
+            p.setBrush(c.lighter(150));
+            p.drawEllipse(viewPos(l.p1), 3.5, 3.5);
+            p.drawEllipse(viewPos(l.p2), 3.5, 3.5);
+        }
     } else if (const std::optional<QRectF> key = keyBox()) {
         // a key's box: red and dotted where it would snap (Veusz
         // _GraphControlKey.updatePen())
