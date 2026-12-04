@@ -107,6 +107,13 @@ private:
     // Veusz TreeEditDock slotWidgetCopy(), slotWidgetPaste(),
     // slotWidgetMove(), slotWidgetHide() and slotWidgetShow()
     void copySelected();
+
+public:
+    // Veusz edit.copy_as_image: the page shown copied to the clipboard as
+    // SVG, PNG and BMP; empty on success, else the problem
+    QString copyPageAsImage();
+
+private:
     void pasteWidgets();
     void moveSelected(int direction);
     void setSelectedHidden(bool hidden);

@@ -30,6 +30,7 @@
 #include "propertyeditor.h"
 #include "reloaddialog.h"
 #include "render/export.h"
+#include "render/style.h"
 #include "stylesheetdialog.h"
 #include "widgettreemodel.h"
 #ifdef FEUSZ_WITH_PYTHON
@@ -58,6 +59,7 @@
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QStatusBar>
+#include <QTemporaryDir>
 #include <QToolBar>
 #include <QTreeView>
 #include <QUrl>
@@ -140,7 +142,9 @@ void MainWindow::createDocks() {
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_tree, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         QMenu menu(m_tree);
-        menu.addActions({m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
+        menu.addActions({m_cut, m_copy});
+        menu.addAction(findChild<QAction*>(QStringLiteral("EditCopyAsImage")));
+        menu.addActions({m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
         menu.addSeparator();
         menu.addActions({m_show, m_hide});
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
@@ -280,6 +284,11 @@ void MainWindow::createActions() {
     m_cut->setStatusTip(tr("Cut the selected widget"));
     m_copy = edit->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::copySelected);
     m_copy->setStatusTip(tr("Copy the selected widget"));
+    // Veusz edit.copy_as_image
+    QAction* copyImage = edit->addAction(tr("&Copy as Image"), QKeySequence(tr("Ctrl+Alt+C")), this,
+                                         [this] { copyPageAsImage(); });
+    copyImage->setStatusTip(tr("Copy the current page as svg image"));
+    copyImage->setObjectName(QStringLiteral("EditCopyAsImage"));
     m_paste = edit->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::pasteWidgets);
     m_paste->setStatusTip(tr("Paste widget from the clipboard"));
     edit->addSeparator();
@@ -1224,6 +1233,47 @@ QString MainWindow::exportPage(const QString& filename) {
     render::ExportOptions options;
     options.title = QFileInfo(m_filename).completeBaseName();
     return render::exportList(list, filename, options);
+}
+
+QString MainWindow::copyPageAsImage() {
+    // Veusz slotWidgetCopyAsImage(): the page shown as SVG, PNG and BMP
+    // files on the clipboard, with the export dialog's bitmap options
+    const render::DisplayList& list = m_pageView->displayList();
+    if (list.pageSize().isEmpty())
+        return tr("There is no page to copy");
+    const Preferences& prefs = Preferences::instance();
+    render::ExportOptions options;
+    options.title = QFileInfo(m_filename).completeBaseName();
+    options.dpi = prefs.value(QStringLiteral("export_DPI")).toInt();
+    options.antialias = prefs.value(QStringLiteral("export_antialias")).toBool();
+    options.quality = prefs.value(QStringLiteral("export_quality")).toInt();
+    options.background =
+        render::DocColors(*m_doc).get(prefs.value(QStringLiteral("export_background")).toString());
+    QTemporaryDir tmp;
+    if (!tmp.isValid())
+        return tr("Unable to make a temporary folder");
+    const std::pair<const char*, QStringList> formats[] = {
+        {"svg", {QStringLiteral("image/svg+xml")}},
+        {"png", {QStringLiteral("image/png"), QStringLiteral("PNG")}},
+        {"bmp", {QStringLiteral("image/x-bmp")}},
+    };
+    auto* mime = new QMimeData;
+    for (const auto& [ext, types] : formats) {
+        const QString file = tmp.filePath(QStringLiteral("tmp.") + QLatin1String(ext));
+        if (const QString error = render::exportList(list, file, options); !error.isEmpty()) {
+            delete mime;
+            QMessageBox::critical(this, tr("Error - Feusz"), tr("Error while exporting images"));
+            return error;
+        }
+        QFile f(file);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const QByteArray bytes = f.readAll();
+        for (const QString& type : types)
+            mime->setData(type, bytes);
+    }
+    QGuiApplication::clipboard()->setMimeData(mime);
+    return QString();
 }
 
 void MainWindow::exportDialog() {
