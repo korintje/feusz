@@ -4503,6 +4503,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -4523,6 +4532,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -4944,6 +4962,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -4964,6 +4991,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -5125,6 +5161,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -5145,6 +5190,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -5291,6 +5345,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -5311,6 +5374,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -5423,6 +5495,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -5443,6 +5524,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -14277,6 +14367,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -14297,6 +14396,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -14726,6 +14834,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -14746,6 +14863,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -14907,6 +15033,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -14927,6 +15062,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -15073,6 +15217,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -15093,6 +15246,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -15205,6 +15367,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -15225,6 +15396,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -21780,6 +21960,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -21798,6 +21987,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "20"
            },
@@ -21939,6 +22137,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -21959,6 +22166,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -22046,6 +22262,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -22066,6 +22291,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "50"
            },
@@ -22752,6 +22986,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -22772,6 +23015,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -22830,6 +23082,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -22848,6 +23109,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -29795,6 +30065,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -29813,6 +30092,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "20"
            },
@@ -29900,6 +30188,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -29920,6 +30217,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "50"
            },
@@ -30061,6 +30367,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -30094,6 +30409,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -30209,6 +30533,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -30229,6 +30562,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -32264,6 +32606,9 @@
           "readonly": false,
           "minval": -180,
           "maxval": 180,
+          "step": 15,
+          "tick": 45,
+          "scale": 1,
           "uitext": "0"
          },
          {
@@ -32281,6 +32626,9 @@
           "readonly": false,
           "minval": -180,
           "maxval": 180,
+          "step": 15,
+          "tick": 45,
+          "scale": 1,
           "uitext": "35"
          },
          {
@@ -32296,6 +32644,9 @@
           "readonly": false,
           "minval": -180,
           "maxval": 180,
+          "step": 15,
+          "tick": 45,
+          "scale": 1,
           "uitext": "0"
          },
          {
@@ -32311,6 +32662,9 @@
           "readonly": false,
           "minval": 1,
           "maxval": 50,
+          "step": 0.5,
+          "tick": 5,
+          "scale": 0.1,
           "uitext": "5"
          },
          {
@@ -32454,6 +32808,15 @@
             "maxval": {
              "float": "400.0"
             },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "100.0"
+            },
+            "scale": {
+             "float": "5.0"
+            },
             "uitext": "100"
            },
            {
@@ -32471,6 +32834,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "0"
            },
            {
@@ -32488,6 +32858,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "0"
            },
            {
@@ -32505,6 +32882,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "0"
            }
           ]
@@ -32562,6 +32946,15 @@
             "maxval": {
              "float": "400.0"
             },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "100.0"
+            },
+            "scale": {
+             "float": "5.0"
+            },
             "uitext": "100"
            },
            {
@@ -32577,6 +32970,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "2"
            },
            {
@@ -32594,6 +32994,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "0"
            },
            {
@@ -32611,6 +33018,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "0"
            }
           ]
@@ -32668,6 +33082,15 @@
             "maxval": {
              "float": "400.0"
             },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "100.0"
+            },
+            "scale": {
+             "float": "5.0"
+            },
             "uitext": "100"
            },
            {
@@ -32683,6 +33106,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "-2"
            },
            {
@@ -32700,6 +33130,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "0"
            },
            {
@@ -32717,6 +33154,13 @@
             "readonly": false,
             "minval": -40,
             "maxval": 40,
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "10.0"
+            },
+            "scale": 0.1,
             "uitext": "0"
            }
           ]
@@ -33018,6 +33462,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -33038,6 +33491,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -33122,6 +33584,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -33142,6 +33613,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "1.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "50"
            },
@@ -35995,6 +36475,15 @@
             "maxval": {
              "float": "100.0"
             },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
+            },
             "uitext": "0"
            },
            {
@@ -36015,6 +36504,15 @@
             },
             "maxval": {
              "float": "100.0"
+            },
+            "step": {
+             "float": "5.0"
+            },
+            "tick": {
+             "float": "20.0"
+            },
+            "scale": {
+             "float": "1.0"
             },
             "uitext": "0"
            },
@@ -40105,6 +40603,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -40123,6 +40630,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "20"
        },
@@ -40263,6 +40779,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -40283,6 +40808,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -40370,6 +40904,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -40390,6 +40933,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "50"
        },
@@ -41118,6 +41670,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -41138,6 +41699,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -41196,6 +41766,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -41214,6 +41793,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -48223,6 +48811,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -48241,6 +48838,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "20"
        },
@@ -48328,6 +48934,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -48348,6 +48963,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "50"
        },
@@ -48488,6 +49112,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -48521,6 +49154,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -48636,6 +49278,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -48656,6 +49307,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -50713,6 +51373,9 @@
       "readonly": false,
       "minval": -180,
       "maxval": 180,
+      "step": 15,
+      "tick": 45,
+      "scale": 1,
       "uitext": "0"
      },
      {
@@ -50730,6 +51393,9 @@
       "readonly": false,
       "minval": -180,
       "maxval": 180,
+      "step": 15,
+      "tick": 45,
+      "scale": 1,
       "uitext": "35"
      },
      {
@@ -50745,6 +51411,9 @@
       "readonly": false,
       "minval": -180,
       "maxval": 180,
+      "step": 15,
+      "tick": 45,
+      "scale": 1,
       "uitext": "0"
      },
      {
@@ -50760,6 +51429,9 @@
       "readonly": false,
       "minval": 1,
       "maxval": 50,
+      "step": 0.5,
+      "tick": 5,
+      "scale": 0.1,
       "uitext": "5"
      },
      {
@@ -50903,6 +51575,15 @@
         "maxval": {
          "float": "400.0"
         },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "100.0"
+        },
+        "scale": {
+         "float": "5.0"
+        },
         "uitext": "100"
        },
        {
@@ -50920,6 +51601,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "0"
        },
        {
@@ -50937,6 +51625,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "0"
        },
        {
@@ -50954,6 +51649,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "0"
        }
       ]
@@ -51011,6 +51713,15 @@
         "maxval": {
          "float": "400.0"
         },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "100.0"
+        },
+        "scale": {
+         "float": "5.0"
+        },
         "uitext": "100"
        },
        {
@@ -51026,6 +51737,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "2"
        },
        {
@@ -51043,6 +51761,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "0"
        },
        {
@@ -51060,6 +51785,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "0"
        }
       ]
@@ -51117,6 +51849,15 @@
         "maxval": {
          "float": "400.0"
         },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "100.0"
+        },
+        "scale": {
+         "float": "5.0"
+        },
         "uitext": "100"
        },
        {
@@ -51132,6 +51873,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "-2"
        },
        {
@@ -51149,6 +51897,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "0"
        },
        {
@@ -51166,6 +51921,13 @@
         "readonly": false,
         "minval": -40,
         "maxval": 40,
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "10.0"
+        },
+        "scale": 0.1,
         "uitext": "0"
        }
       ]
@@ -51474,6 +52236,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -51494,6 +52265,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -51578,6 +52358,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -51598,6 +52387,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "1.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "50"
        },
@@ -54463,6 +55261,15 @@
         "maxval": {
          "float": "100.0"
         },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
+        },
         "uitext": "0"
        },
        {
@@ -54483,6 +55290,15 @@
         },
         "maxval": {
          "float": "100.0"
+        },
+        "step": {
+         "float": "5.0"
+        },
+        "tick": {
+         "float": "20.0"
+        },
+        "scale": {
+         "float": "1.0"
         },
         "uitext": "0"
        },
@@ -60920,6 +61736,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -60940,6 +61765,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -61369,6 +62203,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -61389,6 +62232,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -61550,6 +62402,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -61570,6 +62431,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -61716,6 +62586,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -61736,6 +62615,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -61848,6 +62736,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -61868,6 +62765,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -68423,6 +69329,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -68441,6 +69356,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "20"
          },
@@ -68582,6 +69506,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -68602,6 +69535,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -68689,6 +69631,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -68709,6 +69660,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "50"
          },
@@ -69395,6 +70355,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -69415,6 +70384,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -69473,6 +70451,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -69491,6 +70478,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -76438,6 +77434,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -76456,6 +77461,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "20"
          },
@@ -76543,6 +77557,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -76563,6 +77586,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "50"
          },
@@ -76704,6 +77736,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -76737,6 +77778,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -76852,6 +77902,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -76872,6 +77931,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -78907,6 +79975,9 @@
         "readonly": false,
         "minval": -180,
         "maxval": 180,
+        "step": 15,
+        "tick": 45,
+        "scale": 1,
         "uitext": "0"
        },
        {
@@ -78924,6 +79995,9 @@
         "readonly": false,
         "minval": -180,
         "maxval": 180,
+        "step": 15,
+        "tick": 45,
+        "scale": 1,
         "uitext": "35"
        },
        {
@@ -78939,6 +80013,9 @@
         "readonly": false,
         "minval": -180,
         "maxval": 180,
+        "step": 15,
+        "tick": 45,
+        "scale": 1,
         "uitext": "0"
        },
        {
@@ -78954,6 +80031,9 @@
         "readonly": false,
         "minval": 1,
         "maxval": 50,
+        "step": 0.5,
+        "tick": 5,
+        "scale": 0.1,
         "uitext": "5"
        },
        {
@@ -79097,6 +80177,15 @@
           "maxval": {
            "float": "400.0"
           },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "100.0"
+          },
+          "scale": {
+           "float": "5.0"
+          },
           "uitext": "100"
          },
          {
@@ -79114,6 +80203,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "0"
          },
          {
@@ -79131,6 +80227,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "0"
          },
          {
@@ -79148,6 +80251,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "0"
          }
         ]
@@ -79205,6 +80315,15 @@
           "maxval": {
            "float": "400.0"
           },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "100.0"
+          },
+          "scale": {
+           "float": "5.0"
+          },
           "uitext": "100"
          },
          {
@@ -79220,6 +80339,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "2"
          },
          {
@@ -79237,6 +80363,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "0"
          },
          {
@@ -79254,6 +80387,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "0"
          }
         ]
@@ -79311,6 +80451,15 @@
           "maxval": {
            "float": "400.0"
           },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "100.0"
+          },
+          "scale": {
+           "float": "5.0"
+          },
           "uitext": "100"
          },
          {
@@ -79326,6 +80475,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "-2"
          },
          {
@@ -79343,6 +80499,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "0"
          },
          {
@@ -79360,6 +80523,13 @@
           "readonly": false,
           "minval": -40,
           "maxval": 40,
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "10.0"
+          },
+          "scale": 0.1,
           "uitext": "0"
          }
         ]
@@ -79661,6 +80831,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -79681,6 +80860,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },
@@ -79765,6 +80953,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -79785,6 +80982,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "1.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "50"
          },
@@ -82638,6 +83844,15 @@
           "maxval": {
            "float": "100.0"
           },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
+          },
           "uitext": "0"
          },
          {
@@ -82658,6 +83873,15 @@
           },
           "maxval": {
            "float": "100.0"
+          },
+          "step": {
+           "float": "5.0"
+          },
+          "tick": {
+           "float": "20.0"
+          },
+          "scale": {
+           "float": "1.0"
           },
           "uitext": "0"
          },

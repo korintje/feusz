@@ -106,6 +106,10 @@ def setting_spec(s):
             if attr == 'widgettypes':
                 v = sorted(v)
             out[attr] = jsonable(v)
+    if type(s).__name__ == 'FloatSlider':
+        # the slider's steps (Veusz controls.FloatSlider)
+        for attr in ('step', 'tick', 'scale'):
+            out[attr] = jsonable(getattr(s, attr))
     if hasattr(s, 'relpath') and hasattr(s, 'translatefn'):
         # SettingBackwardCompat: forwards to another setting
         out['forward'] = s.relpath

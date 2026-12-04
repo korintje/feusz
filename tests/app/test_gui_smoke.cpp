@@ -14,8 +14,10 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QImage>
+#include <QLineEdit>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTest>
@@ -221,6 +223,59 @@ private slots:
                  (QStringList{QStringLiteral("1.7pt"), QStringLiteral("1.7cm"),
                               QStringLiteral("1.7mm"), QStringLiteral("1.7in"),
                               QStringLiteral("1.7%"), QStringLiteral("1/1.7")}));
+    }
+
+    // Veusz controls FloatSlider and Notes
+    void sliderAndNotes() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("scene.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Set('notes', 'first line\\nsecond line')\n"
+                    "Add('scene3d', name='s', autoadd=False)\nTo('s')\n"
+                    "Set('xRotation', 30.0)\n");
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        const QModelIndex page = model->index(0, 0, model->index(0, 0));
+
+        // a slider of positions of 1 (xRotation: -180 to 180, steps of 15)
+        tree->setCurrentIndex(model->index(0, 0, page));
+        QWidget* rotation = editorOf(w, QStringLiteral("/page1/s/xRotation"));
+        QVERIFY(rotation);
+        auto* slider = rotation->findChild<QSlider*>();
+        QVERIFY(slider);
+        QCOMPARE(slider->minimum(), -180);
+        QCOMPARE(slider->maximum(), 180);
+        QCOMPARE(slider->pageStep(), 15);
+        QCOMPARE(slider->tickInterval(), 45);
+        QCOMPARE(slider->value(), 30);
+        QCOMPARE(rotation->findChild<QLineEdit*>()->text(), QStringLiteral("30"));
+        slider->setValue(45);
+        QTRY_COMPARE(
+            editorOf(w, QStringLiteral("/page1/s/xRotation"))->findChild<QLineEdit*>()->text(),
+            QStringLiteral("45"));
+
+        // notes: several lines, as high as they are, set on leaving
+        tree->setCurrentIndex(page);
+        auto* notes =
+            qobject_cast<feusz::app::MultiLineEdit*>(editorOf(w, QStringLiteral("/page1/notes")));
+        QVERIFY(notes);
+        QCOMPARE(notes->toPlainText(), QStringLiteral("first line\nsecond line"));
+        QVERIFY(notes->height() >= 2 * notes->fontMetrics().height());
+        notes->setPlainText(QStringLiteral("changed"));
+        emit notes->focusLost();
+        QTRY_COMPARE(
+            qobject_cast<feusz::app::MultiLineEdit*>(editorOf(w, QStringLiteral("/page1/notes")))
+                ->toPlainText(),
+            QStringLiteral("changed"));
     }
 
     // Veusz' icons of style choices: drawn, not blank

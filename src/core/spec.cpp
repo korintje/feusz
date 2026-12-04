@@ -131,6 +131,11 @@ SpecNode parseNode(const QJsonObject& o) {
         s.minval = jsonToVariant(o.value(QStringLiteral("minval")));
     if (o.contains(QStringLiteral("maxval")))
         s.maxval = jsonToVariant(o.value(QStringLiteral("maxval")));
+    if (o.contains(QStringLiteral("step"))) {
+        s.slider.step = jsonToVariant(o.value(QStringLiteral("step"))).toDouble();
+        s.slider.tick = jsonToVariant(o.value(QStringLiteral("tick"))).toDouble();
+        s.slider.scale = jsonToVariant(o.value(QStringLiteral("scale"))).toDouble();
+    }
     return n;
 }
 
