@@ -90,6 +90,11 @@ public:
     // `python`, commands Feusz cannot carry out yet throw instead of being
     // ignored.
     ScriptRunner(Document& doc, const QString& directory, bool python = false);
+    // For a console on `doc` (Veusz CommandInterpreter): the document is
+    // kept, and commands Feusz cannot carry out yet throw feusz::Error
+    // instead of being kept or ignored.
+    struct Live {};
+    ScriptRunner(Document& doc, Live);
     ~ScriptRunner();
     ScriptRunner(const ScriptRunner&) = delete;
     ScriptRunner& operator=(const ScriptRunner&) = delete;

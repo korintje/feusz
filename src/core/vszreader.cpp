@@ -1205,6 +1205,7 @@ struct ScriptRunner::Impl {
     Document& doc;
     CommandInterface ci;
     bool python;
+    bool live = false; // (a console)
     // preserved statements, with the dataset each defines (if known)
     std::vector<std::pair<QString, std::optional<QString>>> preserved;
     QHash<QString, int> ignoredCounts;
@@ -1213,6 +1214,8 @@ struct ScriptRunner::Impl {
     Impl(Document& d, bool py) : doc(d), ci(d), python(py) {}
 
     void preserve(const ScriptStatement& st) {
+        if (live)
+            throw Error(QStringLiteral("%1() is not supported by Feusz yet").arg(st.function));
         const std::optional<QString> name = preservedDatasetName(st);
         // a later definition replaces a modelled dataset of the same name
         if (name && doc.datasets().count(*name))
@@ -1228,6 +1231,10 @@ ScriptRunner::ScriptRunner(Document& doc, const QString& directory, bool python)
     doc.setTrusted(false);
     if (!directory.isEmpty())
         d->ci.AddImportPath(directory);
+}
+
+ScriptRunner::ScriptRunner(Document& doc, Live) : d(std::make_unique<Impl>(doc, true)) {
+    d->live = true;
 }
 
 ScriptRunner::~ScriptRunner() = default;
@@ -1297,6 +1304,8 @@ QVariant ScriptRunner::run(const ScriptStatement& st) {
             try {
                 result = apply(doc, d->ci, st);
             } catch (const Error& e) {
+                if (d->live)
+                    throw;
                 d->warnings << QStringLiteral("Line %1: data not imported: %2")
                                    .arg(st.line)
                                    .arg(e.message());
@@ -1325,6 +1334,8 @@ QVariant ScriptRunner::run(const ScriptStatement& st) {
             throw Error(QStringLiteral("%1() is not supported by Feusz yet").arg(st.function));
         [[fallthrough]];
     case CommandClass::Skip:
+        if (d->live)
+            throw Error(QStringLiteral("%1() is not supported by Feusz yet").arg(st.function));
         ++d->ignoredCounts[st.function];
         return {};
     }

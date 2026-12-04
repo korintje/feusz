@@ -782,3 +782,111 @@ def diagnostics():
     except Exception as e:
         lines.append('numpy cannot be imported: %s' % e)
     return '\n'.join(lines)
+
+# ---------------------------------------------------------------------------
+# The console: Veusz document/commandinterpreter.py CommandInterpreter and
+# windows/consolewindow.py
+
+import codeop, string
+
+def console_new(commands):
+    """The console's variables (Veusz CommandInterpreter.__init__())."""
+    env = {'__name__': '__console__'}
+    try:
+        exec('from numpy import *', env)
+    except ImportError:
+        pass
+    for name in commands:
+        env[name] = _command(name)
+    return env
+
+def console_complete(text):
+    """False if text is an incomplete statement (Veusz slotEnter())."""
+    try:
+        return codeop.compile_command(text) is not None
+    except Exception:
+        # (errors are reported when the text is run)
+        return True
+
+def _pythonise(text):
+    """Veusz utils.pythonise(): 'A b c d' as 'A(b,c,d)'."""
+    out = ''
+    insingle = indouble = lastbslash = False
+    firstnonws = False
+    firstpart = True
+    for c in text:
+        if c in string.whitespace and not firstnonws:
+            out += c
+            continue
+        firstnonws = True
+        if not lastbslash:
+            if c == "'":
+                insingle = not insingle
+            elif c == '"':
+                indouble = not indouble
+            elif c == '\\':
+                lastbslash = True
+                continue
+            if c == ' ' and not insingle and not indouble:
+                if firstpart:
+                    out += '('
+                    firstpart = False
+                else:
+                    out += ','
+            else:
+                out += c
+        else:
+            out += '\\' + c
+            lastbslash = False
+    if firstpart:
+        out += '('
+    if not insingle and not indouble:
+        out += ')'
+    return out
+
+class _Writer:
+    """Veusz consolewindow._Writer: an output stream for the console."""
+    def __init__(self, write, error):
+        self._write = write
+        self._error = error
+    def write(self, text):
+        self._write(text, self._error)
+        return len(text)
+    def flush(self):
+        pass
+
+class _Reader:
+    """Veusz consolewindow._Reader: no input."""
+    def read(self, *args):
+        raise IOError('Interactive input not supported')
+    def readline(self, *args):
+        raise IOError('Interactive input not supported')
+
+def console_run(env, text, commands, write):
+    """Veusz CommandInterpreter.run(): commands typed as 'Cmd a b' are
+    called; a single statement has its value printed."""
+    out = ''
+    for line in text.split('\n'):
+        parts = line.split()
+        if parts and parts[0] in commands:
+            line = _pythonise(line)
+        out += line + '\n'
+    if not out.strip():
+        return
+    saved = sys.stdout, sys.stderr, sys.stdin
+    sys.stdout, sys.stderr, sys.stdin = _Writer(write, False), _Writer(write, True), _Reader()
+    try:
+        stattype = 'single' if out.count('\n') == 2 else 'exec'
+        try:
+            code = compile(out, '<string>', stattype)
+        except (OverflowError, ValueError, SyntaxError):
+            for line in traceback.format_exception(*sys.exc_info()):
+                sys.stderr.write(line)
+        else:
+            try:
+                exec(code, env)
+            except BaseException:
+                for line in traceback.format_exception(*sys.exc_info()):
+                    sys.stderr.write(line)
+    finally:
+        sys.stdout, sys.stderr, sys.stdin = saved
