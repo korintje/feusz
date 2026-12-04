@@ -26,6 +26,7 @@
 #include "mainwindow.h"
 #include "pageview.h"
 #include "plugindialog.h"
+#include "preferencesdialog.h"
 #include "propertyeditor.h"
 #include "reloaddialog.h"
 #include "render/style.h"
@@ -1641,6 +1642,49 @@ private slots:
         QVERIFY(action("EditPaste")->isEnabled());
         action("EditPaste")->trigger();
         QCOMPARE(name(tree->currentIndex()), QStringLiteral("imagefile1"));
+    }
+
+    // Veusz PreferencesDialog's "New documents": the stylesheet, custom
+    // definitions and color theme new documents start with
+    void preferencesNewDocuments() {
+        auto& prefs = feusz::Preferences::instance();
+        QTemporaryDir tmp;
+        const QString vst = tmp.filePath(QStringLiteral("s.vst"));
+        const QString custom = tmp.filePath(QStringLiteral("c.vsz"));
+        auto write = [](const QString& filename, const QByteArray& text) {
+            QFile f(filename);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(text);
+        };
+        write(vst, "Set('StyleSheet/Font/size', '16pt')\n");
+        write(custom, "AddCustom('constant', 'k', '2')\n");
+        {
+            feusz::app::PreferencesDialog d;
+            d.findChild<QLineEdit*>(QStringLiteral("StylesheetDefault"))->setText(vst);
+            d.findChild<QLineEdit*>(QStringLiteral("CustomDefault"))->setText(custom);
+            auto* theme = d.findChild<QComboBox*>(QStringLiteral("ColorThemeDefault"));
+            QCOMPARE(theme->currentText(), QStringLiteral("default-latest"));
+            QVERIFY(theme->findText(QStringLiteral("black")) >= 0);
+            theme->setCurrentText(QStringLiteral("black"));
+            d.accept();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("colortheme_default")).toString(),
+                 QStringLiteral("black"));
+
+        MainWindow w;
+        auto* doc = w.document();
+        QCOMPARE(doc->findSetting(QStringLiteral("/StyleSheet/Font/size"))->value().toString(),
+                 QStringLiteral("16pt"));
+        QCOMPARE(doc->findSetting(QStringLiteral("/colorTheme"))->value().toString(),
+                 QStringLiteral("black"));
+        QCOMPARE(doc->customs(feusz::CustomKind::Definition).size(), size_t(1));
+        QVERIFY(!doc->isModified());
+        QVERIFY(!doc->canUndo());
+
+        prefs.reset(QStringLiteral("stylesheet_default"));
+        prefs.reset(QStringLiteral("custom_default"));
+        prefs.reset(QStringLiteral("colortheme_default"));
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("EditPrefs")));
     }
 
     // Veusz file.filerecent: documents saved and opened listed newest
