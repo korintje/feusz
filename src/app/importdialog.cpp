@@ -9,6 +9,7 @@
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
 #include "core/readcsv.h"
+#include "core/readfits.h"
 #include "core/readhdf5.h"
 #include "importtreemodel.h"
 #include "render/data2d.h"
@@ -911,16 +912,28 @@ protected:
 
     // the options' maps, as the imports take them (None if empty)
     struct Maps {
-        QVariantMap namemap, slices;
+        QVariantList items;
+        QVariantMap namemap, slices, twodranges;
+        QVariant twodAsOned; // (a set, or None)
     };
     Maps maps() const {
         Maps m;
+        for (const QString& i : m_model->items())
+            m.items << i;
+        QVariantList asOned;
         for (const ImportTreeModel::Node* n : m_model->dataNodes()) {
-            if (const QString name = n->importName.trimmed(); !name.isEmpty())
-                m.namemap.insert(n->info.fullName, name);
+            const QString name = n->info.fullName;
+            if (const QString as = n->importName.trimmed(); !as.isEmpty())
+                m.namemap.insert(name, as);
             if (n->slice.isValid())
-                m.slices.insert(n->info.fullName, n->slice);
+                m.slices.insert(name, n->slice);
+            if (n->options.contains(QStringLiteral("twodranges")))
+                m.twodranges.insert(name, n->options.value(QStringLiteral("twodranges")));
+            if (n->options.contains(QStringLiteral("twod_as_oned")))
+                asOned << name;
         }
+        if (!asOned.isEmpty())
+            m.twodAsOned = QVariant::fromValue(PySet{asOned});
         return m;
     }
     static QVariant noneIfEmpty(const QVariantMap& m) { return m.isEmpty() ? QVariant() : m; }
@@ -930,6 +943,102 @@ protected:
     QTimer* m_statusTimer;
     ImportTreeModel* m_model = nullptr;
     ImportTreeModel::Node* m_selected = nullptr;
+};
+
+// The 2D options of the HDF5 and FITS tabs (Veusz import_hdf5.ui and
+// import_fits.ui hdftwodgrp, fitstwodgrp): reading as 1D, ranges and,
+// for FITS images, the WCS mode
+class TwoDOptions final : public QGroupBox {
+public:
+    TwoDOptions(bool wcs, QWidget* parent) : QGroupBox(tr("2D options"), parent) {
+        m_asOned = new QCheckBox(tr("Import as 1D dataset with error bars"), this);
+        m_asOned->setObjectName(QStringLiteral("TwoDAsOneD"));
+        auto* validator = new QDoubleValidator(this);
+        validator->setNotation(QDoubleValidator::ScientificNotation);
+        const QStringList names = {QStringLiteral("MinX"), QStringLiteral("MinY"),
+                                   QStringLiteral("MaxX"), QStringLiteral("MaxY")};
+        for (int i = 0; i < 4; ++i) {
+            m_ranges[i] = new QLineEdit(this);
+            m_ranges[i]->setObjectName(names[i]);
+            m_ranges[i]->setValidator(validator);
+        }
+        auto* grid = new QGridLayout(this);
+        grid->addWidget(m_asOned, 0, 0, 1, 5);
+        int row = 1;
+        if (wcs) {
+            m_wcs = new QComboBox(this);
+            m_wcs->setObjectName(QStringLiteral("WcsMode"));
+            m_wcs->addItems(
+                {tr("Linear (WCS)"), tr("Pixel (simple)"), tr("Pixel (WCS)"), tr("Fractional")});
+            m_wcs->setItemData(0, tr("Use WCS keywords assuming linear coordinates"),
+                               Qt::ToolTipRole);
+            m_wcs->setItemData(1, tr("Pixels numbered from 0"), Qt::ToolTipRole);
+            m_wcs->setItemData(2, tr("Pixels numbered from reference pixel"), Qt::ToolTipRole);
+            m_wcs->setItemData(3, tr("Fraction from 0 to 1"), Qt::ToolTipRole);
+            auto* label = new QLabel(tr("Image WCS mode"), this);
+            label->setBuddy(m_wcs);
+            grid->addWidget(label, row, 0);
+            grid->addWidget(m_wcs, row, 1, 1, 4);
+            ++row;
+        }
+        const QString arrow(QChar(0x2192));
+        grid->addWidget(new QLabel(tr("Range:"), this), row, 0);
+        grid->addWidget(new QLabel(tr("x ="), this), row, 1);
+        grid->addWidget(m_ranges[0], row, 2);
+        grid->addWidget(new QLabel(arrow, this), row, 3);
+        grid->addWidget(m_ranges[2], row, 4);
+        grid->addWidget(new QLabel(tr("y ="), this), row + 1, 1);
+        grid->addWidget(m_ranges[1], row + 1, 2);
+        grid->addWidget(new QLabel(arrow, this), row + 1, 3);
+        grid->addWidget(m_ranges[3], row + 1, 4);
+    }
+
+    // Veusz showOptionsTwoD()
+    void show(const ImportTreeModel::Node& n) {
+        const QVariantList ranges =
+            n.options.value(QStringLiteral("twodranges")).value<PyTuple>().items;
+        for (int i = 0; i < 4; ++i)
+            m_ranges[i]->setText(i < ranges.size() && ranges[i].isValid()
+                                     ? QLocale().toString(ranges[i].toDouble())
+                                     : QString());
+        m_asOned->setChecked(n.options.value(QStringLiteral("twod_as_oned")).toBool());
+        if (m_wcs)
+            m_wcs->setCurrentIndex(std::max<int>(
+                0, int(wcsModes().indexOf(
+                       n.options.value(QStringLiteral("wcsmode"), QStringLiteral("linear_wcs"))
+                           .toString()))));
+    }
+    // Veusz updateOptionsTwoD(): all four ends of the range, or none
+    void read(ImportTreeModel::Node& n) const {
+        QVariantList ranges;
+        int given = 0;
+        for (QLineEdit* e : m_ranges) {
+            bool ok = false;
+            const double v = QLocale().toDouble(e->text(), &ok);
+            ranges << (ok ? QVariant(v) : QVariant());
+            given += ok ? 1 : 0;
+        }
+        if (given == 0)
+            n.options.remove(QStringLiteral("twodranges"));
+        else if (given == 4)
+            n.options.insert(QStringLiteral("twodranges"), QVariant::fromValue(PyTuple{ranges}));
+        if (m_asOned->isChecked())
+            n.options.insert(QStringLiteral("twod_as_oned"), true);
+        else
+            n.options.remove(QStringLiteral("twod_as_oned"));
+        if (m_wcs)
+            n.options.insert(QStringLiteral("wcsmode"), wcsModes()[m_wcs->currentIndex()]);
+    }
+    static const QStringList& wcsModes() {
+        static const QStringList modes = {QStringLiteral("linear_wcs"), QStringLiteral("pixel"),
+                                          QStringLiteral("pixel_wcs"), QStringLiteral("fraction")};
+        return modes;
+    }
+
+private:
+    QCheckBox* m_asOned;
+    QComboBox* m_wcs = nullptr;
+    std::array<QLineEdit*, 4> m_ranges{}; // min x, min y, max x, max y
 };
 
 // Veusz dialog_hdf5.ImportTabHDF5
@@ -958,37 +1067,14 @@ public:
         auto* ol = new QFormLayout(m_onedGroup);
         ol->addRow(tr("Import as date/time"), m_onedDate);
         // ... 2D numbers
-        m_twodGroup = new QGroupBox(tr("2D options"), this);
-        m_twodAsOned = new QCheckBox(tr("Import as 1D dataset with error bars"), m_twodGroup);
-        m_twodAsOned->setObjectName(QStringLiteral("TwoDAsOneD"));
-        auto* validator = new QDoubleValidator(this);
-        validator->setNotation(QDoubleValidator::ScientificNotation);
-        const QStringList names = {QStringLiteral("MinX"), QStringLiteral("MinY"),
-                                   QStringLiteral("MaxX"), QStringLiteral("MaxY")};
-        for (int i = 0; i < 4; ++i) {
-            m_ranges[i] = new QLineEdit(m_twodGroup);
-            m_ranges[i]->setObjectName(names[i]);
-            m_ranges[i]->setValidator(validator);
-        }
-        auto* wl = new QGridLayout(m_twodGroup);
-        wl->addWidget(m_twodAsOned, 0, 0, 1, 5);
-        wl->addWidget(new QLabel(tr("Range:"), m_twodGroup), 1, 0);
-        const QString arrow(QChar(0x2192));
-        wl->addWidget(new QLabel(tr("x ="), m_twodGroup), 1, 1);
-        wl->addWidget(m_ranges[0], 1, 2);
-        wl->addWidget(new QLabel(arrow, m_twodGroup), 1, 3);
-        wl->addWidget(m_ranges[2], 1, 4);
-        wl->addWidget(new QLabel(tr("y ="), m_twodGroup), 2, 1);
-        wl->addWidget(m_ranges[1], 2, 2);
-        wl->addWidget(new QLabel(arrow, m_twodGroup), 2, 3);
-        wl->addWidget(m_ranges[3], 2, 4);
+        m_twod = new TwoDOptions(false, this);
 
         auto* layout = new QVBoxLayout(this);
         layout->addWidget(m_status);
         layout->addWidget(m_tree, 1);
         layout->addWidget(m_textGroup);
         layout->addWidget(m_onedGroup);
-        layout->addWidget(m_twodGroup);
+        layout->addWidget(m_twod);
         setTree(std::make_unique<ImportTreeModel>(QString()));
     }
 
@@ -1016,27 +1102,17 @@ public:
         // Veusz doImport()
         saveOptions();
         const Maps m = maps();
-        QVariantMap twodranges, dates;
-        QVariantList asOned;
-        for (const ImportTreeModel::Node* n : m_model->dataNodes()) {
-            const QString name = n->info.fullName;
-            if (n->options.contains(QStringLiteral("twodranges")))
-                twodranges.insert(name, n->options.value(QStringLiteral("twodranges")));
-            if (n->options.contains(QStringLiteral("twod_as_oned")))
-                asOned << name;
+        QVariantMap dates;
+        for (const ImportTreeModel::Node* n : m_model->dataNodes())
             if (n->options.contains(QStringLiteral("convert_datetime")))
-                dates.insert(name, n->options.value(QStringLiteral("convert_datetime")));
-        }
+                dates.insert(n->info.fullName,
+                             n->options.value(QStringLiteral("convert_datetime")));
         CommandInterface::Hdf5Import args;
-        QVariantList items;
-        for (const QString& i : m_model->items())
-            items << i;
-        args.items = items;
+        args.items = m.items;
         args.namemap = noneIfEmpty(m.namemap);
         args.slices = noneIfEmpty(m.slices);
-        args.twodranges = noneIfEmpty(twodranges);
-        if (!asOned.isEmpty())
-            args.twodAsOned = QVariant::fromValue(PySet{asOned});
+        args.twodranges = noneIfEmpty(m.twodranges);
+        args.twodAsOned = m.twodAsOned;
         args.convertDatetime = noneIfEmpty(dates);
         args.prefix = a.prefix;
         args.suffix = a.suffix;
@@ -1055,7 +1131,7 @@ private:
         m_which = which;
         m_textGroup->setVisible(which == QLatin1String("text"));
         m_onedGroup->setVisible(which == QLatin1String("oned"));
-        m_twodGroup->setVisible(which == QLatin1String("twod"));
+        m_twod->setVisible(which == QLatin1String("twod"));
         if (!n)
             return;
         const QVariant date = n->options.value(QStringLiteral("convert_datetime"));
@@ -1065,14 +1141,7 @@ private:
                                         : date == QStringLiteral("unix") ? 2
                                                                          : 0);
         } else if (which == QLatin1String("twod")) {
-            // Veusz showOptionsTwoD()
-            const QVariantList ranges =
-                n->options.value(QStringLiteral("twodranges")).value<PyTuple>().items;
-            for (int i = 0; i < 4; ++i)
-                m_ranges[i]->setText(i < ranges.size() && ranges[i].isValid()
-                                         ? QLocale().toString(ranges[i].toDouble())
-                                         : QString());
-            m_twodAsOned->setChecked(n->options.value(QStringLiteral("twod_as_oned")).toBool());
+            m_twod->show(*n);
         } else if (which == QLatin1String("text")) {
             // Veusz showOptionsText()
             if (!date.isValid()) {
@@ -1095,24 +1164,7 @@ private:
                 n.options.insert(dateKey,
                                  i == 1 ? QStringLiteral("veusz") : QStringLiteral("unix"));
         } else if (m_which == QLatin1String("twod")) {
-            // Veusz updateOptionsTwoD(): all four ends, or none
-            QVariantList ranges;
-            int given = 0;
-            for (QLineEdit* e : m_ranges) {
-                bool ok = false;
-                const double v = QLocale().toDouble(e->text(), &ok);
-                ranges << (ok ? QVariant(v) : QVariant());
-                given += ok ? 1 : 0;
-            }
-            if (given == 0)
-                n.options.remove(QStringLiteral("twodranges"));
-            else if (given == 4)
-                n.options.insert(QStringLiteral("twodranges"),
-                                 QVariant::fromValue(PyTuple{ranges}));
-            if (m_twodAsOned->isChecked())
-                n.options.insert(QStringLiteral("twod_as_oned"), true);
-            else
-                n.options.remove(QStringLiteral("twod_as_oned"));
+            m_twod->read(n);
         } else if (m_which == QLatin1String("text")) {
             // Veusz updateOptionsText() (by the text: typing into the box
             // leaves its index as it was)
@@ -1129,9 +1181,78 @@ private:
     QComboBox* m_textDate;
     QGroupBox* m_onedGroup;
     QComboBox* m_onedDate;
-    QGroupBox* m_twodGroup;
-    QCheckBox* m_twodAsOned;
-    std::array<QLineEdit*, 4> m_ranges{}; // min x, min y, max x, max y
+    TwoDOptions* m_twod;
+};
+
+// Veusz dialog_fits.ImportTabFITS
+class FitsTab final : public TreeTab {
+public:
+    explicit FitsTab(QWidget* parent) : TreeTab(parent) {
+        setObjectName(QStringLiteral("FitsTab"));
+        m_twod = new TwoDOptions(true, this);
+        auto* layout = new QVBoxLayout(this);
+        layout->addWidget(m_status);
+        layout->addWidget(m_tree, 1);
+        layout->addWidget(m_twod);
+        setTree(std::make_unique<ImportTreeModel>(QString()));
+    }
+
+    QStringList fileTypes() const override {
+        // (Veusz also lists .FITS and .FIT; extensions are compared in
+        // lower case)
+        return {QStringLiteral(".fits"), QStringLiteral(".fit")};
+    }
+    bool preview(const QString& filename, const QString&) override {
+        // Veusz doPreview(): the file as a tree
+        try {
+            if (filename.isEmpty() || !QFileInfo(filename).isReadable())
+                throw Error(QString());
+            setTree(std::make_unique<ImportTreeModel>(fitsTree(filename)));
+            return true;
+        } catch (const Error&) {
+            setTree(std::make_unique<ImportTreeModel>(tr("Cannot open file")));
+            return false;
+        }
+    }
+    QStringList import(CommandInterface& ci, const Args& a) override {
+        // Veusz doImport(): WCS modes other than the default
+        saveOptions();
+        const Maps m = maps();
+        QVariantMap wcsmodes;
+        for (const ImportTreeModel::Node* n : m_model->dataNodes()) {
+            const QString mode = n->options.value(QStringLiteral("wcsmode")).toString();
+            if (!mode.isEmpty() && mode != QLatin1String("linear_wcs"))
+                wcsmodes.insert(n->info.fullName, mode);
+        }
+        CommandInterface::FitsImport args;
+        args.items = m.items;
+        args.namemap = noneIfEmpty(m.namemap);
+        args.slices = noneIfEmpty(m.slices);
+        args.twodranges = noneIfEmpty(m.twodranges);
+        args.twodAsOned = m.twodAsOned;
+        args.wcsmodes = noneIfEmpty(wcsmodes);
+        args.prefix = a.prefix;
+        args.suffix = a.suffix;
+        args.linked = a.linked;
+        const QStringList names = ci.ImportFileFITS(a.filename, args);
+        return {tr("Import complete (%1 datasets)").arg(names.size())};
+    }
+
+private:
+    void showOptions(const ImportTreeModel::Node* n) override {
+        // Veusz newCurrentSel(): only 2D numbers have options
+        m_shown = n && n->dims() == 2 && n->numeric();
+        m_twod->setVisible(m_shown);
+        if (m_shown)
+            m_twod->show(*n);
+    }
+    void readOptions(ImportTreeModel::Node& n) override {
+        if (m_shown)
+            m_twod->read(n);
+    }
+
+    bool m_shown = false;
+    TwoDOptions* m_twod;
 };
 
 } // namespace
@@ -1207,6 +1328,7 @@ ImportDialog::ImportDialog(Document* doc, QWidget* parent)
     m_tabs->addTab(new TwoDTab(m_tabs), tr("&2D"));
     m_tabs->addTab(new NDTab(m_tabs), tr("&ND"));
     m_tabs->addTab(new Hdf5Tab(m_tabs), tr("HDF&5"));
+    m_tabs->addTab(new FitsTab(m_tabs), tr("FI&TS"));
     m_tabs->addTab(new PluginTab(m_tabs), tr("Plugins"));
 
     m_linked = new QCheckBox(tr("&Link datasets to file"), this);
