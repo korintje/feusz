@@ -48,8 +48,10 @@ QString relativeFilePath(const QString& filename, const QString& dir);
 // Veusz utils.openEncoding(): the text of a file decoded with a Python
 // codec name (utf_8 skips a BOM; undecodable bytes are dropped), with
 // universal newlines. Throws feusz::Error if the file cannot be read or
-// the encoding is unknown.
-QString readTextFile(const QString& filename, const QString& encoding = QStringLiteral("utf_8"));
+// the encoding is unknown. With `maxBytes` (>= 0) only that many bytes are
+// read (for previews; a character cut at the end is dropped).
+QString readTextFile(const QString& filename, const QString& encoding = QStringLiteral("utf_8"),
+                     qint64 maxBytes = -1);
 
 // Python truth value of a QVariant (None, False, 0, '' and empty
 // containers are false).

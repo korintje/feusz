@@ -10,6 +10,7 @@
 #include "core/operations.h"
 #include "core/readcsv.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -226,10 +227,19 @@ public:
     QString findFileOnImportPath(const QString& filename) const;
     QStringList GetDatasets() const;
 
+    // For the import dialog (not commands): tags the datasets imported
+    // from files get (Veusz ImportParamsBase tags), and the values the
+    // last ImportFile() could not convert, by descriptor name (Veusz
+    // OperationDataImport.outinvalids)
+    void setImportTags(const QStringList& tags) { m_importTags = tags; }
+    const QHash<QString, int>& lastInvalidConversions() const { return m_invalids; }
+
 private:
     Document& m_doc;
     QString m_currentPath = QStringLiteral("/");
     QStringList m_importPath;
+    QStringList m_importTags;
+    QHash<QString, int> m_invalids;
 };
 
 } // namespace feusz

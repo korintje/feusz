@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Offscreen smoke test of the main window. Set FEUSZ_SMOKE_SCREENSHOT to
 // a file path to save a rendering of the window for visual review.
+#include "core/dataset.h"
 #include "core/document.h"
+#include "databrowser.h"
+#include "importdialog.h"
 #include "mainwindow.h"
 #include "pageview.h"
 #include "propertyeditor.h"
@@ -10,16 +13,20 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
 #include <QImage>
 #include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QToolButton>
@@ -32,6 +39,9 @@
 #include <numbers>
 #include <optional>
 
+using feusz::app::DataBrowser;
+using feusz::app::datasetDescription;
+using feusz::app::ImportDialog;
 using feusz::app::MainWindow;
 using feusz::app::PageView;
 using feusz::app::PropertyEditor;
@@ -854,6 +864,110 @@ private slots:
         // up and down: about x
         drag(1, QPoint(0, 10));
         QTRY_VERIFY(value(QStringLiteral("xRotation")).toDouble() == -10);
+    }
+
+    // Veusz ImportDialog: a file previewed and imported with the Standard
+    // and CSV tabs, with a prefix and tags; undoable
+    void importDialog() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dat = tmp.filePath(QStringLiteral("values.dat"));
+        const QString csv = tmp.filePath(QStringLiteral("table.csv"));
+        {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 2\n3 4\n5 x\n");
+            QFile g(csv);
+            QVERIFY(g.open(QIODevice::WriteOnly));
+            g.write("a,b\n1,2\n3,4\n");
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QAction* open = w.findChild<QAction*>(QStringLiteral("DataImport"));
+        QVERIFY(open);
+        QCOMPARE(open->shortcut(), QKeySequence(QStringLiteral("Ctrl+I")));
+        open->trigger();
+        auto* d = w.findChild<ImportDialog*>();
+        QVERIFY(d);
+        open->trigger(); // (the same one again)
+        QCOMPARE(w.findChildren<ImportDialog*>().size(), 1);
+        QVERIFY(!d->importButton()->isEnabled()); // (no file)
+
+        // a text file: previewed, read with a descriptor
+        d->setFileName(dat);
+        QVERIFY(d->importButton()->isEnabled());
+        auto* preview = d->findChild<QPlainTextEdit*>(QStringLiteral("Preview"));
+        QVERIFY(preview->toPlainText().startsWith(QLatin1String("1 2\n3 4")));
+        d->findChild<QComboBox*>(QStringLiteral("Descriptor"))->setEditText(QStringLiteral("x y"));
+        d->findChild<QComboBox*>(QStringLiteral("Prefix"))->setEditText(QStringLiteral("p_"));
+        d->findChild<QComboBox*>(QStringLiteral("Tags"))->setEditText(QStringLiteral("t1 t2"));
+        d->importButton()->click();
+        const QStringList result = d->lastResult();
+        QVERIFY2(result.contains(QStringLiteral("1 conversions failed for dataset \"y\"")),
+                 qPrintable(result.join(QLatin1Char('|'))));
+        QVERIFY(result.contains(QStringLiteral("p_x: 1D (length 3)")));
+        QVERIFY(result.contains(QStringLiteral("p_y: 1D (length 3)")));
+        QVERIFY(result.last().startsWith(QLatin1String("Datasets were linked to file")));
+        QCOMPARE(preview->toPlainText(), result.join(QLatin1Char('\n')));
+        // in the document, tagged
+        auto* data = w.findChild<DataBrowser*>()->view();
+        const auto row = [&](const QString& name) -> QTreeWidgetItem* {
+            for (int i = 0; i < data->topLevelItemCount(); ++i)
+                if (data->topLevelItem(i)->text(0) == name)
+                    return data->topLevelItem(i);
+            return nullptr;
+        };
+        QTRY_VERIFY(row(QStringLiteral("p_x")));
+        QCOMPARE(row(QStringLiteral("p_x"))->text(data->columnCount() - 1),
+                 QStringLiteral("t1 t2"));
+        QAction* undo = action(&w, QStringLiteral("&Undo import data"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_VERIFY(!row(QStringLiteral("p_x")));
+
+        // a CSV file: its tab chosen by its extension, the rows shown
+        d->reset();
+        d->setFileName(csv);
+        d->guessTab();
+        QCOMPARE(d->tabs()->currentWidget()->objectName(), QStringLiteral("CsvTab"));
+        auto* table = d->findChild<QTableWidget*>(QStringLiteral("CsvPreview"));
+        QTRY_COMPARE(table->rowCount(), 3);
+        QCOMPARE(table->columnCount(), 2);
+        QCOMPARE(table->item(0, 1)->text(), QStringLiteral("b"));
+        if (const QString shot = qEnvironmentVariable("FEUSZ_SMOKE_SCREENSHOT"); !shot.isEmpty())
+            QVERIFY(d->grab().save(QFileInfo(shot).path() + QLatin1Char('/') +
+                                   QFileInfo(shot).completeBaseName() +
+                                   QStringLiteral("-import.png")));
+        // (a delimiter of two characters cannot be read)
+        auto* delim = d->findChild<QComboBox*>(QStringLiteral("Delimiter"));
+        delim->setEditText(QStringLiteral(",,"));
+        QVERIFY(!d->importButton()->isEnabled());
+        delim->setEditText(QStringLiteral(","));
+        QVERIFY(d->importButton()->isEnabled());
+        d->findChild<QCheckBox*>(QStringLiteral("Linked"))->setChecked(false);
+        d->importButton()->click();
+        QCOMPARE(d->lastResult(), (QStringList{QStringLiteral("Imported data for datasets:"),
+                                               QStringLiteral("a: 1D (length 2)"),
+                                               QStringLiteral("b: 1D (length 2)")}));
+        QCOMPARE(table->rowCount(), 3); // (the result)
+        QTRY_VERIFY(row(QStringLiteral("a")) && row(QStringLiteral("b")));
+        QVERIFY(action(&w, QStringLiteral("&Undo import CSV data")));
+    }
+
+    // Veusz Dataset.description()
+    void datasetDescriptions() {
+        using namespace feusz;
+        QCOMPARE(datasetDescription(Dataset1D({1, 2, 3})), QStringLiteral("1D (length 3)"));
+        QCOMPARE(datasetDescription(Dataset1D({1, 2}, Column{0.1, 0.1})),
+                 QStringLiteral("1D (length 2, symmetric errors)"));
+        QCOMPARE(datasetDescription(Dataset1D({1, 2}, {}, Column{0.1, 0.1}, {})),
+                 QStringLiteral("1D (length 2, asymmetric errors)"));
+        QCOMPARE(datasetDescription(DatasetText({QStringLiteral("a")})),
+                 QStringLiteral("Text (length 1)"));
+        const Dataset2D twod({{1, 2, 3}, {4, 5, 6}}, Dataset2D::Range{0, 3}, Dataset2D::Range{0, 1},
+                             {}, {}, {}, {});
+        QCOMPARE(datasetDescription(twod), QString::fromUtf8("2D (2×3), numeric, x=0->3, y=0->1"));
     }
 
     // Veusz controls FloatSlider and Notes

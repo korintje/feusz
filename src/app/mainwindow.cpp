@@ -8,6 +8,7 @@
 #include "core/vszwriter.h"
 #include "core/widget.h"
 #include "databrowser.h"
+#include "importdialog.h"
 #include "pageview.h"
 #include "propertyeditor.h"
 #include "render/export.h"
@@ -198,6 +199,13 @@ void MainWindow::createActions() {
         }
     }
 
+    // Veusz MainWindow data menu
+    QMenu* dataMenu = menuBar()->addMenu(tr("&Data"));
+    QAction* importAction = dataMenu->addAction(tr("&Import…"), QKeySequence(tr("Ctrl+I")), this,
+                                                &MainWindow::showImportDialog);
+    importAction->setObjectName(QStringLiteral("DataImport"));
+    importAction->setStatusTip(tr("Import data into Feusz"));
+
     QMenu* help = menuBar()->addMenu(tr("&Help"));
 #ifdef FEUSZ_WITH_PYTHON
     help->addAction(tr("&Python Diagnostics"), this, [this] {
@@ -212,6 +220,7 @@ void MainWindow::createActions() {
 
 void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     // Tear down every view bound to the previous document first.
+    delete findChild<ImportDialog*>();
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         removeDockWidget(d);
         delete d;
@@ -376,6 +385,17 @@ bool MainWindow::maybeSave() {
     if (answer == QMessageBox::Save)
         return save();
     return answer == QMessageBox::Discard;
+}
+
+void MainWindow::showImportDialog() {
+    if (auto* open = findChild<ImportDialog*>()) {
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    auto* d = new ImportDialog(m_doc.get(), this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->show();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
