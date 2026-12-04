@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/preferences.h"
+
+#include "core/error.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QStandardPaths>
+
+#include <optional>
+#include <vector>
+
+namespace feusz {
+
+namespace {
+
+constexpr char kFormat[] = "feusz-preferences";
+constexpr int kVersion = 1;
+
+struct Key {
+    const char* name;
+    QMetaType::Type type; // Bool, Int, QString or QStringList
+    QVariant def;
+    int maxItems = 0; // lists
+};
+
+// the keys Feusz knows (names as Veusz' settingdb where they match)
+const std::vector<Key>& keys() {
+    static const std::vector<Key> k = {
+        {"main_recentfiles", QMetaType::QStringList, QStringList(), 10},
+    };
+    return k;
+}
+
+const Key* findKey(const QString& name) {
+    for (const Key& k : keys())
+        if (name == QLatin1String(k.name))
+            return &k;
+    return nullptr;
+}
+
+// `v` as the key's type, or nullopt if it is not of it
+std::optional<QVariant> checked(const Key& k, const QVariant& v) {
+    switch (k.type) {
+    case QMetaType::Bool:
+        if (v.metaType().id() == QMetaType::Bool)
+            return v;
+        break;
+    case QMetaType::Int:
+        // (JSON numbers are doubles)
+        if (v.metaType().id() == QMetaType::Int || v.metaType().id() == QMetaType::LongLong ||
+            (v.metaType().id() == QMetaType::Double && v.toDouble() == double(v.toInt())))
+            return QVariant(v.toInt());
+        break;
+    case QMetaType::QString:
+        if (v.metaType().id() == QMetaType::QString)
+            return v;
+        break;
+    case QMetaType::QStringList: {
+        QStringList out;
+        if (v.metaType().id() == QMetaType::QStringList) {
+            out = v.toStringList();
+        } else if (v.metaType().id() == QMetaType::QVariantList) {
+            for (const QVariant& i : v.toList()) {
+                if (i.metaType().id() != QMetaType::QString)
+                    return std::nullopt;
+                out << i.toString();
+            }
+        } else {
+            return std::nullopt;
+        }
+        out.removeDuplicates();
+        if (k.maxItems > 0 && out.size() > k.maxItems)
+            out = out.mid(0, k.maxItems);
+        return QVariant(out);
+    }
+    default:
+        break;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+Preferences::Preferences(QString filename) : m_filename(std::move(filename)) {
+    load();
+}
+
+Preferences& Preferences::instance() {
+    static Preferences prefs(
+        QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
+            .filePath(QStringLiteral("preferences.json")));
+    return prefs;
+}
+
+void Preferences::load() {
+    m_values.clear();
+    QFile f(m_filename);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QJsonDocument json = QJsonDocument::fromJson(f.readAll());
+    const QJsonObject top = json.object();
+    // (another format or a later version: nothing taken from it)
+    if (top.value(QLatin1String("format")).toString() != QLatin1String(kFormat) ||
+        top.value(QLatin1String("version")).toInt() != kVersion)
+        return;
+    const QVariantMap values = top.value(QLatin1String("values")).toObject().toVariantMap();
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+        if (const Key* k = findKey(it.key()))
+            if (const auto v = checked(*k, it.value()))
+                m_values.insert(it.key(), *v);
+}
+
+void Preferences::save() {
+    m_saveError.clear();
+    QJsonObject top;
+    top.insert(QLatin1String("format"), QLatin1String(kFormat));
+    top.insert(QLatin1String("version"), kVersion);
+    top.insert(QLatin1String("values"), QJsonObject::fromVariantMap(m_values));
+    QDir().mkpath(QFileInfo(m_filename).absolutePath());
+    QSaveFile f(m_filename);
+    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(top).toJson()) < 0 || !f.commit())
+        m_saveError = f.errorString();
+}
+
+QVariant Preferences::value(const QString& key) const {
+    const Key* k = findKey(key);
+    if (!k)
+        throw Error(QStringLiteral("Unknown preference '%1'").arg(key));
+    return m_values.value(key, k->def);
+}
+
+void Preferences::setValue(const QString& key, const QVariant& value) {
+    const Key* k = findKey(key);
+    if (!k)
+        throw Error(QStringLiteral("Unknown preference '%1'").arg(key));
+    const auto v = checked(*k, value);
+    if (!v)
+        throw Error(QStringLiteral("Wrong type of value for preference '%1'").arg(key));
+    m_values.insert(key, *v);
+    save();
+}
+
+void Preferences::reset(const QString& key) {
+    if (!findKey(key))
+        throw Error(QStringLiteral("Unknown preference '%1'").arg(key));
+    m_values.remove(key);
+    save();
+}
+
+void Preferences::addRecentFile(const QString& filename) {
+    QStringList recent = recentFiles();
+    const QString path = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
+    recent.removeAll(path);
+    recent.prepend(path);
+    setValue(QStringLiteral("main_recentfiles"), recent);
+}
+
+void Preferences::removeRecentFile(const QString& filename) {
+    QStringList recent = recentFiles();
+    recent.removeAll(QDir::cleanPath(QFileInfo(filename).absoluteFilePath()));
+    setValue(QStringLiteral("main_recentfiles"), recent);
+}
+
+QStringList Preferences::recentFiles() const {
+    return value(QStringLiteral("main_recentfiles")).toStringList();
+}
+
+} // namespace feusz

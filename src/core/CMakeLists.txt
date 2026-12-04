@@ -15,6 +15,7 @@ add_library(feusz_core STATIC
     simpleread.h simpleread.cpp
     linkedfile.h linkedfile.cpp
     reload.h reload.cpp
+    preferences.h preferences.cpp
     clipboard.h clipboard.cpp
     importplugins.h importplugins.cpp
     arrayimport.h arrayimport.cpp
