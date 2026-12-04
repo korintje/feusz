@@ -9,6 +9,7 @@
 #include <QSizeF>
 #include <QString>
 
+#include <array>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -139,6 +140,27 @@ struct AxisBox {
     // the setting double clicking range end handle 2 or 3 resets to
     // "Auto": 0 min, 1 max (Veusz: swapped if the axis runs backwards)
     int resetSetting(int handle) const;
+};
+
+// Veusz ControlSceneRotation: a 3D scene's unit box as the camera sees
+// it, rotated by dragging controls at its top left
+struct SceneBox {
+    QString path;
+    QRectF bounds;                   // the scene (Veusz posn)
+    std::array<double, 16> camM{};   // perspective * view matrix (rows)
+    std::array<double, 9> screenM{}; // projected to page (rows)
+    std::array<double, 16> rotM{};   // the rotation so far (rows)
+    // Veusz _SceneRotationItem.updatePositions(): the box's 8 corners on
+    // the page ((-0.5, -0.5, -0.5), (+0.5, -0.5, -0.5), ... z last)
+    std::array<QPointF, 8> corners() const;
+    // Veusz updateMovedCntrl(): rotated by a mouse move of `delta` (view
+    // pixels, a degree each) with control `mode`: 0 x and y (with `ctrl`
+    // x and z), 1 about x (up and down), 2 about y (left and right), 3
+    // about z
+    void rotate(QPointF delta, int mode, bool ctrl);
+    // Veusz rotM_to_angles() (degrees) for xRotation, yRotation and
+    // zRotation, to 0.1 (Veusz updateWidget())
+    std::array<double, 3> angles() const;
 };
 
 // Veusz ControlKey: a key's box (points), dragged within its graph

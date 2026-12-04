@@ -789,6 +789,73 @@ private slots:
         QVERIFY(undoReset);
     }
 
+    // Veusz ControlSceneRotation: dragging a scene's controls rotates it
+    void rotateScene() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("scene.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('scene3d', name='scene1', autoadd=False)\nTo('scene1')\n"
+                    "Set('xRotation', 0.)\nSet('yRotation', 0.)\nSet('zRotation', 0.)\n"
+                    "Add('graph3d', name='graph1', autoadd=True)\n");
+        }
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(view->width() > 300 && view->height() > 300);
+        QVERIFY(!view->sceneBox());
+        emit view->widgetClicked(QStringLiteral("/page1/scene1"));
+        QTRY_COMPARE(view->selectedPath(), QStringLiteral("/page1/scene1"));
+        QVERIFY(view->sceneBox());
+        QVERIFY(view->marginBox()); // (and its margins)
+        if (const QString shot = qEnvironmentVariable("FEUSZ_SMOKE_SCREENSHOT"); !shot.isEmpty())
+            QVERIFY(view->grab().save(QFileInfo(shot).path() + QLatin1Char('/') +
+                                      QFileInfo(shot).completeBaseName() +
+                                      QStringLiteral("-scene.png")));
+
+        auto value = [&](const QString& name) {
+            QWidget* e = nullptr;
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/scene1/") + name)
+                        e = p->itemWidget(*it, 1);
+            if (auto* l = qobject_cast<QLineEdit*>(e))
+                return l->text();
+            // (a slider and its number: Veusz FloatSlider)
+            if (auto* l = e ? e->findChild<QLineEdit*>() : nullptr)
+                return l->text();
+            auto* c = qobject_cast<QComboBox*>(e);
+            return c ? c->currentText() : QString();
+        };
+        auto drag = [&](int mode, QPoint by) {
+            const QPoint from = view->sceneControl(mode).center().toPoint();
+            QTest::mousePress(view, Qt::LeftButton, {}, from);
+            QTest::mouseMove(view, from + by);
+            QTest::mouseRelease(view, Qt::LeftButton, {}, from + by);
+        };
+
+        // left and right by 10 pixels: 10 degrees about y
+        const auto before = view->sceneBox()->corners();
+        drag(2, QPoint(10, 0));
+        QTRY_VERIFY(value(QStringLiteral("yRotation")).toDouble() == -10);
+        QCOMPARE(value(QStringLiteral("xRotation")).toDouble(), 0.0);
+        QTRY_VERIFY(view->sceneBox()->corners() != before);
+        QAction* undo = action(&w, QStringLiteral("&Undo rotate scene"));
+        QVERIFY(undo);
+        undo->trigger();
+        QTRY_COMPARE(value(QStringLiteral("yRotation")).toDouble(), 0.0);
+        // up and down: about x
+        drag(1, QPoint(0, 10));
+        QTRY_VERIFY(value(QStringLiteral("xRotation")).toDouble() == -10);
+    }
+
     // Veusz controls FloatSlider and Notes
     void sliderAndNotes() {
         QTemporaryDir tmp;

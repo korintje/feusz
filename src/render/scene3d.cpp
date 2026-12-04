@@ -257,7 +257,8 @@ private:
 
 } // namespace
 
-QStringList drawScene3D(Context& ctx, DisplayList& out, const Widget& scene, const QRectF& bounds) {
+QStringList drawScene3D(Context& ctx, DisplayList& out, const Widget& scene, const QRectF& bounds,
+                        SceneBox* control) {
     QStringList skipped;
     const SettingsGroup& s = scene.settings();
     DrawTarget target{ctx, out, {}};
@@ -314,6 +315,17 @@ QStringList drawScene3D(Context& ctx, DisplayList& out, const Widget& scene, con
     scene3.render(&root, &painter, camera, bounds.left(), bounds.top(), bounds.right(),
                   bounds.bottom(), scale);
     painter.end();
+    if (control) {
+        control->path = scene.path();
+        control->bounds = bounds;
+        const Mat4 camM = camera.perspM * camera.viewM;
+        for (unsigned i = 0; i < 16; ++i) {
+            control->camM[i] = camM(i / 4, i % 4);
+            control->rotM[i] = root.objM(i / 4, i % 4);
+        }
+        for (unsigned i = 0; i < 9; ++i)
+            control->screenM[i] = scene3.screenM(i / 3, i % 3);
+    }
     skipped.removeDuplicates();
     return skipped;
 }
