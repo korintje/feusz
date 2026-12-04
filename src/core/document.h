@@ -61,6 +61,14 @@ public:
     // Apply an operation and record it for undo. Clears the redo stack.
     QVariant applyOperation(std::unique_ptr<Operation> op);
 
+    // Veusz batchHistory(): the operations applied from beginBatch() until
+    // endBatch() are recorded as one undoable step named `descr` (nothing
+    // if none were applied); abortBatch() reverts them instead. Batches do
+    // not nest.
+    void beginBatch(const QString& descr);
+    void endBatch();
+    void abortBatch();
+
     bool canUndo() const { return !m_undo.empty(); }
     bool canRedo() const { return !m_redo.empty(); }
     QString undoDescription() const;
@@ -145,6 +153,7 @@ private:
     std::unique_ptr<Widget> m_root;
     std::deque<std::unique_ptr<Operation>> m_undo;
     std::deque<std::unique_ptr<Operation>> m_redo;
+    std::unique_ptr<OperationMultiple> m_batch;
     // Veusz kept only 10 operations; the default here is provisional
     // until memory-based limits are measured (docs/plan §5.1).
     int m_undoLimit = 1000;

@@ -85,6 +85,15 @@ private:
     void insertWidget(const QString& type);
     void deleteSelected();
     void renameSelected();
+    // Veusz TreeEditDock slotWidgetCopy(), slotWidgetPaste(),
+    // slotWidgetMove(), slotWidgetHide() and slotWidgetShow()
+    void copySelected();
+    void pasteWidgets();
+    void moveSelected(int direction);
+    void setSelectedHidden(bool hidden);
+    // Veusz getClipboardWidgetMime(): the clipboard as widget mime text
+    // (images only by type unless `convertImages`), or empty
+    QString clipboardWidgetText(bool convertImages) const;
     void selectPath(const QString& path);
     // Veusz slotViewPreviousPage(), slotViewNextPage(): the page `step`
     // pages from the one shown
@@ -119,6 +128,13 @@ private:
     QAction* m_redo = nullptr;
     QAction* m_delete = nullptr;
     QAction* m_rename = nullptr;
+    QAction* m_cut = nullptr;
+    QAction* m_copy = nullptr;
+    QAction* m_paste = nullptr;
+    QAction* m_moveUp = nullptr;
+    QAction* m_moveDown = nullptr;
+    QAction* m_show = nullptr;
+    QAction* m_hide = nullptr;
     QAction* m_prevPage = nullptr;
     QAction* m_nextPage = nullptr;
     QList<QAction*> m_insertActions;

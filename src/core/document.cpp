@@ -135,6 +135,11 @@ QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
         emit changeAborted();
         throw;
     }
+    if (m_batch) {
+        m_batch->addApplied(std::move(op));
+        markChanged();
+        return result;
+    }
     m_undo.push_back(std::move(op));
     if (m_undoLimit > 0)
         while (static_cast<int>(m_undo.size()) > m_undoLimit)
@@ -143,6 +148,37 @@ QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
     markChanged();
     emit historyChanged();
     return result;
+}
+
+void Document::beginBatch(const QString& descr) {
+    if (m_batch)
+        throw Error(QStringLiteral("Operations are already being batched"));
+    m_batch = std::make_unique<OperationMultiple>(descr);
+}
+
+void Document::endBatch() {
+    if (!m_batch)
+        return;
+    std::unique_ptr<OperationMultiple> batch = std::move(m_batch);
+    if (batch->isEmpty())
+        return;
+    m_undo.push_back(std::move(batch));
+    if (m_undoLimit > 0)
+        while (static_cast<int>(m_undo.size()) > m_undoLimit)
+            m_undo.pop_front();
+    m_redo.clear();
+    emit historyChanged();
+}
+
+void Document::abortBatch() {
+    if (!m_batch)
+        return;
+    std::unique_ptr<OperationMultiple> batch = std::move(m_batch);
+    if (batch->isEmpty())
+        return;
+    emit aboutToChange();
+    batch->revert(*this);
+    markChanged();
 }
 
 QString Document::undoDescription() const {

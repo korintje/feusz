@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mainwindow.h"
 
+#include "core/clipboard.h"
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -28,15 +29,20 @@
 #endif
 
 #include <QApplication>
+#include <QBuffer>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QImage>
 #include <QInputDialog>
 #include <QLabel>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QStatusBar>
@@ -110,6 +116,15 @@ void MainWindow::createDocks() {
     m_tree->setModel(m_treeModel);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    // Veusz makeContextMenu()
+    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_tree, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        QMenu menu(m_tree);
+        menu.addActions({m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
+        menu.addSeparator();
+        menu.addActions({m_show, m_hide});
+        menu.exec(m_tree->viewport()->mapToGlobal(pos));
+    });
     connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
             &MainWindow::onSelectionChanged);
     // Keep the selection across model resets. The selection is tracked
@@ -178,10 +193,41 @@ void MainWindow::createActions() {
     m_undo = edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] { m_doc->undo(); });
     m_redo = edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { m_doc->redo(); });
     edit->addSeparator();
-    m_rename = edit->addAction(tr("Re&name..."), QKeySequence(Qt::Key_F2), this,
-                               &MainWindow::renameSelected);
+    // Veusz TreeEditDock's widget actions (its edit toolbar and the
+    // tree's context menu)
+    m_cut = edit->addAction(tr("Cu&t"), QKeySequence::Cut, this, [this] {
+        copySelected();
+        deleteSelected();
+    });
+    m_cut->setStatusTip(tr("Cut the selected widget"));
+    m_copy = edit->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::copySelected);
+    m_copy->setStatusTip(tr("Copy the selected widget"));
+    m_paste = edit->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::pasteWidgets);
+    m_paste->setStatusTip(tr("Paste widget from the clipboard"));
+    edit->addSeparator();
+    m_moveUp = edit->addAction(tr("Move &up"), QKeySequence(tr("Ctrl+Shift+PgUp")), this,
+                               [this] { moveSelected(-1); });
+    m_moveUp->setStatusTip(tr("Move the selected widget up"));
+    m_moveDown = edit->addAction(tr("Move d&own"), QKeySequence(tr("Ctrl+Shift+PgDown")), this,
+                                 [this] { moveSelected(1); });
+    m_moveDown->setStatusTip(tr("Move the selected widget down"));
     m_delete =
         edit->addAction(tr("&Delete"), QKeySequence::Delete, this, &MainWindow::deleteSelected);
+    m_rename = edit->addAction(tr("Re&name..."), QKeySequence(Qt::Key_F2), this,
+                               &MainWindow::renameSelected);
+    edit->addSeparator();
+    m_show = edit->addAction(tr("Show"), QKeySequence(tr("Ctrl+]")), this,
+                             [this] { setSelectedHidden(false); });
+    m_show->setStatusTip(tr("Show selected widgets"));
+    m_hide = edit->addAction(tr("Hide"), QKeySequence(tr("Ctrl+[")), this,
+                             [this] { setSelectedHidden(true); });
+    m_hide->setStatusTip(tr("Hide selected widgets"));
+    for (QAction* a :
+         {m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename, m_show, m_hide})
+        a->setObjectName(
+            QStringLiteral("Edit") +
+            a->text().remove(QLatin1Char('&')).remove(QLatin1Char(' ')).remove(QLatin1Char('.')));
+    connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
 
     // Veusz PlotWindow's view actions (and shortcuts)
     QMenu* view = menuBar()->addMenu(tr("&View"));
@@ -673,6 +719,85 @@ void MainWindow::insertWidget(const QString& type) {
     }
 }
 
+QString MainWindow::clipboardWidgetText(bool convertImages) const {
+    // Veusz getClipboardWidgetMime(): widgets, or an SVG or bitmap image
+    // as an embedded image widget (only its type unless `convertImages`)
+    const QMimeData* mime = QApplication::clipboard()->mimeData();
+    if (!mime)
+        return {};
+    if (mime->hasFormat(QLatin1String(kWidgetMimeType)))
+        return QString::fromUtf8(mime->data(QLatin1String(kWidgetMimeType)));
+    if (mime->hasFormat(QStringLiteral("image/svg+xml")))
+        return imageWidgetMimeText(
+            convertImages ? mime->data(QStringLiteral("image/svg+xml")) : QByteArray(), true);
+    if (mime->hasImage()) {
+        QByteArray png;
+        if (convertImages) {
+            QBuffer buffer(&png);
+            buffer.open(QIODevice::WriteOnly);
+            qvariant_cast<QImage>(mime->imageData()).save(&buffer, "PNG");
+        }
+        return imageWidgetMimeText(png, false);
+    }
+    return {};
+}
+
+void MainWindow::copySelected() {
+    // Veusz slotWidgetCopy()
+    const Widget* w = selectedWidget();
+    if (!w || w->isRoot())
+        return;
+    auto* mime = new QMimeData;
+    mime->setData(QLatin1String(kWidgetMimeType), widgetsMimeText({w}).toUtf8());
+    QApplication::clipboard()->setMimeData(mime);
+}
+
+void MainWindow::pasteWidgets() {
+    // Veusz slotWidgetPaste()
+    Widget* w = selectedWidget();
+    const QString text = clipboardWidgetText(true);
+    if (!w || text.isEmpty())
+        return;
+    try {
+        const QStringList paths = feusz::pasteWidgets(*m_doc, w->path(), text);
+        if (!paths.isEmpty())
+            selectPath(paths.first());
+    } catch (const Error& e) {
+        showError(e.message());
+    }
+}
+
+void MainWindow::moveSelected(int direction) {
+    // Veusz slotWidgetMove()
+    const Widget* w = selectedWidget();
+    if (!w || w->isRoot())
+        return;
+    std::unique_ptr<Operation> op = moveUpDownOperation(*m_doc, *w, direction);
+    if (!op)
+        return;
+    try {
+        selectPath(m_doc->applyOperation(std::move(op)).toString());
+    } catch (const Error& e) {
+        showError(e.message());
+    }
+}
+
+void MainWindow::setSelectedHidden(bool hidden) {
+    // Veusz slotWidgetHide() / slotWidgetShow()
+    const Widget* w = selectedWidget();
+    if (!w || !w->settings().findSetting(QStringLiteral("hide")))
+        return;
+    auto op = std::make_unique<OperationMultiple>(hidden ? tr("hide widgets") : tr("show widgets"));
+    op->add(OperationSettingSet::value(
+        (w->isRoot() ? QString() : w->path()) + QStringLiteral("/hide"), hidden));
+    try {
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error& e) {
+        showError(e.message());
+    }
+    updateActions();
+}
+
 void MainWindow::deleteSelected() {
     Widget* w = selectedWidget();
     if (!w || w->isRoot())
@@ -770,15 +895,22 @@ void MainWindow::exportDialog() {
 }
 
 void MainWindow::updateActions() {
-    if (!m_undo || !m_doc || !m_tree)
+    if (!m_undo || !m_hide || !m_doc || !m_tree)
         return;
     m_undo->setEnabled(m_doc->canUndo());
     m_undo->setText(m_doc->canUndo() ? tr("&Undo %1").arg(m_doc->undoDescription()) : tr("&Undo"));
     m_redo->setEnabled(m_doc->canRedo());
     m_redo->setText(m_doc->canRedo() ? tr("&Redo %1").arg(m_doc->redoDescription()) : tr("&Redo"));
     const Widget* w = selectedWidget();
-    m_delete->setEnabled(w && !w->isRoot());
-    m_rename->setEnabled(w && !w->isRoot());
+    // Veusz _enableCorrectButtons()
+    const bool notRoot = w && !w->isRoot();
+    for (QAction* a : {m_cut, m_copy, m_moveUp, m_moveDown, m_delete, m_rename})
+        a->setEnabled(notRoot);
+    const Setting* hide = w ? w->settings().findSetting(QStringLiteral("hide")) : nullptr;
+    m_show->setEnabled(hide && hide->value().toBool());
+    m_hide->setEnabled(hide && !hide->value().toBool());
+    m_paste->setEnabled(
+        w && isWidgetMimePastable(*m_doc, const_cast<Widget*>(w), clipboardWidgetText(false)));
     for (QAction* a : m_insertActions)
         a->setEnabled(insertionParent(a->data().toString()) != nullptr);
     // Veusz PlotWindow.updatePageToolbar()
