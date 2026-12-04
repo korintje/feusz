@@ -41,6 +41,12 @@ const std::vector<Key>& keys() {
         {"picker_to_console", QMetaType::Bool, true},
         {"picker_to_clipboard", QMetaType::Bool, false},
         {"picker_sig_figs", QMetaType::Int, 5, 0, 1, 20},
+        // where the open and save dialogs start (Veusz dirname, the last
+        // folder used, and dirname_usecwd: the working directory instead)
+        {"dirname", QMetaType::QString, QString()},
+        {"dirname_usecwd", QMetaType::Bool, false},
+        // the page view
+        {"plot_antialias", QMetaType::Bool, true},
         // the export dialog (Veusz export_*, its DPI box takes 10 to 10000)
         {"export_format", QMetaType::QString, QStringLiteral("pdf")},
         {"export_page", QMetaType::QString, QStringLiteral("single")},

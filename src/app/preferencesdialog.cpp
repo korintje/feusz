@@ -48,8 +48,33 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     const Preferences& prefs = Preferences::instance();
     auto* tabs = new QTabWidget(this);
 
-    // Veusz "File" tab: how exports are named, and where they go
+    // Veusz "View" tab (of its settings, those Feusz has)
+    auto* view = new QWidget(tabs);
+    m_antialias = new QCheckBox(tr("Antialias"), view);
+    m_antialias->setObjectName(QStringLiteral("ViewAntialias"));
+    m_antialias->setToolTip(tr("Smooth the edges of lines and text on the page shown"));
+    m_antialias->setChecked(prefs.value(QStringLiteral("plot_antialias")).toBool());
+    auto* vl = new QVBoxLayout(view);
+    vl->addWidget(m_antialias);
+    vl->addStretch();
+    tabs->addTab(view, tr("View"));
+
+    // Veusz "File" tab: where the open and save dialogs start, how exports
+    // are named, and where they go
     auto* file = new QWidget(tabs);
+    auto* docDir = new QGroupBox(tr("Document default directory"), file);
+    m_docDir = new QButtonGroup(this);
+    auto* prev = new QRadioButton(tr("Previous session"), docDir);
+    prev->setObjectName(QStringLiteral("DocDirPrev"));
+    prev->setToolTip(tr("The folder of the document last opened or saved"));
+    auto* cwd = new QRadioButton(tr("Current working directory"), docDir);
+    cwd->setObjectName(QStringLiteral("DocDirCwd"));
+    m_docDir->addButton(prev, 0);
+    m_docDir->addButton(cwd, 1);
+    (prefs.value(QStringLiteral("dirname_usecwd")).toBool() ? cwd : prev)->setChecked(true);
+    auto* dl = new QVBoxLayout(docDir);
+    dl->addWidget(prev);
+    dl->addWidget(cwd);
     auto* templates = new QGroupBox(tr("Export filename templates"), file);
     m_templateSingle =
         new QLineEdit(prefs.value(QStringLiteral("export_template_single")).toString(), templates);
@@ -88,6 +113,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         el->addWidget(r);
     }
     auto* fl = new QVBoxLayout(file);
+    fl->addWidget(docDir);
     fl->addWidget(templates);
     fl->addWidget(exportDir);
     fl->addStretch();
@@ -166,6 +192,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 
 void PreferencesDialog::accept() {
     Preferences& prefs = Preferences::instance();
+    prefs.setValue(QStringLiteral("plot_antialias"), m_antialias->isChecked());
+    prefs.setValue(QStringLiteral("dirname_usecwd"), m_docDir->checkedId() == 1);
     // (Veusz strips the templates)
     prefs.setValue(QStringLiteral("export_template_single"), m_templateSingle->text().trimmed());
     prefs.setValue(QStringLiteral("export_template_multi"), m_templateMulti->text().trimmed());

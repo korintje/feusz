@@ -1840,6 +1840,51 @@ private slots:
         QCOMPARE(w.findChild<PageView*>()->clickMode(), PageView::ClickMode::Select);
     }
 
+    // Veusz dirname and dirname_usecwd: the open and save dialogs start in
+    // the folder last used (kept), or the working directory; and
+    // plot_antialias for the page shown
+    void dialogDirectoryAndView() {
+        auto& prefs = feusz::Preferences::instance();
+        QTemporaryDir first, second;
+        prefs.setValue(QStringLiteral("dirname"), first.path());
+        const QString file = QDir(second.path()).filePath(QStringLiteral("d.vsz"));
+        {
+            MainWindow w;
+            QCOMPARE(w.dialogDirectory(), first.path());
+            QVERIFY(w.saveFile(file));
+            QCOMPARE(w.dialogDirectory(), first.path()); // (as Veusz)
+            QVERIFY(w.openFile(file));
+            QCOMPARE(w.dialogDirectory(), QFileInfo(file).absolutePath());
+            QCOMPARE(prefs.value(QStringLiteral("dirname")).toString(),
+                     QFileInfo(file).absolutePath());
+        }
+        {
+            feusz::app::PreferencesDialog d;
+            QVERIFY(d.findChild<QRadioButton*>(QStringLiteral("DocDirPrev"))->isChecked());
+            d.findChild<QRadioButton*>(QStringLiteral("DocDirCwd"))->setChecked(true);
+            auto* aa = d.findChild<QCheckBox*>(QStringLiteral("ViewAntialias"));
+            QVERIFY(aa->isChecked());
+            aa->setChecked(false);
+            d.accept();
+        }
+        MainWindow w;
+        QCOMPARE(w.dialogDirectory(), QDir::currentPath());
+        QVERIFY(w.openFile(file));
+        QCOMPARE(w.dialogDirectory(), QDir::currentPath());
+
+        // the page drawn without antialiasing, then with it
+        w.resize(800, 600);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* view = w.findChild<PageView*>();
+        const QImage aliased = view->grab().toImage();
+        prefs.setValue(QStringLiteral("plot_antialias"), true);
+        QVERIFY(view->grab().toImage() != aliased);
+
+        for (const char* k : {"dirname", "dirname_usecwd", "plot_antialias"})
+            prefs.reset(QLatin1String(k));
+    }
+
     // Veusz file.export: the page shown, all pages in one PDF or a file
     // each, a list of pages, bitmaps at a DPI; hidden pages left out; the
     // choices kept for next time

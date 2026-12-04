@@ -41,6 +41,9 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
+    // Veusz dirname: where the open and save dialogs start (the folder last
+    // used, or with the preference dirname_usecwd the working directory)
+    QString dialogDirectory() const { return m_dirname; }
     // Veusz printPages(): pages (counted from 0) printed onto `device`,
     // hidden ones left out; empty on success, else the problem
     QString printPages(QPagedPaintDevice& device, const std::vector<int>& pages);
@@ -142,6 +145,9 @@ private:
     void showPicked(const QString& text);
     QString m_selectedPath;
     QString m_filename;
+    // Veusz MainWindow.dirname: where the open and save dialogs start
+    QString m_dirname;
+    void setDialogDirectory(const QString& dir);
 
     QAction* m_undo = nullptr;
     QAction* m_fileReload = nullptr;
