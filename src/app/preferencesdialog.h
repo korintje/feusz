@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The preferences dialog (Veusz dialogs/preferences.py), for the
-// preferences Feusz has so far: where exports go, what new documents
-// start with, and where the data picker puts the points it reads.
+// preferences Feusz has so far: antialiasing the page, where files are
+// looked for and exports go, what new documents start with, and where the
+// data picker puts the points it reads.
 #pragma once
 
 #include <QDialog>
@@ -24,6 +25,8 @@ public:
     void accept() override;
 
 private:
+    QCheckBox* m_antialias;
+    QButtonGroup* m_docDir;
     QLineEdit* m_templateSingle;
     QLineEdit* m_templateMulti;
     QButtonGroup* m_exportDir;
