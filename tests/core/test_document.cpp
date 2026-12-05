@@ -389,6 +389,70 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, pasteDatasets(other, evil));
         QVERIFY(!other.datasets().count(QStringLiteral("z")));
     }
+
+    // Veusz WidgetTreeView drag and drop: widgets moved into a parent that
+    // holds them directly, at a row, as one step
+    void dropMoveWidgets() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.Add(QStringLiteral("graph"));
+        ci.Add(QStringLiteral("graph"));
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Add(QStringLiteral("function"));
+        ci.To(QStringLiteral("/page1/graph2"));
+        ci.Add(QStringLiteral("xy"));
+        auto children = [&](const QString& path) {
+            QStringList out;
+            for (const auto& c : doc.resolveWidget(nullptr, path)->children())
+                out << c->name();
+            return out;
+        };
+        QCOMPARE(children(QStringLiteral("/page1/graph1")),
+                 QStringList({QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("xy1"),
+                              QStringLiteral("function1")}));
+        // within the parent: to the top, and down past itself
+        doc.applyOperation(dropMoveOperation(doc, {QStringLiteral("/page1/graph1/function1")},
+                                             QStringLiteral("/page1/graph1"), 0));
+        QCOMPARE(doc.undoDescription(), QStringLiteral("move"));
+        QCOMPARE(children(QStringLiteral("/page1/graph1")).front(), QStringLiteral("function1"));
+        doc.applyOperation(dropMoveOperation(doc, {QStringLiteral("/page1/graph1/function1")},
+                                             QStringLiteral("/page1/graph1"), 3));
+        QCOMPARE(children(QStringLiteral("/page1/graph1")),
+                 QStringList({QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("function1"),
+                              QStringLiteral("xy1")}));
+        // two into the other graph, at the end: xy1 is taken there
+        doc.applyOperation(dropMoveOperation(
+            doc, {QStringLiteral("/page1/graph1/xy1"), QStringLiteral("/page1/graph1/function1")},
+            QStringLiteral("/page1/graph2"), -1));
+        QCOMPARE(children(QStringLiteral("/page1/graph2")),
+                 QStringList({QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("xy1"),
+                              QStringLiteral("xy2"), QStringLiteral("function1")}));
+        doc.undo();
+        QCOMPARE(children(QStringLiteral("/page1/graph1")).size(), 4);
+        QCOMPARE(children(QStringLiteral("/page1/graph2")).size(), 3);
+        // a widget with one inside it: they move together
+        doc.applyOperation(dropMoveOperation(
+            doc, {QStringLiteral("/page1/graph1"), QStringLiteral("/page1/graph1/xy1")},
+            QStringLiteral("/page1"), 2));
+        QCOMPARE(children(QStringLiteral("/page1")),
+                 QStringList({QStringLiteral("graph2"), QStringLiteral("graph1")}));
+        QCOMPARE(children(QStringLiteral("/page1/graph1")).size(), 4);
+        // not where they cannot be held directly, nor into themselves
+        QVERIFY(!dropMoveOperation(doc, {QStringLiteral("/page1/graph1/xy1")},
+                                   QStringLiteral("/page1"), -1));
+        QVERIFY(!dropMoveOperation(doc, {QStringLiteral("/page1/graph1")},
+                                   QStringLiteral("/page1/graph1"), -1));
+        QVERIFY(!dropMoveOperation(doc, {QStringLiteral("/page1")}, QStringLiteral("/page1/graph2"),
+                                   -1));
+
+        // drop targets for copied widgets
+        const QString xyMime = widgetsMimeText({doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1/xy1"))});
+        QVERIFY(isWidgetMimeDropable(doc, doc.resolveWidget(nullptr, QStringLiteral("/page1/graph2")), xyMime));
+        QVERIFY(!isWidgetMimeDropable(doc, doc.resolveWidget(nullptr, QStringLiteral("/page1")), xyMime));
+        QVERIFY(!isWidgetMimeDropable(doc, doc.root(), QStringLiteral("nonsense")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestDocument)

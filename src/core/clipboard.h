@@ -45,6 +45,19 @@ Widget* suitableParent(const Document& doc, const QString& type, Widget* initial
 // Veusz isWidgetMimePastable()
 bool isWidgetMimePastable(const Document& doc, Widget* parent, const QString& text);
 
+// Veusz isMimeDropable(): may `parent` hold every widget of `text`
+// directly (not through an ancestor, as for pasting)?
+bool isWidgetMimeDropable(const Document& doc, const Widget* parent, const QString& text);
+
+// Veusz WidgetTreeView.handleInternalMove(): the widgets at `paths` moved
+// into `parentPath`, in order from `row` (counted among its children
+// before the move; -1: at the end), one undoable step ("move"). A widget
+// whose name is taken there is renamed (Veusz chooseName()); one inside
+// another moved goes with it. Null if `parentPath` cannot hold them all
+// directly or is inside one of them.
+std::unique_ptr<Operation> dropMoveOperation(const Document& doc, const QStringList& paths,
+                                             const QString& parentPath, int row);
+
 // Veusz OperationWidgetPaste: the widgets of `text` added under `parent`
 // (or the nearest ancestor that can hold each), named as copied unless
 // that name is taken, at `index` if not -1 (later ones after it). One

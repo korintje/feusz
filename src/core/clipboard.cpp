@@ -12,6 +12,8 @@
 #include "vszwriter.h"
 #include "widget.h"
 
+#include <algorithm>
+
 namespace feusz {
 
 namespace {
@@ -208,6 +210,71 @@ std::unique_ptr<Operation> moveUpDownOperation(const Document& doc, const Widget
     }
     return std::make_unique<OperationWidgetMove>(widget.path(), newParent->path(), newIndex,
                                                  newName);
+}
+
+bool isWidgetMimeDropable(const Document& doc, const Widget* parent, const QString& text) {
+    const auto widgets = mimeWidgets(text);
+    if (!widgets || widgets->empty() || !parent)
+        return false;
+    for (const MimeWidget& w : *widgets)
+        if (!doc.spec().widgetType(w.type) ||
+            !doc.spec().isAllowedParent(w.type, parent->typeName()))
+            return false;
+    return true;
+}
+
+std::unique_ptr<Operation> dropMoveOperation(const Document& doc, const QStringList& paths,
+                                             const QString& parentPath, int row) {
+    Widget* newParent = doc.resolveWidget(nullptr, parentPath);
+    std::vector<Widget*> moving;
+    for (const QString& p : paths)
+        if (Widget* w = doc.resolveWidget(nullptr, p); w && !w->isRoot())
+            moving.push_back(w);
+    // (one inside another moved goes with it)
+    auto inside = [](const Widget* w, const Widget* ancestor) {
+        for (const Widget* p = w->parent(); p; p = p->parent())
+            if (p == ancestor)
+                return true;
+        return false;
+    };
+    std::erase_if(moving, [&](const Widget* w) {
+        return std::any_of(moving.begin(), moving.end(),
+                           [&](const Widget* other) { return inside(w, other); });
+    });
+    if (moving.empty())
+        return nullptr;
+    for (const Widget* w : moving)
+        if (!doc.spec().isAllowedParent(w->typeName(), newParent->typeName()) || newParent == w ||
+            inside(newParent, w))
+            return nullptr;
+
+    // the parent's children as each move leaves them (Veusz
+    // OperationWidgetMove: an index past the widget's own counts it out)
+    QStringList names;
+    for (const auto& c : newParent->children())
+        names << c->name();
+    int r = row < 0 || row > names.size() ? int(names.size()) : row;
+    auto op = std::make_unique<OperationMultiple>(QStringLiteral("move"));
+    for (const Widget* w : moving) {
+        QString newName;
+        if (w->parent() == newParent) {
+            const int old = int(names.indexOf(w->name()));
+            names.removeAt(old);
+            if (old < r)
+                --r;
+        } else if (names.contains(w->name())) {
+            // Veusz chooseName() (a name free in both parents)
+            for (int n = 1;; ++n) {
+                newName = w->typeName() + QString::number(n);
+                if (!names.contains(newName) && !w->parent()->child(newName))
+                    break;
+            }
+        }
+        names.insert(r, newName.isEmpty() ? w->name() : newName);
+        op->add(std::make_unique<OperationWidgetMove>(w->path(), newParent->path(), r, newName));
+        ++r;
+    }
+    return op;
 }
 
 QString datasetsMimeText(const Document& doc, const QStringList& names) {
