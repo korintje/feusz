@@ -24,5 +24,7 @@ int main(int argc, char** argv) {
     w.show();
     if (!parser.positionalArguments().isEmpty())
         w.openFile(parser.positionalArguments().constFirst());
+    // (in the background: the window does not wait for it)
+    w.startUpdateCheck();
     return QApplication::exec();
 }

@@ -53,6 +53,11 @@ const std::vector<Key>& keys() {
         {"toolbar_size", QMetaType::Int, 24, 0, 8, 64},
         {"geometry_mainwindow", QMetaType::QString, QString()},
         {"geometry_mainwindowstate", QMetaType::QString, QString()},
+        // looking for a newer release (Veusz vercheck_*: the last day
+        // asked, as an ISO date, and the latest version then)
+        {"vercheck_disabled", QMetaType::Bool, false},
+        {"vercheck_last_done", QMetaType::QString, QString()},
+        {"vercheck_latest", QMetaType::QString, QString()},
         // the toolbar buttons running the action last chosen from their
         // menus (Veusz menugrp_<name>)
         {"menugrp_FileNewMenu.group", QMetaType::QString, QString()},

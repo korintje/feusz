@@ -4,6 +4,7 @@
 #include "pageview.h"
 
 #include <QMainWindow>
+#include <QUrl>
 
 #include <memory>
 #include <vector>
@@ -53,6 +54,12 @@ public:
     // Veusz closeEvent(): the window's geometry and toolbars kept for next
     // time (done on closing)
     void saveWindowState();
+    // Veusz doVersionCheck(): a newer release looked for in the background
+    // (at most once a day, unless turned off); if there is one, the status
+    // bar says so and Help offers it. `url`: where to ask, if not the
+    // project's releases.
+    void startUpdateCheck(const QUrl& url = QUrl());
+    void newVersionFound(const QString& version);
     // Veusz printPages(): pages (counted from 0) printed onto `device`,
     // hidden ones left out; empty on success, else the problem
     QString printPages(QPagedPaintDevice& device, const std::vector<int>& pages);
