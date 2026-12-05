@@ -38,6 +38,10 @@ public:
     // "tags" (kept in the preference navtree_grouping)
     QString grouping() const { return m_grouping; }
     void setGrouping(const QString& grouping);
+    // Veusz datasetContextMenu() Copy and Paste: the selected datasets'
+    // values on the clipboard (as text too), and those there added
+    void copySelected();
+    void paste();
     // Veusz changeFilter(): only datasets whose name, type, file or tags
     // contain `text`
     void setFilterText(const QString& text);
