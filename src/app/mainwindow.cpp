@@ -724,6 +724,13 @@ void MainWindow::createActions() {
     m_pickerLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     statusBar()->addPermanentWidget(m_pickerLabel);
     m_pickerLabel->hide();
+    // Veusz axisvalueslabel and pagelabel
+    m_axisValuesLabel = new QLabel(tr("No position"), this);
+    m_axisValuesLabel->setObjectName(QStringLiteral("AxisValuesLabel"));
+    statusBar()->addPermanentWidget(m_axisValuesLabel);
+    m_pageLabel = new QLabel(this);
+    m_pageLabel->setObjectName(QStringLiteral("PageLabel"));
+    statusBar()->addPermanentWidget(m_pageLabel);
     m_zoomLabel = new QLabel(this);
     statusBar()->addPermanentWidget(m_zoomLabel);
     // Veusz securitylabel: clicked to trust the document
@@ -920,6 +927,9 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
                     selectPath(path);
             });
     connect(m_pageView, &PageView::pointPicked, this, &MainWindow::showPicked);
+    connect(m_pageView, &PageView::axisValuesChanged, this, [this](const QString& text) {
+        m_axisValuesLabel->setText(text.isEmpty() ? tr("No position") : text);
+    });
     // Veusz PlotWindow.contextMenuEvent()
     m_pageView->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_pageView, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
@@ -1885,6 +1895,10 @@ void MainWindow::updateActions() {
         a->setEnabled(insertionParent(a->data().toString()) != nullptr);
     // Veusz PlotWindow.updatePageToolbar()
     const int page = shownPage();
+    // Veusz slotUpdatePage()
+    const qsizetype pages = pagePaths().size();
+    m_pageLabel->setText(pages == 0 ? tr("No pages")
+                                    : tr("Page %1/%2").arg(std::max(page, 0) + 1).arg(pages));
     m_prevPage->setEnabled(page > 0);
     m_nextPage->setEnabled(page >= 0 && page + 1 < pagePaths().size());
 }

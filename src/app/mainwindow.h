@@ -190,6 +190,8 @@ private:
     PageView* m_pageView = nullptr;
     QScrollArea* m_pageScroll = nullptr; // holds the page view
     QLabel* m_zoomLabel = nullptr;
+    QLabel* m_axisValuesLabel = nullptr;
+    QLabel* m_pageLabel = nullptr;
     // Veusz pickerlabel: the point the data picker read, shown in Pick mode
     QLabel* m_pickerLabel = nullptr;
     void showPicked(const QString& text);

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <tuple>
 #include <utility>
 
@@ -508,7 +509,31 @@ void PageView::endScrolling() {
         QApplication::restoreOverrideCursor();
 }
 
+std::vector<std::pair<QString, double>> PageView::axisValuesAt(QPointF pos) const {
+    const QPointF pt = pagePos(pos);
+    std::map<QString, double> byName; // (Veusz: a dict by name)
+    for (const render::AxisBox& a : m_axes)
+        if (a.contains(pt))
+            byName[a.path.section(QLatin1Char('/'), -1)] =
+                a.inverse(a.horizontal ? pt.x() : pt.y());
+    return {byName.begin(), byName.end()};
+}
+
+QString PageView::axisValuesText(const std::vector<std::pair<QString, double>>& values) {
+    // Veusz slotUpdateAxisValues(): '%s=%#.4g'
+    QStringList items;
+    for (const auto& [name, v] : values)
+        items << name + QLatin1Char('=') + QString::asprintf("%#.4g", v);
+    return items.join(QStringLiteral(", "));
+}
+
+void PageView::leaveEvent(QEvent* event) {
+    QWidget::leaveEvent(event);
+    emit axisValuesChanged({});
+}
+
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    emit axisValuesChanged(axisValuesText(axisValuesAt(event->position())));
     if (m_scrolling) {
         // Veusz mouseMoveEvent() 'scroll': the scroll bars moved by as much
         // as the mouse
