@@ -3,6 +3,11 @@
 
 #include "core/error.h"
 #include "core/expression.h"
+#include "core/operations.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
 
 namespace feusz {
 
@@ -143,10 +148,8 @@ QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
         throw;
     }
     m_undo.push_back(std::move(op));
-    if (m_undoLimit > 0)
-        while (static_cast<int>(m_undo.size()) > m_undoLimit)
-            m_undo.pop_front();
     m_redo.clear();
+    trimHistory();
     markChanged();
     emit historyChanged();
     return result;
@@ -169,10 +172,8 @@ void Document::endBatch() {
     }
     markChanged();
     m_undo.push_back(std::move(batch));
-    if (m_undoLimit > 0)
-        while (static_cast<int>(m_undo.size()) > m_undoLimit)
-            m_undo.pop_front();
     m_redo.clear();
+    trimHistory();
     emit historyChanged();
 }
 
@@ -243,15 +244,106 @@ void Document::redo() {
 void Document::clearHistory() {
     m_undo.clear();
     m_redo.clear();
+    m_historyTrimmed = false;
     emit historyChanged();
 }
 
 void Document::setUndoLimit(int limit) {
     m_undoLimit = limit < 0 ? 0 : limit;
-    if (m_undoLimit > 0)
-        while (static_cast<int>(m_undo.size()) > m_undoLimit)
-            m_undo.pop_front();
+    trimHistory();
     emit historyChanged();
+}
+
+void Document::setUndoMemoryLimit(qint64 bytes) {
+    m_undoMemoryLimit = bytes < 0 ? 0 : bytes;
+    trimHistory();
+    emit historyChanged();
+}
+
+namespace {
+
+// the memory of a dataset's values, roughly (derived datasets keep none)
+qint64 datasetMemory(const Dataset* ds) {
+    if (!ds || dynamic_cast<const DerivedDataset*>(ds))
+        return 0;
+    if (const auto* d = dynamic_cast<const Dataset1D*>(ds)) {
+        qint64 columns = 1;
+        for (const auto* c : {&d->serr(), &d->nerr(), &d->perr()})
+            if (*c)
+                ++columns;
+        return qint64(d->size()) * columns * qint64(sizeof(double));
+    }
+    if (const auto* t = dynamic_cast<const DatasetText*>(ds)) {
+        qint64 bytes = 0;
+        for (const QString& s : t->data())
+            bytes += qint64(sizeof(QString)) + s.size() * qint64(sizeof(QChar));
+        return bytes;
+    }
+    return qint64(ds->size()) * qint64(sizeof(double));
+}
+
+} // namespace
+
+qint64 Document::undoMemory() const {
+    std::set<const Dataset*> current, seen;
+    for (const auto& kv : m_data)
+        current.insert(kv.second.dataset.get());
+    qint64 total = 0;
+    std::vector<const Dataset*> held;
+    for (const auto* stack : {&m_undo, &m_redo})
+        for (const auto& op : *stack)
+            op->heldDatasets(held);
+    for (const Dataset* ds : held)
+        if (!current.count(ds) && seen.insert(ds).second)
+            total += datasetMemory(ds);
+    return total;
+}
+
+void Document::trimHistory() {
+    if (m_undoLimit > 0)
+        while (static_cast<int>(m_undo.size()) > m_undoLimit) {
+            m_undo.pop_front();
+            m_historyTrimmed = true;
+        }
+    if (m_undoMemoryLimit <= 0)
+        return;
+    // the datasets only the history keeps, and how many steps keep each
+    std::set<const Dataset*> current;
+    for (const auto& kv : m_data)
+        current.insert(kv.second.dataset.get());
+    std::map<const Dataset*, int> users;
+    std::vector<std::vector<const Dataset*>> perStep;
+    qint64 total = 0;
+    const auto heldBy = [&](const Operation& op) {
+        std::vector<const Dataset*> held;
+        op.heldDatasets(held);
+        std::sort(held.begin(), held.end());
+        held.erase(std::unique(held.begin(), held.end()), held.end());
+        std::erase_if(held, [&](const Dataset* d) { return !d || current.count(d); });
+        return held;
+    };
+    for (const auto& op : m_redo)
+        for (const Dataset* d : heldBy(*op))
+            if (users[d]++ == 0)
+                total += datasetMemory(d);
+    for (const auto& op : m_undo) {
+        perStep.push_back(heldBy(*op));
+        for (const Dataset* d : perStep.back())
+            if (users[d]++ == 0)
+                total += datasetMemory(d);
+    }
+    // the oldest steps go first; the newest stays
+    size_t drop = 0;
+    while (total > m_undoMemoryLimit && m_undo.size() - drop > 1) {
+        for (const Dataset* d : perStep[drop])
+            if (--users[d] == 0)
+                total -= datasetMemory(d);
+        ++drop;
+    }
+    for (size_t i = 0; i < drop; ++i)
+        m_undo.pop_front();
+    if (drop > 0)
+        m_historyTrimmed = true;
 }
 
 std::shared_ptr<const Dataset> Document::dataset(const QString& name) const {

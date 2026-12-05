@@ -86,6 +86,16 @@ public:
     // Maximum number of operations kept for undo (0 = unlimited).
     int undoLimit() const { return m_undoLimit; }
     void setUndoLimit(int limit);
+    // Maximum memory (bytes, roughly) of the datasets only the undo history
+    // keeps; the oldest steps are forgotten beyond it, keeping the newest
+    // (0 = unlimited; plan §8.2)
+    qint64 undoMemoryLimit() const { return m_undoMemoryLimit; }
+    void setUndoMemoryLimit(qint64 bytes);
+    // The memory of the datasets only the history keeps (roughly)
+    qint64 undoMemory() const;
+    // Whether older steps were forgotten (by the limits) since the
+    // history was last cleared
+    bool historyTrimmed() const { return m_historyTrimmed; }
 
     // Incremented on every change (Veusz changeset).
     quint64 changeset() const { return m_changeset; }
@@ -166,6 +176,9 @@ private:
     // Veusz kept only 10 operations; the default here is provisional
     // until memory-based limits are measured (docs/plan §5.1).
     int m_undoLimit = 1000;
+    qint64 m_undoMemoryLimit = qint64(256) << 20;
+    bool m_historyTrimmed = false;
+    void trimHistory();
     quint64 m_changeset = 0;
     int m_compatLevel = 0;
     QStringList m_preserved;
