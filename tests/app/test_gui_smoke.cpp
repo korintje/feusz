@@ -2077,6 +2077,39 @@ private slots:
                          ->resolveSetting(nullptr, QStringLiteral("/page1/imagefile1/filename"))
                          ->toUIText(),
                      QStringLiteral("picture.png"));
+
+        // Veusz controls String: a larger editor; Return keeps its text (on
+        // one line), Escape the old
+        w.selectWidget(QStringLiteral("/page1/graph1/label1"), QStringLiteral("new"));
+        cell = cellFor(QStringLiteral("/page1/graph1/label1/label"));
+        // (a dataset or text: Veusz DatasetOrString)
+        QVERIFY(qobject_cast<QComboBox*>(PropertyEditor::valueEditor(cell)));
+        auto* more = cell->findChild<QToolButton*>(QStringLiteral("EditTextButton"));
+        QVERIFY(more);
+        more->click();
+        auto* popup = more->findChild<QTextEdit*>(QStringLiteral("TextPopup"));
+        QVERIFY(popup);
+        popup->setPlainText(QStringLiteral("long\ntext"));
+        QTest::keyClick(popup, Qt::Key_Return);
+        auto labelText = [&] {
+            return w.document()
+                ->resolveSetting(nullptr, QStringLiteral("/page1/graph1/label1/label"))
+                ->toUIText();
+        };
+        QTRY_COMPARE(labelText(), QStringLiteral("longtext"));
+        cell = cellFor(QStringLiteral("/page1/graph1/label1/label"));
+        more = cell->findChild<QToolButton*>(QStringLiteral("EditTextButton"));
+        more->click();
+        popup = more->findChild<QTextEdit*>(QStringLiteral("TextPopup"));
+        popup->setPlainText(QStringLiteral("other"));
+        QTest::keyClick(popup, Qt::Key_Escape);
+        QCoreApplication::processEvents();
+        QCOMPARE(labelText(), QStringLiteral("longtext"));
+        // plain text (Veusz String): an axis' label
+        w.selectWidget(QStringLiteral("/page1/graph1/x"), QStringLiteral("new"));
+        cell = cellFor(QStringLiteral("/page1/graph1/x/label"));
+        QVERIFY(qobject_cast<QLineEdit*>(PropertyEditor::valueEditor(cell)));
+        QVERIFY(cell->findChild<QToolButton*>(QStringLiteral("EditTextButton")));
     }
 
     // Veusz PlotWindow scrolltimer: a click selects when let go; held

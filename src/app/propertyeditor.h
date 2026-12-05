@@ -5,6 +5,7 @@
 #include <QTextEdit>
 #include <QTreeWidget>
 
+#include <functional>
 #include <memory>
 
 class QComboBox;
@@ -80,6 +81,12 @@ private:
     QWidget* withDelta(const QString& path, QWidget* editor);
     QWidget* sliderEditor(const QString& path, const SettingSpec& sp, const QString& text);
     QWidget* multiLineEditor(const QString& path, const QString& text, bool wrap);
+    // Veusz controls String: the text, and a button for a larger editor
+    QWidget* stringEditor(const QString& path, const SettingSpec& sp, const QString& text);
+    // `editor` with a "…" button for editing its text (current()) in a
+    // larger popup
+    QWidget* withTextBox(const QString& path, QWidget* editor, std::function<QString()> current,
+                         bool readOnly);
     // Veusz controls Filename: the name, and a button to browse for a file
     QWidget* filenameEditor(const QString& path, const SettingSpec& sp, const QString& text);
     // Veusz setting/controls.py Color: a list of the document's colours
