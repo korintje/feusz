@@ -22,6 +22,7 @@
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QFontDatabase>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -31,6 +32,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPixmap>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollBar>
@@ -366,6 +368,9 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
 
     if (sp.cls == QLatin1String("Str"))
         return stringEditor(path, sp, text);
+
+    if (sp.cls == QLatin1String("LineSet") || sp.cls == QLatin1String("FillSet"))
+        return styleSetEditor(path, *s);
 
     if (sp.cls == QLatin1String("Datasets") || sp.cls == QLatin1String("Strings")) {
         QVariantList items;
@@ -831,6 +836,126 @@ QWidget* PropertyEditor::colorEditor(const QString& path, const QString& text) {
     });
     layout->addWidget(button);
     return box;
+}
+
+QWidget* PropertyEditor::styleSetEditor(const QString& path, const Setting& s) {
+    // Veusz controls ListSet, LineSet and FillSet: a row for each line
+    // (style, width, colour, hidden) or fill (style, colour, hidden), and
+    // Add (a copy of the last) and Delete (the last)
+    const bool lines = s.spec().cls == QLatin1String("LineSet");
+    QVariantList rows;
+    pySequence(s.value(), &rows);
+    std::vector<QVariantList> items;
+    for (const QVariant& r : rows) {
+        QVariantList f;
+        pySequence(r, &f);
+        items.push_back(f);
+    }
+    auto set = [this, path](std::vector<QVariantList> list) {
+        QVariantList out;
+        for (const QVariantList& f : list)
+            out << QVariant::fromValue(PyTuple{f});
+        commitValue(path, out);
+    };
+    auto change = [set, items](int row, int col, const QVariant& v) {
+        std::vector<QVariantList> list = items;
+        if (list[size_t(row)][col] == v)
+            return;
+        list[size_t(row)][col] = v;
+        set(list);
+    };
+
+    auto* frame = new QFrame;
+    frame->setFrameShape(QFrame::Box);
+    auto* grid = new QGridLayout(frame);
+    grid->setContentsMargins(2, 2, 2, 2);
+    grid->setSpacing(2);
+    const QString styleCls =
+        lines ? QStringLiteral("LineStyle") : QStringLiteral("FillStyleExtended");
+    const QVariantList& styles = settingClassChoices(styleCls);
+    for (int row = 0; row < int(items.size()); ++row) {
+        const QVariantList& f = items[size_t(row)];
+        if (f.size() < (lines ? 4 : 3))
+            continue;
+        int col = 0;
+        auto* style = new QComboBox;
+        style->setObjectName(QStringLiteral("SetStyle"));
+        style->setToolTip(lines ? tr("Line style") : tr("Fill style"));
+        style->setIconSize(settingIconSize(styleCls));
+        for (const QVariant& v : styles)
+            style->addItem(settingIcon(*m_doc, styleCls, v.toString()),
+                           lines ? QString() : v.toString(), v);
+        style->setCurrentIndex(style->findData(f[0]));
+        connect(style, &QComboBox::activated, this,
+                [change, row, style](int i) { change(row, 0, style->itemData(i)); });
+        grid->addWidget(style, row, col++);
+        if (lines) {
+            auto* width = new QLineEdit(f[1].toString());
+            width->setObjectName(QStringLiteral("SetWidth"));
+            width->setToolTip(tr("Line width"));
+            connect(width, &QLineEdit::editingFinished, this, [this, change, row, width] {
+                // (Veusz onWidthChanged(): only a distance)
+                if (!width->isModified())
+                    return;
+                if (isDistance(width->text()))
+                    change(row, 1, width->text());
+                else
+                    emit errorMessage(tr("'%1' is not a distance").arg(width->text()));
+            });
+            grid->addWidget(width, row, col++);
+        }
+        const int colorCol = lines ? 2 : 1;
+        auto* color = new QToolButton;
+        color->setObjectName(QStringLiteral("SetColor"));
+        color->setToolTip(lines ? tr("Line color") : tr("Fill color"));
+        color->setAutoRaise(true);
+        color->setIcon(colorIcon(*m_colors, f[colorCol].toString()));
+        const QColor current = m_colors->get(f[colorCol].toString());
+        connect(color, &QToolButton::clicked, this, [this, change, row, colorCol, current] {
+            // (Veusz onColorClicked(): with its transparency)
+            const QColor c = QColorDialog::getColor(current, this, tr("Choose color"),
+                                                    QColorDialog::ShowAlphaChannel);
+            if (c.isValid())
+                change(row, colorCol,
+                       c.alpha() == 255
+                           ? c.name(QColor::HexRgb)
+                           : c.name(QColor::HexRgb) +
+                                 QStringLiteral("%1").arg(c.alpha(), 2, 16, QLatin1Char('0')));
+        });
+        grid->addWidget(color, row, col++);
+        const int hideCol = lines ? 3 : 2;
+        auto* hide = new QCheckBox;
+        hide->setObjectName(QStringLiteral("SetHide"));
+        hide->setToolTip(lines ? tr("Hide line") : tr("Hide fill"));
+        hide->setChecked(f[hideCol].toBool());
+        connect(hide, &QCheckBox::toggled, this,
+                [change, row, hideCol](bool on) { change(row, hideCol, on); });
+        grid->addWidget(hide, row, col++);
+    }
+    auto* buttons = new QHBoxLayout;
+    auto* add = new QPushButton(tr("Add"));
+    add->setObjectName(QStringLiteral("SetAdd"));
+    connect(add, &QPushButton::clicked, this, [set, items, lines] {
+        std::vector<QVariantList> list = items;
+        list.push_back(!list.empty() ? list.back()
+                       : lines
+                           ? QVariantList{QStringLiteral("solid"), QStringLiteral("1pt"),
+                                          QStringLiteral("black"), false}
+                           : QVariantList{QStringLiteral("solid"), QStringLiteral("black"), false});
+        set(list);
+    });
+    auto* del = new QPushButton(tr("Delete"));
+    del->setObjectName(QStringLiteral("SetDelete"));
+    del->setEnabled(!items.empty());
+    connect(del, &QPushButton::clicked, this, [set, items] {
+        std::vector<QVariantList> list = items;
+        list.pop_back();
+        set(list);
+    });
+    buttons->addWidget(add);
+    buttons->addWidget(del);
+    grid->addLayout(buttons, int(items.size()), 0, 1, -1);
+    return frame;
 }
 
 QComboBox* PropertyEditor::textCombo(const QString& path, const QStringList& items,
