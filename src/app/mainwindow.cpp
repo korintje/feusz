@@ -372,6 +372,14 @@ void MainWindow::createDocks() {
     m_tree->setModel(m_treeModel);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Veusz WidgetTreeView: widgets dragged to move them, with Ctrl to
+    // copy them
+    m_tree->setDragEnabled(true);
+    m_tree->viewport()->setAcceptDrops(true);
+    m_tree->setDropIndicatorShown(true);
+    m_tree->setDragDropMode(QAbstractItemView::DragDrop);
+    m_tree->setDefaultDropAction(Qt::MoveAction);
+    connect(m_treeModel, &WidgetTreeModel::errorMessage, this, &MainWindow::showError);
     // Veusz makeContextMenu()
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_tree, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
