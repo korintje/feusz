@@ -130,6 +130,19 @@ private slots:
         QCOMPARE(p.value(QStringLiteral("dirname_export_location")).toString(),
                  QStringLiteral("doc"));
     }
+
+    // every key back to its default, saved
+    void resetAll() {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("p.json"));
+        Preferences p(file);
+        p.setValue(QStringLiteral("toolbar_size"), 16);
+        p.setValue(QStringLiteral("plot_antialias"), false);
+        QVERIFY_THROWS_EXCEPTION(feusz::Error, p.setValue(QStringLiteral("toolbar_size"), 100));
+        p.resetAll();
+        QCOMPARE(p.value(QStringLiteral("toolbar_size")), QVariant(24));
+        QCOMPARE(Preferences(file).value(QStringLiteral("plot_antialias")), QVariant(true));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPreferences)

@@ -21,12 +21,17 @@ add_library(feusz_gui STATIC
     importdialog.h importdialog.cpp
     importtreemodel.h importtreemodel.cpp
     settingicons.h settingicons.cpp
+    icons.h icons.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(feusz_gui PUBLIC Feusz::core Feusz::render Qt6::Gui Qt6::Network Qt6::Widgets
-                                        Qt6::PrintSupport)
+                                        Qt6::PrintSupport Qt6::Svg)
 feusz_set_warnings(feusz_gui)
+# Veusz' icons (icons/LICENSE-icons), read as SVG by Qt's icon engine
+file(GLOB feusz_icons RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg")
+qt_add_resources(feusz_gui "feusz_icons" PREFIX "/" FILES ${feusz_icons})
 target_compile_definitions(feusz_gui PRIVATE FEUSZ_HOMEPAGE_URL="${PROJECT_HOMEPAGE_URL}")
 if(FEUSZ_WITH_PYTHON)
     target_link_libraries(feusz_gui PUBLIC Feusz::python)

@@ -48,6 +48,11 @@ public:
     // Veusz PlotWindow.contextMenuEvent(): the page view's menu (zoom,
     // pages, drawing again, full screen, antialiasing); the caller owns it
     QMenu* createPageMenu();
+    // Veusz toolbar_size: the toolbars' icons `size` pixels square
+    void setToolbarIconSize(int size);
+    // Veusz closeEvent(): the window's geometry and toolbars kept for next
+    // time (done on closing)
+    void saveWindowState();
     // Veusz printPages(): pages (counted from 0) printed onto `device`,
     // hidden ones left out; empty on success, else the problem
     QString printPages(QPagedPaintDevice& device, const std::vector<int>& pages);
@@ -155,6 +160,8 @@ private:
     QLabel* m_pickerLabel = nullptr;
     void showPicked(const QString& text);
     QList<QAction*> m_zoomActions;
+    // Veusz' toolbars (main, data, view, insert and edit)
+    void createToolbars();
     QString m_selectedPath;
     QString m_filename;
     // Veusz MainWindow.dirname: where the open and save dialogs start

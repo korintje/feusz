@@ -26,6 +26,7 @@ public:
 
 private:
     QCheckBox* m_antialias;
+    QComboBox* m_iconSize;
     QButtonGroup* m_docDir;
     QLineEdit* m_templateSingle;
     QLineEdit* m_templateMulti;
