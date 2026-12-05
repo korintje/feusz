@@ -53,6 +53,8 @@ const std::vector<Key>& keys() {
         // there a pair of whether the default and the colour; here the
         // colour's name, empty for the default)
         {"color_scheme", QMetaType::QString, QStringLiteral("default")},
+        // keyboard shortcuts changed (Feusz): "<action name>=<keys>"
+        {"shortcuts", QMetaType::QStringList, QStringList(), 1000},
         {"color_page", QMetaType::QString, QString()},
         {"color_error", QMetaType::QString, QString()},
         {"color_command", QMetaType::QString, QString()},
