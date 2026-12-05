@@ -60,12 +60,16 @@
 #include <QPrinter>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QSet>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
+
+#include <algorithm>
+#include <functional>
 
 namespace feusz::app {
 
@@ -360,11 +364,14 @@ void MainWindow::createDocks() {
     m_tree->setObjectName(QStringLiteral("WidgetTree"));
     m_tree->setModel(m_treeModel);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     // Veusz makeContextMenu()
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_tree, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         QMenu menu(m_tree);
+        // (Veusz: the Select menu first)
+        menu.addMenu(findChild<QMenu*>(QStringLiteral("EditSelect")));
+        menu.addSeparator();
         menu.addActions({m_cut, m_copy});
         menu.addAction(findChild<QAction*>(QStringLiteral("EditCopyAsImage")));
         menu.addActions({m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
@@ -374,11 +381,17 @@ void MainWindow::createDocks() {
     });
     connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
             &MainWindow::onSelectionChanged);
+    connect(m_tree->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+            &MainWindow::onSelectionChanged);
     // Keep the selection across model resets. The selection is tracked
     // by path: model indexes may point at widgets an undo just deleted.
     connect(m_treeModel, &QAbstractItemModel::modelReset, this, [this] {
         m_tree->expandAll();
+        const QStringList others = m_selectedPaths;
         selectPath(m_selectedPath);
+        for (const QString& p : others)
+            if (p != m_selectedPath)
+                selectWidget(p, QStringLiteral("add"));
     });
 
     auto* treeDock = new QDockWidget(tr("Editing"), this);
@@ -538,6 +551,11 @@ void MainWindow::createActions() {
     m_hide = edit->addAction(tr("Hide"), QKeySequence(tr("Ctrl+[")), this,
                              [this] { setSelectedHidden(true); });
     m_hide->setStatusTip(tr("Hide selected widgets"));
+    edit->addSeparator();
+    // Veusz edit.select: filled for the selection when shown
+    QMenu* select = edit->addMenu(tr("&Select"));
+    select->setObjectName(QStringLiteral("EditSelect"));
+    connect(select, &QMenu::aboutToShow, this, [this, select] { updateSelectMenu(select); });
     for (QAction* a :
          {m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename, m_show, m_hide})
         a->setObjectName(
@@ -847,7 +865,16 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     connect(m_pageView, &PageView::zoomChanged, this, [this](double zoom) {
         m_zoomLabel->setText(zoom > 0 ? tr("Zoom %1%").arg(qRound(zoom * 100)) : QString());
     });
-    connect(m_pageView, &PageView::widgetClicked, this, &MainWindow::selectPath);
+    connect(m_pageView, &PageView::widgetClicked, this,
+            [this](const QString& path, Qt::KeyboardModifiers modifiers) {
+                // (Veusz PlotWindow: Ctrl toggles, Shift adds)
+                if (modifiers & Qt::ControlModifier)
+                    selectWidget(path, QStringLiteral("toggle"));
+                else if (modifiers & Qt::ShiftModifier)
+                    selectWidget(path, QStringLiteral("add"));
+                else
+                    selectPath(path);
+            });
     connect(m_pageView, &PageView::pointPicked, this, &MainWindow::showPicked);
     // Veusz PlotWindow.contextMenuEvent()
     m_pageView->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1239,6 +1266,100 @@ Widget* MainWindow::selectedWidget() const {
     return (m_treeModel && m_tree) ? m_treeModel->widgetAt(m_tree->currentIndex()) : nullptr;
 }
 
+std::vector<Widget*> MainWindow::selectedWidgets() const {
+    std::vector<Widget*> out;
+    if (!m_treeModel || !m_tree)
+        return out;
+    QSet<const Widget*> selected;
+    for (const QModelIndex& i : m_tree->selectionModel()->selectedRows())
+        if (const Widget* w = m_treeModel->widgetAt(i))
+            selected.insert(w);
+    Widget* current = selectedWidget();
+    if (current && (selected.contains(current) || selected.isEmpty()))
+        out.push_back(current);
+    std::function<void(Widget*)> walk = [&](Widget* w) {
+        if (w != current && selected.contains(w))
+            out.push_back(w);
+        for (const auto& c : w->children())
+            walk(c.get());
+    };
+    walk(m_doc->root());
+    return out;
+}
+
+void MainWindow::selectWidget(const QString& path, const QString& mode) {
+    // Veusz selectWidget()
+    const QModelIndex idx = m_treeModel->indexForPath(path);
+    if (!idx.isValid())
+        return;
+    m_tree->scrollTo(idx);
+    QItemSelectionModel* sel = m_tree->selectionModel();
+    if (mode == QLatin1String("new")) {
+        selectPath(path);
+        return;
+    }
+    const auto flag =
+        mode == QLatin1String("toggle") ? QItemSelectionModel::Toggle : QItemSelectionModel::Select;
+    sel->select(idx, flag | QItemSelectionModel::Rows);
+    // (the current one stays selected, else one that is)
+    if (!sel->isRowSelected(m_tree->currentIndex().row(), m_tree->currentIndex().parent()) &&
+        sel->hasSelection())
+        sel->setCurrentIndex(sel->selectedRows().constFirst(), QItemSelectionModel::NoUpdate);
+    onSelectionChanged();
+}
+
+void MainWindow::selectTypeAndName(const QString& type, const QString& name, const QString& root) {
+    // Veusz _selectWidgetsTypeAndOrName()
+    Widget* top = root.isEmpty() ? m_doc->root() : m_doc->resolveWidget(nullptr, root);
+    std::function<void(Widget*)> walk = [&](Widget* w) {
+        if ((type.isEmpty() || w->typeName() == type) && (name.isEmpty() || w->name() == name))
+            m_tree->selectionModel()->select(m_treeModel->indexForPath(w->path()),
+                                             QItemSelectionModel::Select |
+                                                 QItemSelectionModel::Rows);
+        for (const auto& c : w->children())
+            walk(c.get());
+    };
+    walk(top);
+    onSelectionChanged();
+}
+
+void MainWindow::updateSelectMenu(QMenu* menu) {
+    // Veusz updateSelectMenu()
+    menu->clear();
+    Widget* w = selectedWidget();
+    if (!w)
+        return;
+    const QString type = w->typeName();
+    const QString name = w->name();
+    const Widget* page = w;
+    while (page && page->typeName() != QLatin1String("page"))
+        page = page->parent();
+    menu->addAction(tr("All '%1' widgets").arg(type), this,
+                    [this, type] { selectTypeAndName(type, QString(), QString()); });
+    menu->addAction(tr("Siblings of '%1' with type '%2'").arg(name, type), this,
+                    [this, path = w->path(), type] {
+                        // Veusz _selectWidgetSiblings()
+                        const Widget* me = m_doc->resolveWidget(nullptr, path);
+                        if (!me->parent())
+                            return;
+                        for (const auto& c : me->parent()->children())
+                            if (c.get() != me && c->typeName() == type)
+                                m_tree->selectionModel()->select(
+                                    m_treeModel->indexForPath(c->path()),
+                                    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+                        onSelectionChanged();
+                    });
+    menu->addAction(tr("All '%1' widgets called '%2'").arg(type, name), this,
+                    [this, type, name] { selectTypeAndName(type, name, QString()); });
+    menu->addAction(tr("All widgets called '%1'").arg(name), this,
+                    [this, name] { selectTypeAndName(QString(), name, QString()); });
+    if (page && page != w)
+        menu->addAction(tr("All widgets called '%1' on page '%2'").arg(name, page->name()), this,
+                        [this, name, pagePath = page->path()] {
+                            selectTypeAndName(QString(), name, pagePath);
+                        });
+}
+
 Widget* MainWindow::insertionParent(const QString& type) const {
     for (Widget* w = selectedWidget(); w; w = w->parent())
         if (m_doc->spec().isAllowedParent(type, w->typeName()))
@@ -1284,11 +1405,14 @@ QString MainWindow::clipboardWidgetText(bool convertImages) const {
 
 void MainWindow::copySelected() {
     // Veusz slotWidgetCopy()
-    const Widget* w = selectedWidget();
-    if (!w || w->isRoot())
+    std::vector<const Widget*> widgets;
+    for (const Widget* w : selectedWidgets())
+        if (!w->isRoot())
+            widgets.push_back(w);
+    if (widgets.empty())
         return;
     auto* mime = new QMimeData;
-    mime->setData(QLatin1String(kWidgetMimeType), widgetsMimeText({w}).toUtf8());
+    mime->setData(QLatin1String(kWidgetMimeType), widgetsMimeText(widgets).toUtf8());
     QApplication::clipboard()->setMimeData(mime);
 }
 
@@ -1324,12 +1448,13 @@ void MainWindow::moveSelected(int direction) {
 
 void MainWindow::setSelectedHidden(bool hidden) {
     // Veusz slotWidgetHide() / slotWidgetShow()
-    const Widget* w = selectedWidget();
-    if (!w || !w->settings().findSetting(QStringLiteral("hide")))
-        return;
     auto op = std::make_unique<OperationMultiple>(hidden ? tr("hide widgets") : tr("show widgets"));
-    op->add(OperationSettingSet::value(
-        (w->isRoot() ? QString() : w->path()) + QStringLiteral("/hide"), hidden));
+    for (const Widget* w : selectedWidgets())
+        if (w->settings().findSetting(QStringLiteral("hide")))
+            op->add(OperationSettingSet::value(
+                (w->isRoot() ? QString() : w->path()) + QStringLiteral("/hide"), hidden));
+    if (op->isEmpty())
+        return;
     try {
         m_doc->applyOperation(std::move(op));
     } catch (const Error& e) {
@@ -1339,12 +1464,31 @@ void MainWindow::setSelectedHidden(bool hidden) {
 }
 
 void MainWindow::deleteSelected() {
-    Widget* w = selectedWidget();
-    if (!w || w->isRoot())
+    // Veusz slotWidgetDelete(): all those selected, in one step
+    const std::vector<Widget*> widgets = selectedWidgets();
+    if (widgets.empty() ||
+        std::any_of(widgets.begin(), widgets.end(), [](const Widget* w) { return w->isRoot(); }))
         return;
-    const QString parentPath = w->parent()->path();
+    const QString parentPath = widgets.front()->parent()->path();
+    QStringList paths;
+    for (const Widget* w : widgets)
+        paths << w->path();
+    // (a widget inside another deleted goes with it)
+    QStringList outer;
+    for (const QString& p : paths)
+        if (std::none_of(paths.begin(), paths.end(),
+                         [&p](const QString& q) { return p.startsWith(q + QLatin1Char('/')); }))
+            outer << p;
     try {
-        m_ci->Remove(w->path());
+        if (outer.size() == 1) {
+            m_ci->Remove(outer.front());
+        } else {
+            auto op = std::make_unique<OperationMultiple>(tr("delete widgets"));
+            for (const QString& p : outer)
+                op->add(std::make_unique<OperationWidgetDelete>(p));
+            m_doc->applyOperation(std::move(op));
+        }
+        m_selectedPaths.clear();
         selectPath(parentPath);
     } catch (const Error& e) {
         showError(e.message());
@@ -1389,8 +1533,13 @@ void MainWindow::onSelectionChanged() {
     const Widget* w = selectedWidget();
     const QString path = w ? w->path() : QString();
     m_selectedPath = path;
-    m_properties->setWidgetPath(path);
-    m_formatting->setWidgetPath(path);
+    // Veusz slotTreeItemsSelected(): several edited together
+    QStringList paths;
+    for (const Widget* s : selectedWidgets())
+        paths << s->path();
+    m_selectedPaths = paths;
+    m_properties->setWidgetPaths(paths);
+    m_formatting->setWidgetPaths(paths);
 
     // show the page containing the selection
     const Widget* page = w;
@@ -1531,12 +1680,18 @@ void MainWindow::updateActions() {
     m_redo->setText(m_doc->canRedo() ? tr("&Redo %1").arg(m_doc->redoDescription()) : tr("&Redo"));
     const Widget* w = selectedWidget();
     // Veusz _enableCorrectButtons()
-    const bool notRoot = w && !w->isRoot();
+    const std::vector<Widget*> selected = selectedWidgets();
+    const bool notRoot =
+        !selected.empty() &&
+        std::none_of(selected.begin(), selected.end(), [](const Widget* s) { return s->isRoot(); });
     for (QAction* a : {m_cut, m_copy, m_moveUp, m_moveDown, m_delete, m_rename})
         a->setEnabled(notRoot);
-    const Setting* hide = w ? w->settings().findSetting(QStringLiteral("hide")) : nullptr;
-    m_show->setEnabled(hide && hide->value().toBool());
-    m_hide->setEnabled(hide && !hide->value().toBool());
+    bool anyHidden = false, anyShown = false;
+    for (const Widget* s : selected)
+        if (const Setting* hide = s->settings().findSetting(QStringLiteral("hide")))
+            (hide->value().toBool() ? anyHidden : anyShown) = true;
+    m_show->setEnabled(anyHidden);
+    m_hide->setEnabled(anyShown);
     m_paste->setEnabled(
         w && isWidgetMimePastable(*m_doc, const_cast<Widget*>(w), clipboardWidgetText(false)));
     for (QAction* a : m_insertActions)

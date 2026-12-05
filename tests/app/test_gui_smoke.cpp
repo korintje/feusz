@@ -46,6 +46,7 @@
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDockWidget>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
@@ -1891,6 +1892,97 @@ private slots:
 
         for (const char* k : {"dirname", "dirname_usecwd", "plot_antialias"})
             prefs.reset(QLatin1String(k));
+    }
+
+    // Veusz' multiple selection: Edit > Select and Ctrl-click; the
+    // settings all have edited together (one undo step); copy, hide, show
+    // and delete act on all
+    void multipleSelection() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Add(QStringLiteral("function"));
+        auto paths = [&] {
+            QStringList out;
+            for (const feusz::Widget* s : w.selectedWidgets())
+                out << s->path();
+            return out;
+        };
+        auto propertyNames = [&](const char* dock) {
+            QStringList out;
+            auto* p = w.findChild<QDockWidget*>(QLatin1String(dock))->findChild<PropertyEditor*>();
+            for (QTreeWidgetItemIterator it(p); *it; ++it)
+                out << (*it)->data(0, Qt::UserRole + 1).toString().section(u'/', -2);
+            return out;
+        };
+        auto editor = [&](const QString& settingPath) -> QWidget* {
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() == settingPath)
+                        return p->itemWidget(*it, 1);
+            return nullptr;
+        };
+        auto hidden = [&](const char* path) {
+            return w.document()
+                ->resolveSetting(nullptr, QLatin1String(path) + QStringLiteral("/hide"))
+                ->value()
+                .toBool();
+        };
+
+        // Edit > Select > All 'xy' widgets
+        w.selectWidget(QStringLiteral("/page1/graph1/xy1"), QStringLiteral("new"));
+        auto* select = w.findChild<QMenu*>(QStringLiteral("EditSelect"));
+        w.updateSelectMenu(select);
+        QCOMPARE(select->actions().size(), 5);
+        QCOMPARE(select->actions()[0]->text(), QStringLiteral("All 'xy' widgets"));
+        QCOMPARE(select->actions()[4]->text(),
+                 QStringLiteral("All widgets called 'xy1' on page 'page1'"));
+        select->actions()[0]->trigger();
+        QCOMPARE(paths(), QStringList({QStringLiteral("/page1/graph1/xy1"),
+                                       QStringLiteral("/page1/graph1/xy2")}));
+
+        // the settings of both, edited together
+        QVERIFY(propertyNames("PropertiesDock").contains(QStringLiteral("xy1/xData")));
+        auto* hide = qobject_cast<QCheckBox*>(editor(QStringLiteral("/page1/graph1/xy1/hide")));
+        QVERIFY(hide);
+        hide->setChecked(true);
+        QTRY_VERIFY(hidden("/page1/graph1/xy1") && hidden("/page1/graph1/xy2"));
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("change settings"));
+        QCOMPARE(paths().size(), 2); // (kept as the tree is rebuilt)
+        w.findChild<QAction*>(QStringLiteral("EditShow"))->trigger();
+        QVERIFY(!hidden("/page1/graph1/xy1") && !hidden("/page1/graph1/xy2"));
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("show widgets"));
+
+        // with a function: only what both have
+        auto* view = w.findChild<PageView*>();
+        emit view->widgetClicked(QStringLiteral("/page1/graph1/function1"), Qt::ControlModifier);
+        QCOMPARE(paths().size(), 3);
+        QVERIFY(!propertyNames("PropertiesDock").contains(QStringLiteral("xy1/xData")));
+        QVERIFY(propertyNames("PropertiesDock").contains(QStringLiteral("xy1/key")));
+        QVERIFY(propertyNames("FormattingDock").contains(QStringLiteral("FillBelow/color")));
+        QVERIFY(!propertyNames("FormattingDock").contains(QStringLiteral("MarkerFill/color")));
+        // Ctrl-click again: left out
+        emit view->widgetClicked(QStringLiteral("/page1/graph1/function1"), Qt::ControlModifier);
+        QCOMPARE(paths().size(), 2);
+
+        // copied together; deleted together, in one step
+        w.findChild<QAction*>(QStringLiteral("EditCopy"))->trigger();
+        const QByteArray copied = QGuiApplication::clipboard()->mimeData()->data(
+            QStringLiteral("text/x-vnd.veusz-widget-3"));
+        QVERIFY2(copied.startsWith("2\n") && copied.contains("'/page1/graph1/xy2'"),
+                 copied.constData());
+        w.findChild<QAction*>(QStringLiteral("EditDelete"))->trigger();
+        QCOMPARE(w.document()->root()->children().front()->children().front()->children().size(),
+                 size_t(3)); // (x, y and the function left)
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("delete widgets"));
+        w.document()->undo();
+        QVERIFY(w.document()->resolveWidget(nullptr, QStringLiteral("/page1/graph1/xy2")));
+
+        // a click alone selects just that one
+        emit view->widgetClicked(QStringLiteral("/page1/graph1/xy2"), {});
+        QCOMPARE(paths(), QStringList{QStringLiteral("/page1/graph1/xy2")});
     }
 
     // Veusz VersionCheckThread: the latest release read from GitHub's
