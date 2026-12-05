@@ -33,9 +33,14 @@ struct AxisInverse {
     double p0 = 0, p1 = 1; // two page coordinates
     double v0 = 0, v1 = 1; // their values
     double operator()(double p) const;
+    // ... and back: a value's page coordinate
+    double forward(double v) const;
 };
 
 class Axis;
+// `axis`'s inverse between page coordinates `p0` and `p1`; false if it
+// has none (a function or broken axis, or one not drawn)
+bool axisInverse(const Axis& axis, double p0, double p1, AxisInverse& inverse);
 
 // Where a widget placed by Veusz FreePlotter is: relative to `posn`, the
 // bounds of its parent, or by axes
@@ -66,6 +71,14 @@ struct ShapeBox : Placement {
     QPointF center;
     QSizeF size;
     double angle = 0;
+    // Feusz sizeMode "axes" (plan §8.2, Veusz #824): its width and height
+    // are spans of the axes (sx, sy), its edges at its position's value
+    // plus and minus half of them
+    bool sizeAxes = false;
+    AxisInverse sx, sy;
+    // the position and size settings for the box (xPos, yPos, width,
+    // height), as Veusz updateControlItem() makes them
+    std::array<double, 4> values() const;
     // corners 0 to 3: top left, top right, bottom left, bottom right
     // before rotation (Veusz _GraphResizableBox.corners)
     QPointF corner(int i) const;
