@@ -6,15 +6,22 @@
 #include "core/document.h"
 #include "core/error.h"
 #include "core/pyrepr.h"
+#include "core/setting.h"
 #include "core/simpleread.h"
 #include "core/widget.h"
+#include "render/colormap.h"
+#include "render/style.h"
+#include "settingicons.h"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -33,6 +40,19 @@
 namespace feusz::app {
 
 namespace {
+
+// Veusz field.py: the setting class whose control a field uses, or empty
+QString settingClassOfField(const QString& type) {
+    static const QHash<QString, QString> classes{
+        {QStringLiteral("FieldColor"), QStringLiteral("Color")},
+        {QStringLiteral("FieldColormap"), QStringLiteral("Colormap")},
+        {QStringLiteral("FieldFillStyle"), QStringLiteral("FillStyle")},
+        {QStringLiteral("FieldLineStyle"), QStringLiteral("LineStyle")},
+        {QStringLiteral("FieldMarker"), QStringLiteral("Marker")},
+        {QStringLiteral("FieldArrow"), QStringLiteral("Arrow")},
+        {QStringLiteral("FieldErrorStyle"), QStringLiteral("ErrorStyle")}};
+    return classes.value(type);
+}
 
 bool isNumber(const QVariant& v) {
     const int t = v.metaType().id();
@@ -431,9 +451,57 @@ void PluginDialog::addFields() {
                 w->setText(pyRepr(v));
             };
             c.get = [value] { return *value; };
+        } else if (const QString cls = settingClassOfField(type); !cls.isEmpty()) {
+            // Veusz _FieldSetting: the control of the setting (colours and
+            // colour maps can be typed; styles are chosen)
+            auto* box = new QWidget(m_fieldBox);
+            auto* row = new QHBoxLayout(box);
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(0);
+            auto* w = new QComboBox(box);
+            w->setObjectName(QStringLiteral("Choice"));
+            const bool typed = cls == QLatin1String("Color") || cls == QLatin1String("Colormap");
+            w->setEditable(typed);
+            w->setInsertPolicy(QComboBox::NoInsert);
+            const render::DocColors colors(*m_doc);
+            QStringList items;
+            if (cls == QLatin1String("Color"))
+                items = colors.names();
+            else if (cls == QLatin1String("Colormap"))
+                items = render::colorMapNames(*m_doc);
+            else
+                for (const QVariant& v : settingClassChoices(cls))
+                    items << v.toString();
+            w->setIconSize(cls == QLatin1String("Color") ? QSize(16, 12) : settingIconSize(cls));
+            for (const QString& item : items)
+                w->addItem(cls == QLatin1String("Color") ? colorIcon(colors, item)
+                                                         : settingIcon(*m_doc, cls, item),
+                           item);
+            row->addWidget(w, 1);
+            if (cls == QLatin1String("Color")) {
+                // (Veusz Color: "..." for QColorDialog, giving #rrggbb)
+                auto* more = new QToolButton(box);
+                more->setText(QStringLiteral("..."));
+                more->setToolTip(tr("Choose a colour"));
+                const Document* doc = m_doc;
+                connect(more, &QToolButton::clicked, w, [w, doc, box] {
+                    const QColor c =
+                        QColorDialog::getColor(render::DocColors(*doc).get(w->currentText()), box);
+                    if (c.isValid())
+                        w->setEditText(c.name());
+                });
+                row->addWidget(more);
+            }
+            c.widget = box;
+            c.set = [w, typed](const QVariant& v) {
+                if (typed)
+                    w->setEditText(pyStr(v));
+                else
+                    w->setCurrentIndex(w->findText(pyStr(v)));
+            };
+            c.get = [w] { return QVariant(w->currentText()); };
         } else {
-            // text: colours, styles, distances, widget paths, file names,
-            // font families, colour maps
+            // text: distances, file names, font families
             auto* w = new QLineEdit(m_fieldBox);
             c.widget = w;
             c.set = [w](const QVariant& v) { w->setText(pyStr(v)); };
