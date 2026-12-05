@@ -155,6 +155,12 @@ bool OverlapTester::willOverlap(const RotatedRect& r) const {
 // Parsing (Veusz makePartList, makePartTree)
 
 namespace {
+const QHash<QString, QString>& symbols();
+} // namespace
+
+QString textSymbol(const QString& name) { return symbols().value(name); }
+
+namespace {
 
 const QHash<QString, QString>& symbols() {
     struct Entry {
