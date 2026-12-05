@@ -49,6 +49,10 @@ const std::vector<Key>& keys() {
         {"dirname_usecwd", QMetaType::Bool, false},
         // the page view
         {"plot_antialias", QMetaType::Bool, true},
+        // the undo history (Feusz): how many steps it keeps, and how much
+        // memory (MiB) the old datasets it holds may take
+        {"undo_steps", QMetaType::Int, 1000, 0, 10, 100000},
+        {"undo_memory_mb", QMetaType::Int, 256, 0, 16, 65536},
         // the main window: its toolbars' icon size (Veusz' choice of 8 to
         // 64), its size and place, and its docked windows and toolbars
         // (as Qt saves them, in base64)

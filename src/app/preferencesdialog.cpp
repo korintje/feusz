@@ -66,9 +66,27 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     sizeRow->addWidget(new QLabel(tr("Toolbar icon size"), view));
     sizeRow->addWidget(m_iconSize);
     sizeRow->addStretch();
+    // (Feusz) the undo history's limits
+    auto* undo = new QGroupBox(tr("Undo history"), view);
+    m_undoSteps = new QSpinBox(undo);
+    m_undoSteps->setObjectName(QStringLiteral("UndoSteps"));
+    m_undoSteps->setRange(10, 100000);
+    m_undoSteps->setValue(prefs.value(QStringLiteral("undo_steps")).toInt());
+    m_undoSteps->setToolTip(tr("How many steps can be undone"));
+    m_undoMemory = new QSpinBox(undo);
+    m_undoMemory->setObjectName(QStringLiteral("UndoMemory"));
+    m_undoMemory->setRange(16, 65536);
+    m_undoMemory->setSuffix(tr(" MiB"));
+    m_undoMemory->setValue(prefs.value(QStringLiteral("undo_memory_mb")).toInt());
+    m_undoMemory->setToolTip(tr("The memory the data kept for undoing may take; the oldest "
+                                "steps are forgotten beyond it"));
+    auto* ul = new QFormLayout(undo);
+    ul->addRow(tr("Steps kept"), m_undoSteps);
+    ul->addRow(tr("Memory for undone data"), m_undoMemory);
     auto* vl = new QVBoxLayout(view);
     vl->addWidget(m_antialias);
     vl->addLayout(sizeRow);
+    vl->addWidget(undo);
     vl->addStretch();
     tabs->addTab(view, tr("View"));
 
@@ -265,6 +283,8 @@ void PreferencesDialog::accept() {
         prefs.setValue(QStringLiteral("vercheck_disabled"), m_noVersionCheck->isChecked());
     if (m_iconSize->currentIndex() >= 0)
         prefs.setValue(QStringLiteral("toolbar_size"), m_iconSize->currentData().toInt());
+    prefs.setValue(QStringLiteral("undo_steps"), m_undoSteps->value());
+    prefs.setValue(QStringLiteral("undo_memory_mb"), m_undoMemory->value());
     prefs.setValue(QStringLiteral("dirname_usecwd"), m_docDir->checkedId() == 1);
     // (Veusz strips the templates)
     prefs.setValue(QStringLiteral("export_template_single"), m_templateSingle->text().trimmed());
