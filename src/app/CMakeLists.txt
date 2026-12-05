@@ -23,6 +23,7 @@ add_library(feusz_gui STATIC
     settingicons.h settingicons.cpp
     icons.h icons.cpp
     updatecheck.h updatecheck.cpp
+    aboutdialog.h aboutdialog.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -33,6 +34,9 @@ feusz_set_warnings(feusz_gui)
 file(GLOB feusz_icons RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg")
 qt_add_resources(feusz_gui "feusz_icons" PREFIX "/" FILES ${feusz_icons})
+# the licence, shown by Help > About
+qt_add_resources(feusz_gui "feusz_license" PREFIX "/" BASE "${PROJECT_SOURCE_DIR}"
+                 FILES "${PROJECT_SOURCE_DIR}/LICENSE")
 target_compile_definitions(feusz_gui PRIVATE FEUSZ_HOMEPAGE_URL="${PROJECT_HOMEPAGE_URL}")
 # Veusz' check for a newer version: the project's latest GitHub release;
 # packagers may turn it off (Veusz disableVersionChecks)
