@@ -9,6 +9,7 @@
 #include <QPainter>
 
 #include <algorithm>
+#include <map>
 
 namespace feusz::render {
 
@@ -105,6 +106,25 @@ QRectF itemBounds(const Item& item) {
 } // namespace
 
 QString widgetAt(const DisplayList& list, QPointF point, double scale) {
+    const QStringList all = widgetsAt(list, point, scale);
+    return all.isEmpty() ? QString() : all.back();
+}
+
+namespace {
+
+// whether a path ends where it starts (an outline with an inside)
+bool isClosed(const QPainterPath& path) {
+    const int n = path.elementCount();
+    if (n < 3)
+        return false;
+    const QPainterPath::Element first = path.elementAt(0), last = path.elementAt(n - 1);
+    return QPointF(first.x, first.y) == QPointF(last.x, last.y);
+}
+
+} // namespace
+
+QStringList widgetsAt(const DisplayList& list, QPointF point, double scale,
+                      const std::function<bool(const QString&)>& insideShapes) {
     constexpr int box = 3;
     // a colour Veusz' drawing is unlikely to use
     QImage blank(2 * box + 1, 2 * box + 1, QImage::Format_ARGB32_Premultiplied);
@@ -113,7 +133,7 @@ QString widgetAt(const DisplayList& list, QPointF point, double scale) {
     const QRectF area(point - QPointF(r, r), point + QPointF(r, r));
 
     std::vector<const QPainterPath*> clips;
-    QString found;
+    QStringList found;
     const auto& items = list.items();
     for (size_t i = 0; i < items.size(); ++i) {
         const Item& item = items[i];
@@ -127,8 +147,20 @@ QString widgetAt(const DisplayList& list, QPointF point, double scale) {
             continue;
         }
         const QString owner = list.ownerOf(i);
-        if (owner.isEmpty() || owner == found || !itemBounds(item).intersects(area))
+        if (owner.isEmpty() || (!found.isEmpty() && owner == found.back()) ||
+            !itemBounds(item).intersects(area))
             continue;
+        const auto hit = [&] {
+            found.removeAll(owner);
+            found << owner;
+        };
+        if (insideShapes) {
+            if (const auto* p = std::get_if<PathItem>(&item);
+                p && isClosed(p->path) && p->path.contains(point) && insideShapes(owner)) {
+                hit();
+                continue;
+            }
+        }
         QImage image = blank;
         {
             QPainter p(&image);
@@ -143,9 +175,53 @@ QString widgetAt(const DisplayList& list, QPointF point, double scale) {
             std::visit(Replayer{p}, item);
         }
         if (image != blank)
-            found = owner;
+            hit();
     }
     return found;
+}
+
+QStringList widgetsWithin(const DisplayList& list, const QRectF& rect, const QString& parent) {
+    // each widget's drawing, with its children's, as far as it shows (in
+    // its clip and on the page)
+    std::map<QString, QRectF> bounds;
+    std::vector<QRectF> clips{QRectF(QPointF(0, 0), list.pageSize())};
+    const auto& items = list.items();
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (const auto* c = std::get_if<ClipBegin>(&items[i])) {
+            clips.push_back(clips.back().intersected(c->path.controlPointRect()));
+            continue;
+        }
+        if (std::holds_alternative<ClipEnd>(items[i])) {
+            if (clips.size() > 1)
+                clips.pop_back();
+            continue;
+        }
+        QString owner = list.ownerOf(i);
+        if (owner.isEmpty())
+            continue;
+        const QRectF b = itemBounds(items[i]).intersected(clips.back());
+        if (b.isEmpty())
+            continue;
+        while (!owner.isEmpty() && owner != QLatin1String("/")) {
+            QRectF& r = bounds[owner];
+            r = r.isNull() ? b : r.united(b);
+            owner = owner.section(QLatin1Char('/'), 0, -2);
+        }
+    }
+    QStringList out;
+    const QString below = parent == QLatin1String("/") ? parent : parent + QLatin1Char('/');
+    for (const auto& [path, b] : bounds) {
+        if (!path.startsWith(below) || !rect.contains(b))
+            continue;
+        // (outermost: not inside one already listed; paths sort parents first)
+        bool inner = false;
+        for (const QString& o : out)
+            if (path.startsWith(o + QLatin1Char('/')))
+                inner = true;
+        if (!inner)
+            out << path;
+    }
+    return out;
 }
 
 QRectF drawnBounds(const DisplayList& list, const QString& path) {

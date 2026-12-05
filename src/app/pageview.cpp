@@ -228,10 +228,39 @@ QRectF PageView::pageRect() const {
 QString PageView::widgetAtPos(QPointF pos) const {
     if (!m_hasPage || !pageRect().contains(pos))
         return QString();
+    const QStringList all = widgetsAtPos(pos);
+    return all.isEmpty() ? m_pagePath : all.front();
+}
+
+QStringList PageView::widgetsAtPos(QPointF pos) const {
+    if (!m_hasPage || !pageRect().contains(pos))
+        return {};
     const double s = scale();
     const QPointF point = (pos - pageRect().topLeft()) / s;
-    const QString path = render::widgetAt(m_list, point, s * devicePixelRatioF());
-    return path.isEmpty() ? m_pagePath : path;
+    // (shapes are chosen inside their outlines too)
+    const Document* doc = m_doc;
+    const auto isShape = [doc](const QString& path) {
+        static const QStringList shapes{QStringLiteral("rect"), QStringLiteral("ellipse"),
+                                        QStringLiteral("polygon"), QStringLiteral("imagefile"),
+                                        QStringLiteral("svgfile")};
+        try {
+            return shapes.contains(doc->resolveWidget(nullptr, path)->typeName());
+        } catch (const Error&) {
+            return false;
+        }
+    };
+    QStringList all = render::widgetsAt(m_list, point, s * devicePixelRatioF(), isShape);
+    std::reverse(all.begin(), all.end());
+    return all;
+}
+
+QString PageView::widgetBelowSelected(QPointF pos) const {
+    QStringList all = widgetsAtPos(pos);
+    if (all.isEmpty())
+        return widgetAtPos(pos);
+    all << m_pagePath;
+    const qsizetype i = all.indexOf(m_selected);
+    return i < 0 ? all.front() : all[(i + 1) % all.size()];
 }
 
 const render::MarginBox* PageView::selectedBox() const {
@@ -492,6 +521,7 @@ void PageView::mousePressEvent(QMouseEvent* event) {
     // scrolled if it is held down
     m_clickPending = true;
     m_clickModifiers = event->modifiers();
+    m_pressPos = event->position();
     m_scrollLast = event->globalPosition().toPoint();
     m_scrollTimer->start(kScrollHoldMs);
 }
@@ -548,6 +578,18 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     }
     if (m_picking) {
         pick(event->position());
+        return;
+    }
+    if (m_clickPending &&
+        (event->position() - m_pressPos).manhattanLength() >= QApplication::startDragDistance()) {
+        // moved before being held down: a rectangle to select in (plan
+        // §8.2; Veusz takes this as a click)
+        endScrolling();
+        m_band = QRectF(m_pressPos, event->position());
+    }
+    if (m_band) {
+        m_band = QRectF(m_band->topLeft(), event->position());
+        update();
         return;
     }
     if (m_zoomStart) {
@@ -663,14 +705,28 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && m_band) {
+        // the widgets within the rectangle dragged
+        const QRectF band = *std::exchange(m_band, std::nullopt);
+        const double s = scale();
+        const QRectF points((band.topLeft() - pageRect().topLeft()) / s, band.size() / s);
+        const QStringList paths = render::widgetsWithin(m_list, points, m_pagePath);
+        update();
+        if (!paths.isEmpty())
+            emit widgetsBanded(paths, m_clickModifiers);
+        return;
+    }
     if (event->button() == Qt::LeftButton && (m_clickPending || m_scrolling)) {
         const bool click = m_clickPending;
         endScrolling();
         if (click) {
-            // Veusz identifyAndClickWidget()
-            const QString path = widgetAtPos(event->position());
+            // Veusz identifyAndClickWidget(); with Alt the next one below
+            // (plan §8.2)
+            const bool below = m_clickModifiers & Qt::AltModifier;
+            const QString path =
+                below ? widgetBelowSelected(event->position()) : widgetAtPos(event->position());
             if (!path.isEmpty())
-                emit widgetClicked(path, m_clickModifiers);
+                emit widgetClicked(path, m_clickModifiers & ~Qt::AltModifier);
         }
         return;
     }
@@ -1065,6 +1121,12 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
             p.drawRect(view.adjusted(-2, -2, 2, 2));
         }
+    }
+    // the rectangle being dragged to select in
+    if (m_band) {
+        p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(m_band->normalized());
     }
     // Veusz zoomrect: the rectangle being drawn to zoom into
     if (m_zoomStart) {

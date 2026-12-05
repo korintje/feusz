@@ -51,7 +51,15 @@ public:
 
     // The path of the widget drawn at `pos` (view coordinates), or of
     // the page where nothing is; empty outside the page
+    // Where the page is drawn (view coordinates)
+    QRectF pageRect() const;
     QString widgetAtPos(QPointF pos) const;
+    // Every widget drawn at `pos`, the one on top first (inside shapes
+    // too: plan §8.2)
+    QStringList widgetsAtPos(QPointF pos) const;
+    // Alt+click (plan §8.2): the widget at `pos` below the one selected,
+    // round to the top again
+    QString widgetBelowSelected(QPointF pos) const;
     // Where a point of the page (in points) is in the view, and back
     QPointF viewPos(QPointF point) const { return pageRect().topLeft() + point * scale(); }
     QPointF pagePos(QPointF pos) const { return (pos - pageRect().topLeft()) / scale(); }
@@ -130,6 +138,8 @@ signals:
     // (Veusz sigWidgetClicked: with Ctrl the selection toggles it, with
     // Shift adds it)
     void widgetClicked(const QString& path, Qt::KeyboardModifiers modifiers = {});
+    // a rectangle dragged on the page (plan §8.2): the widgets within it
+    void widgetsBanded(const QStringList& paths, Qt::KeyboardModifiers modifiers = {});
     void zoomChanged(double factor);
     // Veusz sigPointPicked: as text (Veusz slotUpdatePickerLabel())
     void pointPicked(const QString& text);
@@ -185,8 +195,7 @@ private:
     void updateSize();
     // the scroll area the view is in, if any
     QAbstractScrollArea* scrollArea() const;
-    // where the page is drawn, and view pixels per point
-    QRectF pageRect() const;
+    // view pixels per point
     double scale() const;
 
     Document* m_doc;
@@ -221,6 +230,9 @@ private:
     bool m_scrolling = false;
     Qt::KeyboardModifiers m_clickModifiers;
     QPoint m_scrollLast; // (global) the mouse when last moved
+    QPointF m_pressPos;  // (view) where the button went down
+    // (view) a rectangle being dragged to select the widgets in it
+    std::optional<QRectF> m_band;
     void endScrolling();
     ClickMode m_clickMode = ClickMode::Select;
     std::optional<QPointF> m_zoomStart; // (view) the zoom rectangle drawn
