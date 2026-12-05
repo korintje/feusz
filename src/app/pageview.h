@@ -56,6 +56,23 @@ public:
     // Where the page is drawn (view coordinates)
     QRectF pageRect() const;
     QString widgetAtPos(QPointF pos) const;
+    // Edit > Arrange (plan §8.2): lining up the widgets `paths` (those of
+    // them that can be moved on the page) by their edges or centres, or
+    // spacing them evenly across or down (the first and last staying), as
+    // one step
+    enum class Arrange {
+        Left,
+        Center,
+        Right,
+        Top,
+        Middle,
+        Bottom,
+        DistributeAcross,
+        DistributeDown
+    };
+    void arrange(const QStringList& paths, Arrange how);
+    // how many of `paths` can be moved on the page shown
+    int movableCount(const QStringList& paths) const;
     // (points) the guides shown where a widget being dragged snapped
     const std::vector<QLineF>& snapGuides() const { return m_guides; }
     // Every widget drawn at `pos`, the one on top first (inside shapes
@@ -182,6 +199,10 @@ private:
     // plan §8.2: the arrow keys move what is selected by `d` (points) as
     // its handles would, in one step; false if it cannot be moved
     bool nudgeSelected(QPointF d);
+    // the space widget `path` takes on the page (its handles' boxes), if
+    // it can be moved; and moving it by `d` (points)
+    std::optional<QRectF> movableBounds(const QString& path) const;
+    void moveWidget(const QString& path, QPointF d);
     // Snapping (plan §8.2) what is being dragged to the page and the other
     // widgets (their edges and centres), within kSnapPixels; not with Alt.
     // The move to make, and the guides shown meanwhile (m_guides)

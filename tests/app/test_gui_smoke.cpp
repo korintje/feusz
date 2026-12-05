@@ -609,6 +609,60 @@ private slots:
         QVERIFY2(xPos() - 0.6 > 2 * pixel / (10 * cm), qPrintable(QString::number(xPos())));
     }
 
+    // plan §8.2: Edit > Arrange lines up the widgets selected by their
+    // edges or centres, or spaces them evenly, as one step
+    void arrangeWidgets() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Remove(QStringLiteral("graph1"));
+        const double xs[] = {0.2, 0.5, 0.7}, ws[] = {0.1, 0.2, 0.1}, ys[] = {0.2, 0.5, 0.8};
+        for (int i = 0; i < 3; ++i) {
+            ci.Add(QStringLiteral("rect"));
+            const QString r = QStringLiteral("rect%1/").arg(i + 1);
+            ci.Set(r + QStringLiteral("xPos"), QVariantList{xs[i]});
+            ci.Set(r + QStringLiteral("yPos"), QVariantList{ys[i]});
+            ci.Set(r + QStringLiteral("width"), QVariantList{ws[i]});
+            ci.Set(r + QStringLiteral("height"), QVariantList{0.1});
+        }
+        const auto x = [&](int i) {
+            return ci.Get(QStringLiteral("/page1/rect%1/xPos").arg(i)).toList()[0].toDouble();
+        };
+        auto* menu = w.findChild<QMenu*>(QStringLiteral("EditArrange"));
+        const auto act = [&](const char* name) {
+            return w.findChild<QAction*>(QStringLiteral("EditArrange.") + QLatin1String(name));
+        };
+        // one selected: nothing to line up
+        w.selectWidget(QStringLiteral("/page1/rect1"), QStringLiteral("new"));
+        emit menu->aboutToShow();
+        QVERIFY(!act("AlignLeft")->isEnabled());
+        w.selectWidget(QStringLiteral("/page1/rect2"), QStringLiteral("add"));
+        emit menu->aboutToShow();
+        QVERIFY(act("AlignLeft")->isEnabled());
+        QVERIFY(!act("DistributeAcross")->isEnabled());
+        w.selectWidget(QStringLiteral("/page1/rect3"), QStringLiteral("add"));
+        emit menu->aboutToShow();
+        QVERIFY(act("DistributeAcross")->isEnabled());
+
+        // left edges: at the leftmost (0.15)
+        act("AlignLeft")->trigger();
+        QTRY_VERIFY(std::abs(x(2) - 0.25) < 0.002);
+        QVERIFY(std::abs(x(1) - 0.2) < 0.002);
+        QVERIFY(std::abs(x(3) - 0.2) < 0.002);
+        w.document()->undo(); // (one step)
+        QTRY_VERIFY(std::abs(x(2) - 0.5) < 1e-9);
+        QCOMPARE(x(3), 0.7);
+        // spaced across: the gaps between them equal (0.1), the outer two
+        // staying
+        act("DistributeAcross")->trigger();
+        QTRY_VERIFY(std::abs(x(2) - 0.45) < 0.002);
+        QVERIFY(std::abs(x(1) - 0.2) < 0.002);
+        QVERIFY(std::abs(x(3) - 0.7) < 0.002);
+    }
+
     // Veusz ControlResizableBox: a rect is resized by its corners, moved by
     // its edges and rotated by the handle on its top edge
     void dragShape() {

@@ -967,9 +967,31 @@ QPointF PageView::snapPoint(QPointF point, Qt::KeyboardModifiers modifiers) {
     return point + snapOffset(QRectF(point, QSizeF(0, 0)), modifiers);
 }
 
-bool PageView::nudgeSelected(QPointF d) {
-    if (m_selected.isEmpty())
-        return false;
+std::optional<QRectF> PageView::movableBounds(const QString& path) const {
+    if (path.isEmpty())
+        return std::nullopt;
+    QRectF r;
+    for (const render::ShapeBox& b : m_shapes)
+        if (b.path == path)
+            r |= QPolygonF{b.corner(0), b.corner(1), b.corner(3), b.corner(2)}.boundingRect();
+    for (const render::LineBox& b : m_lines)
+        if (b.path == path)
+            r |= QRectF(b.p1, b.p2).normalized().adjusted(-1e-9, -1e-9, 1e-9, 1e-9);
+    for (const render::LabelBox& b : m_labels)
+        if (b.path == path)
+            r |= b.bounds;
+    for (const render::KeyBox& b : m_keys)
+        if (b.path == path)
+            r |= b.bounds;
+    if (!r.isNull())
+        return r;
+    for (const render::MarginBox& b : m_boxes)
+        if (b.path == path && !b.page)
+            return b.bounds;
+    return std::nullopt;
+}
+
+void PageView::moveWidget(const QString& path, QPointF d) {
     // (copies: the document's changes rebuild the boxes)
     std::vector<render::ShapeBox> shapes;
     std::vector<render::LineBox> lines;
@@ -977,22 +999,20 @@ bool PageView::nudgeSelected(QPointF d) {
     std::optional<render::KeyBox> key;
     std::optional<render::MarginBox> margins;
     for (const render::ShapeBox& b : m_shapes)
-        if (b.path == m_selected)
+        if (b.path == path)
             shapes.push_back(b);
     for (const render::LineBox& b : m_lines)
-        if (b.path == m_selected)
+        if (b.path == path)
             lines.push_back(b);
     for (const render::LabelBox& b : m_labels)
-        if (b.path == m_selected)
+        if (b.path == path)
             labels.push_back(b);
     for (const render::KeyBox& b : m_keys)
-        if (b.path == m_selected)
+        if (b.path == path)
             key = b;
-    if (const render::MarginBox* b = selectedBox(); b && !b->page)
-        margins = *b;
-    if (shapes.empty() && lines.empty() && labels.empty() && !key && !margins)
-        return false;
-    m_doc->beginBatch(tr("move widget"));
+    for (const render::MarginBox& b : m_boxes)
+        if (b.path == path && !b.page)
+            margins = b;
     for (render::ShapeBox s : shapes) {
         s.center += d;
         applyShape(s);
@@ -1008,8 +1028,89 @@ bool PageView::nudgeSelected(QPointF d) {
         applyKey(*key, key->bounds.translated(d));
     if (shapes.empty() && lines.empty() && labels.empty() && !key && margins)
         applyMargins(*margins, margins->bounds.translated(d));
+}
+
+bool PageView::nudgeSelected(QPointF d) {
+    if (!movableBounds(m_selected))
+        return false;
+    m_doc->beginBatch(tr("move widget"));
+    moveWidget(m_selected, d);
     m_doc->endBatch();
     return true;
+}
+
+int PageView::movableCount(const QStringList& paths) const {
+    return int(std::count_if(paths.begin(), paths.end(),
+                             [&](const QString& p) { return movableBounds(p).has_value(); }));
+}
+
+void PageView::arrange(const QStringList& paths, Arrange how) {
+    std::vector<std::pair<QString, QRectF>> items;
+    QRectF all;
+    for (const QString& p : paths)
+        if (const std::optional<QRectF> b = movableBounds(p)) {
+            items.emplace_back(p, *b);
+            all |= *b;
+        }
+    const bool distribute = how == Arrange::DistributeAcross || how == Arrange::DistributeDown;
+    if (items.size() < (distribute ? 3u : 2u))
+        return;
+    // the moves first: each applied rebuilds the boxes
+    std::vector<QPointF> moves(items.size());
+    if (distribute) {
+        // (in order of their centres; the gaps between them made equal)
+        const bool across = how == Arrange::DistributeAcross;
+        const auto lo = [&](const QRectF& r) { return across ? r.left() : r.top(); };
+        const auto len = [&](const QRectF& r) { return across ? r.width() : r.height(); };
+        std::vector<size_t> order(items.size());
+        for (size_t i = 0; i < order.size(); ++i)
+            order[i] = i;
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return lo(items[a].second) + len(items[a].second) / 2 <
+                   lo(items[b].second) + len(items[b].second) / 2;
+        });
+        const QRectF& first = items[order.front()].second;
+        const QRectF& last = items[order.back()].second;
+        double total = 0;
+        for (const auto& it : items)
+            total += len(it.second);
+        const double gap = (lo(last) + len(last) - lo(first) - total) / double(items.size() - 1);
+        double at = lo(first);
+        for (size_t i : order) {
+            const double d = at - lo(items[i].second);
+            moves[i] = across ? QPointF(d, 0) : QPointF(0, d);
+            at += len(items[i].second) + gap;
+        }
+    } else {
+        for (size_t i = 0; i < items.size(); ++i) {
+            const QRectF& r = items[i].second;
+            switch (how) {
+            case Arrange::Left:
+                moves[i] = QPointF(all.left() - r.left(), 0);
+                break;
+            case Arrange::Center:
+                moves[i] = QPointF(all.center().x() - r.center().x(), 0);
+                break;
+            case Arrange::Right:
+                moves[i] = QPointF(all.right() - r.right(), 0);
+                break;
+            case Arrange::Top:
+                moves[i] = QPointF(0, all.top() - r.top());
+                break;
+            case Arrange::Middle:
+                moves[i] = QPointF(0, all.center().y() - r.center().y());
+                break;
+            default:
+                moves[i] = QPointF(0, all.bottom() - r.bottom());
+                break;
+            }
+        }
+    }
+    m_doc->beginBatch(distribute ? tr("distribute widgets") : tr("align widgets"));
+    for (size_t i = 0; i < items.size(); ++i)
+        if (std::abs(moves[i].x()) > 1e-9 || std::abs(moves[i].y()) > 1e-9)
+            moveWidget(items[i].first, moves[i]);
+    m_doc->endBatch();
 }
 
 void PageView::applyShape(const render::ShapeBox& moved) {
