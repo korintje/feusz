@@ -64,6 +64,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPdfWriter>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -1997,6 +1998,43 @@ private slots:
         QCOMPARE(w.document()->undoDescription(), QStringLiteral("paste data"));
         QCOMPARE(w.document()->datasets().size(), size_t(2));
         QApplication::clipboard()->clear();
+    }
+
+    // Veusz PlotWindow scrolltimer: a click selects when let go; held
+    // down, dragging scrolls the page instead
+    void pageScrollDrag() {
+        MainWindow w;
+        w.resize(700, 500);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* view = w.findChild<PageView*>();
+        auto* area = w.findChild<QScrollArea*>(QStringLiteral("PageScroll"));
+        view->setZoomFactor(4);
+        QTRY_VERIFY(area->verticalScrollBar()->maximum() > 200);
+        area->horizontalScrollBar()->setValue(100);
+        area->verticalScrollBar()->setValue(100);
+        const QPoint p = view->mapFrom(area->viewport(), QPoint(200, 200));
+
+        // a click: on release
+        QSignalSpy clicked(view, &PageView::widgetClicked);
+        QTest::mousePress(view, Qt::LeftButton, {}, p);
+        QCOMPARE(clicked.size(), 0);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, p);
+        QCOMPARE(clicked.size(), 1);
+
+        // held: a drag scrolls, nothing chosen
+        QTest::mousePress(view, Qt::LeftButton, {}, p);
+        QTest::qWait(PageView::kScrollHoldMs + 150);
+        QCOMPARE(QApplication::overrideCursor()->shape(), Qt::SizeAllCursor);
+        QMouseEvent move(QEvent::MouseMove, QPointF(p - QPoint(30, 40)),
+                         QPointF(view->mapToGlobal(p - QPoint(30, 40))), Qt::NoButton,
+                         Qt::LeftButton, {});
+        QApplication::sendEvent(view, &move);
+        QCOMPARE(area->horizontalScrollBar()->value(), 130);
+        QCOMPARE(area->verticalScrollBar()->value(), 140);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, p - QPoint(30, 40));
+        QCOMPARE(clicked.size(), 1);
+        QVERIFY(!QApplication::overrideCursor());
     }
 
     // Veusz WidgetTreeModel / WidgetTreeView: widgets dragged in the tree
