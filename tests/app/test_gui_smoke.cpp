@@ -1798,6 +1798,32 @@ private slots:
         auto* view = w.findChild<PageView*>();
         QVERIFY(view->marginBox());
         const QRectF inner = *view->marginBox();
+        // Veusz axisvalueslabel: the axes' values under the mouse
+        {
+            const QPointF quarter(inner.left() + inner.width() / 4, inner.center().y());
+            const auto values = view->axisValuesAt(view->viewPos(quarter));
+            QCOMPARE(values.size(), size_t(2));
+            QCOMPARE(values[0].first, QStringLiteral("x"));
+            QVERIFY(std::abs(values[0].second - 2.5) < 0.01);
+            QCOMPARE(values[1].first, QStringLiteral("y"));
+            QVERIFY(std::abs(values[1].second - 5) < 0.01);
+            QCOMPARE(PageView::axisValuesText(
+                         {{QStringLiteral("x"), 1.0}, {QStringLiteral("y"), 12.345}}),
+                     QStringLiteral("x=1.000, y=12.35"));
+            auto* axisLabel = w.findChild<QLabel*>(QStringLiteral("AxisValuesLabel"));
+            QTest::mouseMove(view, view->viewPos(quarter).toPoint());
+            QVERIFY2(axisLabel->text().startsWith(QLatin1String("x=2.")),
+                     qPrintable(axisLabel->text()));
+            QTest::mouseMove(view, view->viewPos(QPointF(1, 1)).toPoint());
+            QCOMPARE(axisLabel->text(), QStringLiteral("No position"));
+            // Veusz pagelabel
+            QCOMPARE(w.findChild<QLabel*>(QStringLiteral("PageLabel"))->text(),
+                     QStringLiteral("Page 1/1"));
+            ci.Add(QStringLiteral("page"));
+            QTRY_COMPARE(w.findChild<QLabel*>(QStringLiteral("PageLabel"))->text(),
+                         QStringLiteral("Page 1/2"));
+            w.document()->undo();
+        }
         auto range = [&](const char* a) {
             const QVariant lo =
                 ci.Get(QStringLiteral("/page1/graph1/%1/min").arg(QLatin1String(a)));
