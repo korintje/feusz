@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "aboutdialog.h"
 
+#include "icons.h"
+
 #ifdef FEUSZ_WITH_PYTHON
 #include "python/runtime.h"
 #endif
@@ -8,6 +10,7 @@
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -100,8 +103,16 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 
+    // (Veusz shows its logo here: Feusz' icon)
+    auto* logo = new QLabel(this);
+    logo->setObjectName(QStringLiteral("AboutLogo"));
+    logo->setPixmap(appIcon().pixmap(64, 64));
+    logo->setAlignment(Qt::AlignTop);
+    auto* top = new QHBoxLayout;
+    top->addWidget(logo);
+    top->addWidget(text, 1);
     auto* l = new QVBoxLayout(this);
-    l->addWidget(text);
+    l->addLayout(top);
     l->addWidget(buttons);
     resize(520, 0);
 }

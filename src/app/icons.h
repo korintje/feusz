@@ -12,4 +12,8 @@ namespace feusz::app {
 // Veusz utils.getIcon(): the icon called `name`, null if there is none
 QIcon icon(const QString& name);
 
+// Feusz' application icon (src/app/appicon/feusz.svg; provisional until the
+// final icon is made)
+QIcon appIcon();
+
 } // namespace feusz::app
