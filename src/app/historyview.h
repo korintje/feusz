@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The undo history as a list (plan §8.2; Veusz has none): the document as
-// it was, each step that can be undone, then those that can be redone
+// it was (or as far back as is kept), each step that can be undone, then
+// those that can be redone
 // (greyed). Choosing an entry undoes or redoes back to just after it.
 #pragma once
 

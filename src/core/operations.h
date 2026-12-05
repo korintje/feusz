@@ -38,6 +38,9 @@ public:
     virtual QVariant apply(Document& doc) = 0;
     // Exactly reverse a successful apply().
     virtual void revert(Document& doc) = 0;
+    // The datasets the operation keeps (for undo or redo), to measure the
+    // memory the history uses
+    virtual void heldDatasets(std::vector<const Dataset*>& out) const { (void)out; }
 };
 
 // Add a widget of a given type to a parent (OperationWidgetAdd).
@@ -146,6 +149,7 @@ public:
     QString description() const override { return m_descr; }
     QVariant apply(Document& doc) override; // returns the sorted names
     void revert(Document& doc) override;
+    void heldDatasets(std::vector<const Dataset*>& out) const override;
 
 private:
     Datasets m_new;
@@ -165,6 +169,7 @@ public:
     QString description() const override { return m_descr; }
     QVariant apply(Document& doc) override;
     void revert(Document& doc) override;
+    void heldDatasets(std::vector<const Dataset*>& out) const override;
 
 private:
     Entries m_new;
@@ -229,6 +234,10 @@ public:
     QString description() const override { return m_descr; }
     QVariant apply(Document& doc) override;
     void revert(Document& doc) override;
+    void heldDatasets(std::vector<const Dataset*>& out) const override {
+        for (const auto& op : m_ops)
+            op->heldDatasets(out);
+    }
 
 private:
     QString m_descr;
