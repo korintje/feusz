@@ -2026,6 +2026,59 @@ private slots:
         QApplication::clipboard()->clear();
     }
 
+    // Veusz controls WidgetChoice (the widgets a setting may name) and
+    // Filename (a browse button beside the name)
+    void choiceAndFilenameEditors() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Add(QStringLiteral("label"));
+        ci.Add(QStringLiteral("colorbar"));
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("graph"));
+        ci.To(QStringLiteral("/page1/graph2"));
+        ci.Add(QStringLiteral("xy")); // (not under the colour bar's graph: not listed)
+        ci.Add(QStringLiteral("xy"));
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("imagefile"));
+        const auto* bar =
+            w.document()->resolveWidget(nullptr, QStringLiteral("/page1/graph1/colorbar1"));
+        const auto choices = feusz::widgetChoices(
+            *bar, bar->settings().setting(QStringLiteral("widgetName"))->spec().widgetTypes);
+        QStringList names;
+        for (const auto& [name, widget] : choices)
+            names << name + QLatin1Char('=') + widget->path();
+        QCOMPARE(names, QStringList({QStringLiteral("xy1=/page1/graph1/xy1")}));
+
+        auto cellFor = [&](const QString& settingPath) -> QWidget* {
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() == settingPath)
+                        return p->itemWidget(*it, 1);
+            return nullptr;
+        };
+        w.selectWidget(QStringLiteral("/page1/graph1/colorbar1"), QStringLiteral("new"));
+        auto* combo = qobject_cast<QComboBox*>(PropertyEditor::valueEditor(
+            cellFor(QStringLiteral("/page1/graph1/colorbar1/widgetName"))));
+        QVERIFY(combo);
+        QVERIFY(combo->findText(QStringLiteral("xy1")) >= 0);
+
+        w.selectWidget(QStringLiteral("/page1/imagefile1"), QStringLiteral("new"));
+        QWidget* cell = cellFor(QStringLiteral("/page1/imagefile1/filename"));
+        QVERIFY(cell);
+        QVERIFY(cell->findChild<QToolButton*>(QStringLiteral("BrowseButton")));
+        auto* edit = qobject_cast<QLineEdit*>(PropertyEditor::valueEditor(cell));
+        QVERIFY(edit && edit->completer());
+        edit->setText(QStringLiteral("picture.png"));
+        edit->setModified(true);
+        emit edit->editingFinished();
+        QTRY_COMPARE(w.document()
+                         ->resolveSetting(nullptr, QStringLiteral("/page1/imagefile1/filename"))
+                         ->toUIText(),
+                     QStringLiteral("picture.png"));
+    }
+
     // Veusz PlotWindow scrolltimer: a click selects when let go; held
     // down, dragging scrolls the page instead
     void pageScrollDrag() {

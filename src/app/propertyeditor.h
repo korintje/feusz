@@ -80,6 +80,8 @@ private:
     QWidget* withDelta(const QString& path, QWidget* editor);
     QWidget* sliderEditor(const QString& path, const SettingSpec& sp, const QString& text);
     QWidget* multiLineEditor(const QString& path, const QString& text, bool wrap);
+    // Veusz controls Filename: the name, and a button to browse for a file
+    QWidget* filenameEditor(const QString& path, const SettingSpec& sp, const QString& text);
     // Veusz setting/controls.py Color: a list of the document's colours
     // and a button for any colour
     QWidget* colorEditor(const QString& path, const QString& text);
