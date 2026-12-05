@@ -2,6 +2,7 @@
 #include "consolewindow.h"
 
 #include "python/runtime.h"
+#include "uicolors.h"
 
 #include <QApplication>
 #include <QHBoxLayout>
@@ -121,9 +122,9 @@ void ConsoleWindow::append(const QString& text, Style style) {
     cursor.movePosition(QTextCursor::End);
     QTextCharFormat fmt = cursor.charFormat();
     if (style == Style::Error)
-        fmt.setForeground(QColor(Qt::red));
+        fmt.setForeground(uiColor(QStringLiteral("error")));
     else if (style == Style::Command)
-        fmt.setForeground(QColor(Qt::blue));
+        fmt.setForeground(uiColor(QStringLiteral("command")));
     else
         fmt.clearForeground();
     cursor.insertText(text, fmt);

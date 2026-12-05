@@ -11,6 +11,7 @@
 #include "render/painter.h"
 #include "render/renderer.h"
 #include "render/style.h"
+#include "uicolors.h"
 
 #include <QAbstractScrollArea>
 #include <QApplication>
@@ -1277,9 +1278,10 @@ void PageView::paintEvent(QPaintEvent*) {
     const double scale = this->scale();
     const QRectF pageRect = this->pageRect();
 
-    // paper: a shadow, white where the page's own background is hidden
+    // paper: a shadow, and where the page's own background is hidden the
+    // page colour (Veusz color_page)
     p.fillRect(pageRect.translated(3, 3), QColor(0, 0, 0, 60));
-    p.fillRect(pageRect, Qt::white);
+    p.fillRect(pageRect, uiColor(QStringLiteral("page")));
 
     p.save();
     p.translate(pageRect.topLeft());
@@ -1296,7 +1298,7 @@ void PageView::paintEvent(QPaintEvent*) {
 
     // a scene's box and rotation controls (Veusz _SceneRotationItem)
     if (const std::optional<render::SceneBox> scene = sceneBox()) {
-        const QColor c = palette().color(QPalette::Highlight);
+        const QColor c = uiColor(QStringLiteral("cntrlline"));
         const std::array<QPointF, 8> pts = scene->corners();
         static constexpr int edges[12][2] = {{0, 1}, {1, 3}, {3, 2}, {0, 2}, {4, 5}, {5, 7},
                                              {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
@@ -1321,19 +1323,19 @@ void PageView::paintEvent(QPaintEvent*) {
     }
     // a margin box: its edges and corners (Veusz _GraphMarginBox)
     if (const std::optional<QRectF> box = marginBox()) {
-        const QColor c = palette().color(QPalette::Highlight);
+        const QColor c = uiColor(QStringLiteral("cntrlline"));
         p.setPen(QPen(c, 1, Qt::DashLine));
         p.setBrush(Qt::NoBrush);
         p.drawRect(QRectF(viewPos(box->topLeft()), viewPos(box->bottomRight())));
         p.setPen(QPen(c, 1));
-        p.setBrush(c.lighter(150));
+        p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
         for (int i = 0; i < 4; ++i)
             p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(3, 3), QSizeF(6, 6)));
     } else if (const std::optional<render::AxisBox> axis = axisBox()) {
         // an axis' line (as zoomed), ends and range's ends (Veusz
         // _GraphAxisLine)
         const render::AxisBox& a = *axis;
-        const QColor c = palette().color(QPalette::Highlight);
+        const QColor c = uiColor(QStringLiteral("cntrlline"));
         const double lo = a.zoomed() ? a.minzoom : a.minpos;
         const double hi = a.zoomed() ? a.maxzoom : a.maxpos;
         p.setPen(QPen(c, 1, Qt::DashLine));
@@ -1342,17 +1344,17 @@ void PageView::paintEvent(QPaintEvent*) {
                    viewPos(a.horizontal ? QPointF(hi, a.axispos) : QPointF(a.axispos, hi)));
         p.setPen(QPen(c, 1));
         for (int i = 0; i < (a.zoomable ? 4 : 2); ++i) {
-            p.setBrush(i < 2 ? c.lighter(150) : c);
+            p.setBrush(i < 2 ? uiColor(QStringLiteral("cntrlcorner")) : c);
             p.drawRect(QRectF(viewPos(axisHandle(a, i)) - QPointF(3, 3), QSizeF(6, 6)));
         }
     } else if (const std::vector<render::LineBox> lines = lineBoxes(); !lines.empty()) {
         // a line and its ends (Veusz _GraphLine)
-        const QColor c = palette().color(QPalette::Highlight);
+        const QColor c = uiColor(QStringLiteral("cntrlline"));
         for (const render::LineBox& l : lines) {
             p.setPen(QPen(c, 1, Qt::DashLine));
             p.drawLine(viewPos(l.p1), viewPos(l.p2));
             p.setPen(QPen(c, 1));
-            p.setBrush(c.lighter(150));
+            p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
             p.drawEllipse(viewPos(l.p1), 3.5, 3.5);
             p.drawEllipse(viewPos(l.p2), 3.5, 3.5);
         }
@@ -1367,7 +1369,7 @@ void PageView::paintEvent(QPaintEvent*) {
         p.drawRect(QRectF(viewPos(key->topLeft()), viewPos(key->bottomRight())));
     } else if (const std::vector<render::ShapeBox> shapes = shapeBoxes(); !shapes.empty()) {
         // a shape's outline, corners and rotator (Veusz _GraphResizableBox)
-        const QColor c = palette().color(QPalette::Highlight);
+        const QColor c = uiColor(QStringLiteral("cntrlline"));
         for (const render::ShapeBox& s : shapes) {
             QPolygonF outline;
             for (int i : {0, 1, 3, 2, 0})
@@ -1376,14 +1378,14 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setBrush(Qt::NoBrush);
             p.drawPolyline(outline);
             p.setPen(QPen(c, 1));
-            p.setBrush(c.lighter(150));
+            p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
             for (int i = 0; i < 4; ++i)
                 p.drawRect(QRectF(viewPos(s.corner(i)) - QPointF(3, 3), QSizeF(6, 6)));
             p.drawEllipse(viewPos(s.rotator()), 3.5, 3.5);
         }
     } else if (const std::vector<QRectF> labels = labelBoxes(); !labels.empty()) {
         // a label's boxes and positions (Veusz _GraphMovableBox)
-        const QColor c = palette().color(QPalette::Highlight);
+        const QColor c = uiColor(QStringLiteral("cntrlline"));
         for (size_t i = 0, k = 0; i < m_labels.size(); ++i) {
             if (m_labels[i].path != m_selected)
                 continue;
@@ -1392,7 +1394,7 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setBrush(Qt::NoBrush);
             p.drawRect(QRectF(viewPos(r.topLeft()), viewPos(r.bottomRight())));
             p.setPen(QPen(c, 1));
-            p.setBrush(c.lighter(150));
+            p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
             const QPointF cross =
                 viewPos(m_labels[i].cross + (r.topLeft() - m_labels[i].bounds.topLeft()));
             p.drawRect(QRectF(cross - QPointF(3, 3), QSizeF(6, 6)));

@@ -3,18 +3,23 @@
 
 #include "core/preferences.h"
 #include "core/spec.h"
+#include "uicolors.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPixmap>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -89,6 +94,72 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     vl->addWidget(undo);
     vl->addStretch();
     tabs->addTab(view, tr("View"));
+
+    // Veusz "Colors" tab: the interface's colour scheme and colours
+    auto* colors = new QWidget(tabs);
+    m_colorScheme = new QComboBox(colors);
+    m_colorScheme->setObjectName(QStringLiteral("ColorScheme"));
+    const QString scheme = prefs.value(QStringLiteral("color_scheme")).toString();
+    for (const auto& [name, text] : colorSchemes()) {
+        m_colorScheme->addItem(text, name);
+        if (name == scheme)
+            m_colorScheme->setCurrentIndex(m_colorScheme->count() - 1);
+    }
+    auto* schemeRow = new QHBoxLayout;
+    schemeRow->addWidget(new QLabel(tr("Color scheme"), colors));
+    schemeRow->addWidget(m_colorScheme);
+    schemeRow->addStretch();
+    auto* uiColors = new QGroupBox(tr("User interface colors"), colors);
+    auto* grid = new QGridLayout(uiColors);
+    // Veusz color_names
+    const std::map<QString, std::pair<QString, QString>> texts = {
+        {QStringLiteral("page"), {tr("Page"), tr("Page background color")}},
+        {QStringLiteral("error"), {tr("Error"), tr("Color for errors")}},
+        {QStringLiteral("command"),
+         {tr("Console command"), tr("Commands in the console window color")}},
+        {QStringLiteral("cntrlline"),
+         {tr("Control line"), tr("Color of lines controlling widgets")}},
+        {QStringLiteral("cntrlcorner"),
+         {tr("Control corner"), tr("Color of corners controlling widgets")}}};
+    int row = 0;
+    for (const QString& name : uiColorNames()) {
+        const QString chosen = prefs.value(QStringLiteral("color_") + name).toString();
+        m_colors[name] = chosen.isEmpty() ? defaultUiColor(name) : QColor(chosen);
+        auto* label = new QLabel(texts.at(name).first, uiColors);
+        label->setToolTip(texts.at(name).second);
+        auto* isDefault = new QCheckBox(tr("Default"), uiColors);
+        isDefault->setObjectName(QStringLiteral("ColorDefault.") + name);
+        isDefault->setToolTip(tr("Use the default color instead of the one chosen here"));
+        isDefault->setChecked(chosen.isEmpty());
+        m_colorDefault[name] = isDefault;
+        auto* button = new QPushButton(uiColors);
+        button->setObjectName(QStringLiteral("Color.") + name);
+        const auto showColor = [this, button, name] {
+            QPixmap swatch(24, 12);
+            swatch.fill(m_colors[name]);
+            button->setIcon(QIcon(swatch));
+            button->setText(m_colors[name].name());
+        };
+        showColor();
+        connect(button, &QPushButton::clicked, this, [this, name, isDefault, showColor] {
+            // (Veusz colorButtonClicked(): a colour chosen is not the default)
+            const QColor c = QColorDialog::getColor(m_colors[name], this);
+            if (!c.isValid())
+                return;
+            m_colors[name] = c;
+            isDefault->setChecked(false);
+            showColor();
+        });
+        grid->addWidget(label, row, 0);
+        grid->addWidget(isDefault, row, 1);
+        grid->addWidget(button, row, 2);
+        ++row;
+    }
+    auto* cl = new QVBoxLayout(colors);
+    cl->addLayout(schemeRow);
+    cl->addWidget(uiColors);
+    cl->addStretch();
+    tabs->addTab(colors, tr("Colors"));
 
     // Veusz "External" tab (of its settings, those Feusz has)
     auto* external = new QWidget(tabs);
@@ -283,6 +354,10 @@ void PreferencesDialog::accept() {
         prefs.setValue(QStringLiteral("vercheck_disabled"), m_noVersionCheck->isChecked());
     if (m_iconSize->currentIndex() >= 0)
         prefs.setValue(QStringLiteral("toolbar_size"), m_iconSize->currentData().toInt());
+    prefs.setValue(QStringLiteral("color_scheme"), m_colorScheme->currentData().toString());
+    for (const auto& [name, color] : m_colors)
+        prefs.setValue(QStringLiteral("color_") + name,
+                       m_colorDefault[name]->isChecked() ? QString() : color.name());
     prefs.setValue(QStringLiteral("undo_steps"), m_undoSteps->value());
     prefs.setValue(QStringLiteral("undo_memory_mb"), m_undoMemory->value());
     prefs.setValue(QStringLiteral("dirname_usecwd"), m_docDir->checkedId() == 1);

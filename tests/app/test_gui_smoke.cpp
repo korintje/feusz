@@ -39,6 +39,7 @@
 #include "render/style.h"
 #include "settingicons.h"
 #include "stylesheetdialog.h"
+#include "uicolors.h"
 #include "updatecheck.h"
 #include "widgettreemodel.h"
 
@@ -77,6 +78,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTableWidget>
@@ -3656,6 +3658,41 @@ private slots:
                  QStringLiteral("Remote socket closed"));
         c->finish();
         QCOMPARE(values(QStringLiteral("s")), (feusz::Column{9, 10}));
+    }
+
+    // Veusz' Colors preferences: the interface's colour scheme (applied
+    // at once) and its colours, each the default unless chosen
+    void colorPreferences() {
+        auto& prefs = feusz::Preferences::instance();
+        const QColor startWindow = QApplication::palette().color(QPalette::Window);
+        prefs.setValue(QStringLiteral("color_page"), QStringLiteral("#123456"));
+        QCOMPARE(feusz::app::uiColor(QStringLiteral("page")), QColor(0x12, 0x34, 0x56));
+        QCOMPARE(feusz::app::uiColor(QStringLiteral("error")), QColor(Qt::red));
+        {
+            feusz::app::PreferencesDialog d;
+            auto* scheme = d.findChild<QComboBox*>(QStringLiteral("ColorScheme"));
+            QCOMPARE(scheme->count(), 5);
+            QCOMPARE(scheme->currentData().toString(), QStringLiteral("default"));
+            auto* pageDefault = d.findChild<QCheckBox*>(QStringLiteral("ColorDefault.page"));
+            QVERIFY(!pageDefault->isChecked());
+            QCOMPARE(d.findChild<QPushButton*>(QStringLiteral("Color.page"))->text(),
+                     QStringLiteral("#123456"));
+            QVERIFY(d.findChild<QCheckBox*>(QStringLiteral("ColorDefault.error"))->isChecked());
+            pageDefault->setChecked(true);
+            scheme->setCurrentIndex(scheme->findData(QStringLiteral("breeze-dark")));
+            d.accept();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("color_page")).toString(), QString());
+        QCOMPARE(prefs.value(QStringLiteral("color_scheme")).toString(),
+                 QStringLiteral("breeze-dark"));
+        feusz::app::applyColorScheme();
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(0x2a, 0x2e, 0x32));
+        QCOMPARE(QApplication::style()->name().toLower(), QStringLiteral("fusion"));
+        // (the page white on a dark base: Veusz LightBase)
+        QCOMPARE(feusz::app::uiColor(QStringLiteral("page")), QColor(Qt::white));
+        prefs.setValue(QStringLiteral("color_scheme"), QStringLiteral("default"));
+        feusz::app::applyColorScheme();
+        QCOMPARE(QApplication::palette().color(QPalette::Window), startWindow);
     }
 
     // the undo history's limits are preferences, applied to the document
