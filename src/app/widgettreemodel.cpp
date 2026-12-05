@@ -1,10 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "widgettreemodel.h"
 
+#include "core/clipboard.h"
 #include "core/document.h"
+#include "core/error.h"
+#include "core/operations.h"
 #include "core/widget.h"
 
+#include <QCoreApplication>
+#include <QMimeData>
+#include <QSet>
+
+#include <functional>
+
 namespace feusz::app {
+
+namespace {
+
+// Feusz' own format beside Veusz' widget mime: which document (in which
+// process) the widgets were dragged from, and their paths, so a drop in
+// the same document moves them
+constexpr char kTreePathsMime[] = "application/x-feusz-widget-paths";
+
+QString documentId(const Document* doc) {
+    return QStringLiteral("%1:%2")
+        .arg(QCoreApplication::applicationPid())
+        .arg(quintptr(doc), 0, 16);
+}
+
+} // namespace
 
 WidgetTreeModel::WidgetTreeModel(Document* doc, QObject* parent)
     : QAbstractItemModel(parent), m_doc(doc) {
@@ -46,7 +70,9 @@ int WidgetTreeModel::rowCount(const QModelIndex& parent) const {
     return static_cast<int>(widgetAt(parent)->children().size());
 }
 
-int WidgetTreeModel::columnCount(const QModelIndex&) const { return 2; }
+int WidgetTreeModel::columnCount(const QModelIndex&) const {
+    return 2;
+}
 
 QVariant WidgetTreeModel::data(const QModelIndex& index, int role) const {
     const Widget* w = widgetAt(index);
@@ -74,6 +100,122 @@ QModelIndex WidgetTreeModel::indexForPath(const QString& path) const {
         idx = index(w->childIndex(c), 0, idx);
     }
     return idx;
+}
+
+Qt::ItemFlags WidgetTreeModel::flags(const QModelIndex& index) const {
+    Qt::ItemFlags f = QAbstractItemModel::flags(index);
+    if (const Widget* w = widgetAt(index)) {
+        f |= Qt::ItemIsDropEnabled;
+        if (!w->isRoot())
+            f |= Qt::ItemIsDragEnabled;
+    }
+    return f;
+}
+
+QStringList WidgetTreeModel::mimeTypes() const {
+    return {QLatin1String(kWidgetMimeType), QLatin1String(kTreePathsMime)};
+}
+
+QMimeData* WidgetTreeModel::mimeData(const QModelIndexList& indexes) const {
+    // Veusz mimeData(): generateWidgetsMime(), in the tree's order
+    QSet<const Widget*> chosen;
+    for (const QModelIndex& i : indexes)
+        if (const Widget* w = widgetAt(i); w && !w->isRoot())
+            chosen.insert(w);
+    if (chosen.isEmpty())
+        return nullptr;
+    std::vector<const Widget*> widgets;
+    QStringList paths{documentId(m_doc)};
+    std::function<void(const Widget*)> walk = [&](const Widget* w) {
+        if (chosen.contains(w)) {
+            widgets.push_back(w);
+            paths << w->path();
+        }
+        for (const auto& c : w->children())
+            walk(c.get());
+    };
+    walk(m_doc->root());
+    auto* mime = new QMimeData;
+    mime->setData(QLatin1String(kWidgetMimeType), widgetsMimeText(widgets).toUtf8());
+    mime->setData(QLatin1String(kTreePathsMime), paths.join(QLatin1Char('\n')).toUtf8());
+    return mime;
+}
+
+Qt::DropActions WidgetTreeModel::supportedDragActions() const {
+    return Qt::MoveAction | Qt::CopyAction;
+}
+
+Qt::DropActions WidgetTreeModel::supportedDropActions() const {
+    return Qt::MoveAction | Qt::CopyAction;
+}
+
+namespace {
+
+// the paths dragged from `doc`, if they were
+QStringList movedPaths(const QMimeData* data, const Document* doc) {
+    if (!data->hasFormat(QLatin1String(kTreePathsMime)))
+        return {};
+    QStringList lines =
+        QString::fromUtf8(data->data(QLatin1String(kTreePathsMime))).split(QLatin1Char('\n'));
+    if (lines.size() < 2 || lines.front() != documentId(doc))
+        return {};
+    lines.removeFirst();
+    return lines;
+}
+
+} // namespace
+
+bool WidgetTreeModel::canDropMimeData(const QMimeData* data, Qt::DropAction action, int row,
+                                      int column, const QModelIndex& parent) const {
+    Q_UNUSED(row);
+    Q_UNUSED(column);
+    if (!data || !data->hasFormat(QLatin1String(kWidgetMimeType)))
+        return false;
+    const Widget* target = parent.isValid() ? widgetAt(parent) : m_doc->root();
+    if (action == Qt::MoveAction) {
+        const QStringList paths = movedPaths(data, m_doc);
+        if (!paths.isEmpty()) {
+            try {
+                return bool(dropMoveOperation(*m_doc, paths, target->path(), -1));
+            } catch (const Error&) {
+                return false;
+            }
+        }
+    }
+    return isWidgetMimeDropable(*m_doc, target,
+                                QString::fromUtf8(data->data(QLatin1String(kWidgetMimeType))));
+}
+
+bool WidgetTreeModel::dropMimeData(const QMimeData* data, Qt::DropAction action, int row,
+                                   int column, const QModelIndex& parent) {
+    // Veusz dropMimeData() and handleInternalMove()
+    if (action == Qt::IgnoreAction)
+        return true;
+    if (!canDropMimeData(data, action, row, column, parent))
+        return false;
+    const QString parentPath = parent.isValid() ? widgetAt(parent)->path() : QStringLiteral("/");
+    if (!parent.isValid())
+        row = -1;
+    const QStringList paths = action == Qt::MoveAction ? movedPaths(data, m_doc) : QStringList();
+    const QString text = QString::fromUtf8(data->data(QLatin1String(kWidgetMimeType)));
+    // (later: the view is still handling the drop)
+    QMetaObject::invokeMethod(
+        this,
+        [this, paths, parentPath, row, text] {
+            try {
+                if (!paths.isEmpty()) {
+                    if (auto op = dropMoveOperation(*m_doc, paths, parentPath, row))
+                        m_doc->applyOperation(std::move(op));
+                } else {
+                    pasteWidgets(*m_doc, parentPath, text, row);
+                }
+            } catch (const Error& e) {
+                emit errorMessage(e.message());
+            }
+        },
+        Qt::QueuedConnection);
+    // (nothing for the view to remove afterwards: the move did it)
+    return true;
 }
 
 } // namespace feusz::app

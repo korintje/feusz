@@ -39,6 +39,7 @@
 #include "settingicons.h"
 #include "stylesheetdialog.h"
 #include "updatecheck.h"
+#include "widgettreemodel.h"
 
 #include <QAction>
 #include <QApplication>
@@ -1996,6 +1997,70 @@ private slots:
         QCOMPARE(w.document()->undoDescription(), QStringLiteral("paste data"));
         QCOMPARE(w.document()->datasets().size(), size_t(2));
         QApplication::clipboard()->clear();
+    }
+
+    // Veusz WidgetTreeModel / WidgetTreeView: widgets dragged in the tree
+    // are moved (copied with Ctrl, or from another document) into a widget
+    // that holds them directly
+    void treeDragAndDrop() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("graph"));
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Add(QStringLiteral("function"));
+        auto* model = w.findChild<feusz::app::WidgetTreeModel*>();
+        QVERIFY(model);
+        auto children = [&](const QString& path) {
+            QStringList out;
+            for (const auto& c : w.document()->resolveWidget(nullptr, path)->children())
+                out << c->name();
+            return out;
+        };
+        const QModelIndex xy = model->indexForPath(QStringLiteral("/page1/graph1/xy1"));
+        const QModelIndex fn = model->indexForPath(QStringLiteral("/page1/graph1/function1"));
+        QVERIFY(model->flags(xy) & Qt::ItemIsDragEnabled);
+        QVERIFY(!(model->flags(model->indexForPath(QStringLiteral("/"))) & Qt::ItemIsDragEnabled));
+        // (both columns of a row: the widget once; in the tree's order)
+        std::unique_ptr<QMimeData> mime(model->mimeData({fn, xy, xy.siblingAtColumn(1)}));
+        QVERIFY(mime->hasFormat(QStringLiteral("text/x-vnd.veusz-widget-3")));
+        QVERIFY(QString::fromUtf8(mime->data(QStringLiteral("text/x-vnd.veusz-widget-3")))
+                    .startsWith(QLatin1String("2\nxy\n'xy1'\n")));
+
+        // moved into graph2, between its axes
+        const QModelIndex graph2 = model->indexForPath(QStringLiteral("/page1/graph2"));
+        const QModelIndex page = model->indexForPath(QStringLiteral("/page1"));
+        QVERIFY(model->canDropMimeData(mime.get(), Qt::MoveAction, 1, 0, graph2));
+        QVERIFY(!model->canDropMimeData(mime.get(), Qt::MoveAction, -1, 0, page));
+        QVERIFY(model->dropMimeData(mime.get(), Qt::MoveAction, 1, 0, graph2));
+        QTRY_COMPARE(children(QStringLiteral("/page1/graph2")),
+                     QStringList({QStringLiteral("x"), QStringLiteral("xy1"),
+                                  QStringLiteral("function1"), QStringLiteral("y")}));
+        QCOMPARE(children(QStringLiteral("/page1/graph1")).size(), 2);
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("move"));
+        w.document()->undo();
+        QCOMPARE(children(QStringLiteral("/page1/graph1")).size(), 4);
+
+        // copied
+        QVERIFY(model->dropMimeData(mime.get(), Qt::CopyAction, -1, 0,
+                                    model->indexForPath(QStringLiteral("/page1/graph2"))));
+        QTRY_COMPARE(children(QStringLiteral("/page1/graph2")).size(), 4);
+        QCOMPARE(children(QStringLiteral("/page1/graph1")).size(), 4);
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("paste widget"));
+
+        // from another window: pasted, even when moved
+        MainWindow other;
+        QVERIFY(other.findChild<feusz::app::WidgetTreeModel*>()->dropMimeData(
+            mime.get(), Qt::MoveAction, -1, 0,
+            other.findChild<feusz::app::WidgetTreeModel*>()->indexForPath(
+                QStringLiteral("/page1/graph1"))));
+        QTRY_COMPARE(other.document()
+                         ->resolveWidget(nullptr, QStringLiteral("/page1/graph1"))
+                         ->children()
+                         .size(),
+                     size_t(4));
+        QCOMPARE(children(QStringLiteral("/page1/graph1")).size(), 4); // (still here)
     }
 
     // Owner decision D13: the Δ field changes a number by an amount; for
