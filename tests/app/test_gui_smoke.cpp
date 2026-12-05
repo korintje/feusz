@@ -2112,6 +2112,56 @@ private slots:
         QVERIFY(cell->findChild<QToolButton*>(QStringLiteral("EditTextButton")));
     }
 
+    // Veusz controls Datasets and Strings: a row for each item, with + and -
+    void listEditors() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.SetData(QStringLiteral("y"), QVariantList{1.0, 2.0});
+        ci.SetData(QStringLiteral("z"), QVariantList{3.0, 4.0});
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("bar"));
+        w.selectWidget(QStringLiteral("/page1/graph1/bar1"), QStringLiteral("new"));
+        auto cellFor = [&](const QString& name) -> QWidget* {
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("/page1/graph1/bar1/") + name)
+                        return p->itemWidget(*it, 1);
+            return nullptr;
+        };
+        auto value = [&](const QString& name) {
+            return w.document()
+                ->resolveSetting(nullptr, QStringLiteral("/page1/graph1/bar1/") + name)
+                ->toUIText();
+        };
+        QWidget* cell = cellFor(QStringLiteral("lengths"));
+        QVERIFY(cell);
+        auto rows = [&] { return cell->findChildren<QComboBox*>(QStringLiteral("ListItem")); };
+        QCOMPARE(rows().size(), 1);
+        QVERIFY(rows()[0]->findText(QStringLiteral("z")) >= 0);
+        QVERIFY(!cell->findChild<QToolButton*>(QStringLiteral("ListRemove"))->isEnabled());
+        // + : an empty item after it
+        cell->findChild<QToolButton*>(QStringLiteral("ListAdd"))->click();
+        QTRY_COMPARE(value(QStringLiteral("lengths")), QStringLiteral("y, "));
+        cell = cellFor(QStringLiteral("lengths"));
+        QCOMPARE(rows().size(), 2);
+        rows()[1]->setEditText(QStringLiteral("z"));
+        emit rows()[1] -> lineEdit()->editingFinished();
+        QTRY_COMPARE(value(QStringLiteral("lengths")), QStringLiteral("y, z"));
+        // - : the first gone
+        cell = cellFor(QStringLiteral("lengths"));
+        cell->findChildren<QToolButton*>(QStringLiteral("ListRemove"))[0]->click();
+        QTRY_COMPARE(value(QStringLiteral("lengths")), QStringLiteral("z"));
+        // text items
+        cell = cellFor(QStringLiteral("keys"));
+        auto* key = cell->findChild<QLineEdit*>(QStringLiteral("ListItem"));
+        QVERIFY(key);
+        key->setText(QStringLiteral("first"));
+        key->setModified(true);
+        emit key->editingFinished();
+        QTRY_COMPARE(value(QStringLiteral("keys")), QStringLiteral("first"));
+    }
+
     // Veusz PlotWindow scrolltimer: a click selects when let go; held
     // down, dragging scrolls the page instead
     void pageScrollDrag() {
