@@ -13,11 +13,14 @@
 #include "render/style.h"
 
 #include <QAbstractScrollArea>
+#include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScrollBar>
 #include <QStyle>
+#include <QTimer>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -32,6 +35,16 @@ PageView::PageView(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
     setBackgroundRole(QPalette::Mid);
     setMouseTracking(true);         // (for the cursors over handles)
     setFocusPolicy(Qt::ClickFocus); // (keys move the data picker)
+    m_scrollTimer = new QTimer(this);
+    m_scrollTimer->setSingleShot(true);
+    connect(m_scrollTimer, &QTimer::timeout, this, [this] {
+        // Veusz slotBecomeScrollClick()
+        if (!m_clickPending)
+            return;
+        m_clickPending = false;
+        m_scrolling = true;
+        QApplication::setOverrideCursor(Qt::SizeAllCursor);
+    });
     connect(doc, &Document::changed, this, [this] {
         rebuild();
         updateSize(); // (the page size may have changed)
@@ -474,12 +487,40 @@ void PageView::mousePressEvent(QMouseEvent* event) {
             m_dragBox = h == 5 ? m_labels[size_t(item)].bounds : selectedBox()->bounds;
         return;
     }
-    const QString path = widgetAtPos(event->position());
-    if (!path.isEmpty())
-        emit widgetClicked(path, event->modifiers());
+    // Veusz: the widget chosen when the button is let go, or the page
+    // scrolled if it is held down
+    m_clickPending = true;
+    m_clickModifiers = event->modifiers();
+    m_scrollLast = event->globalPosition().toPoint();
+    m_scrollTimer->start(kScrollHoldMs);
+}
+
+PageView::~PageView() {
+    // (the cursor not left as the scrolling one)
+    if (m_scrolling)
+        QApplication::restoreOverrideCursor();
+}
+
+void PageView::endScrolling() {
+    m_scrollTimer->stop();
+    m_clickPending = false;
+    if (std::exchange(m_scrolling, false))
+        QApplication::restoreOverrideCursor();
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
+    if (m_scrolling) {
+        // Veusz mouseMoveEvent() 'scroll': the scroll bars moved by as much
+        // as the mouse
+        const QPoint global = event->globalPosition().toPoint();
+        const QPoint d = m_scrollLast - global;
+        m_scrollLast = global;
+        if (QAbstractScrollArea* area = scrollArea()) {
+            area->horizontalScrollBar()->setValue(area->horizontalScrollBar()->value() + d.x());
+            area->verticalScrollBar()->setValue(area->verticalScrollBar()->value() + d.y());
+        }
+        return;
+    }
     if (m_picking) {
         pick(event->position());
         return;
@@ -597,6 +638,17 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void PageView::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && (m_clickPending || m_scrolling)) {
+        const bool click = m_clickPending;
+        endScrolling();
+        if (click) {
+            // Veusz identifyAndClickWidget()
+            const QString path = widgetAtPos(event->position());
+            if (!path.isEmpty())
+                emit widgetClicked(path, m_clickModifiers);
+        }
+        return;
+    }
     if (m_picking && event->button() == Qt::LeftButton) {
         m_picking = false;
         return;
@@ -1059,6 +1111,7 @@ void PageView::focusOutEvent(QFocusEvent* event) {
     // Veusz PickerCrosshairItem.focusOutEvent(): hidden
     QWidget::focusOutEvent(event);
     m_picking = false;
+    endScrolling();
     if (m_pick) {
         m_pick = {};
         update();

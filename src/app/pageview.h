@@ -9,6 +9,7 @@
 #include <optional>
 
 class QAbstractScrollArea;
+class QTimer;
 
 namespace feusz {
 class Document;
@@ -25,6 +26,11 @@ class PageView : public QWidget {
     Q_OBJECT
 
 public:
+    // Veusz scrolltimer.start(400): how long (ms) a click is held before
+    // it scrolls the page instead of selecting
+    static constexpr int kScrollHoldMs = 400;
+    ~PageView() override;
+
     explicit PageView(Document* doc, QWidget* parent = nullptr);
 
     void setPagePath(const QString& path);
@@ -198,6 +204,14 @@ private:
     double m_zoom = 1;
     double m_lastZoom = 0; // as last told by zoomChanged
     int m_wheelDelta = 0;
+    // Veusz scrolltimer: a click selects when the button is let go, unless
+    // it was held down (kScrollHoldMs), when dragging scrolls the page
+    QTimer* m_scrollTimer = nullptr;
+    bool m_clickPending = false;
+    bool m_scrolling = false;
+    Qt::KeyboardModifiers m_clickModifiers;
+    QPoint m_scrollLast; // (global) the mouse when last moved
+    void endScrolling();
     ClickMode m_clickMode = ClickMode::Select;
     std::optional<QPointF> m_zoomStart; // (view) the zoom rectangle drawn
     QPointF m_zoomEnd;
