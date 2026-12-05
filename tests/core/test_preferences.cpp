@@ -78,7 +78,7 @@ private slots:
                         "values": {"main_recentfiles": ["a"]}})");
         QVERIFY(Preferences(file).recentFiles().isEmpty());
         write(file, R"({"format": "feusz-preferences", "version": 1,
-                        "values": {"main_recentfiles": ["a", 3], "secure_dirs": ["/"]}})");
+                        "values": {"main_recentfiles": ["a", 3], "external_ghostscript": "gs"}})");
         QVERIFY(Preferences(file).recentFiles().isEmpty());
         write(file, R"({"format": "feusz-preferences", "version": 1,
                         "values": {"main_recentfiles": ["a", "b", "a"]}})");
@@ -88,7 +88,7 @@ private slots:
     void unknownKeysAndTypes() {
         QTemporaryDir tmp;
         Preferences p(tmp.filePath(QStringLiteral("p.json")));
-        QVERIFY_THROWS_EXCEPTION(feusz::Error, p.value(QStringLiteral("secure_dirs")));
+        QVERIFY_THROWS_EXCEPTION(feusz::Error, p.value(QStringLiteral("external_ghostscript")));
         QVERIFY_THROWS_EXCEPTION(feusz::Error, p.setValue(QStringLiteral("nope"), 1));
         QVERIFY_THROWS_EXCEPTION(feusz::Error, p.setValue(QStringLiteral("main_recentfiles"), 3));
         p.setValue(QStringLiteral("main_recentfiles"), QStringList{QStringLiteral("a")});

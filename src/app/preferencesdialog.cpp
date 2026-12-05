@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -208,7 +209,46 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     pl->addLayout(figs);
     pl->addStretch();
     tabs->addTab(picker, tr("Picker"));
+
+    // Veusz "Security" tab: the trusted folders
+    auto* security = new QWidget(tabs);
+    auto* securityText =
+        new QLabel(tr("Trust contents of documents in these directories or folders. Documents "
+                      "stored here or in subdirectories will be able to contain arbitrary "
+                      "Python code without warnings."),
+                   security);
+    securityText->setWordWrap(true);
+    m_secureDirs = new QListWidget(security);
+    m_secureDirs->setObjectName(QStringLiteral("SecurityDirList"));
+    m_secureDirs->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_secureDirs->addItems(prefs.value(QStringLiteral("secure_dirs")).toStringList());
+    auto* addDir = new QPushButton(tr("Add…"), security);
+    addDir->setObjectName(QStringLiteral("SecurityDirAdd"));
+    connect(addDir, &QPushButton::clicked, this, [this] {
+        const QString dir =
+            QFileDialog::getExistingDirectory(this, tr("Choose secure directory to add"));
+        if (!dir.isEmpty())
+            m_secureDirs->addItem(dir);
+    });
+    auto* removeDir = new QPushButton(tr("Remove"), security);
+    removeDir->setObjectName(QStringLiteral("SecurityDirRemove"));
+    removeDir->setEnabled(false);
+    connect(m_secureDirs, &QListWidget::itemSelectionChanged, this,
+            [this, removeDir] { removeDir->setEnabled(!m_secureDirs->selectedItems().isEmpty()); });
+    connect(removeDir, &QPushButton::clicked, this,
+            [this] { qDeleteAll(m_secureDirs->selectedItems()); });
+    auto* dirButtons = new QVBoxLayout;
+    dirButtons->addWidget(addDir);
+    dirButtons->addWidget(removeDir);
+    dirButtons->addStretch();
+    auto* dirRow = new QHBoxLayout;
+    dirRow->addWidget(m_secureDirs, 1);
+    dirRow->addLayout(dirButtons);
+    auto* sl = new QVBoxLayout(security);
+    sl->addWidget(securityText);
+    sl->addLayout(dirRow, 1);
     tabs->addTab(external, tr("External"));
+    tabs->addTab(security, tr("Security"));
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -237,6 +277,10 @@ void PreferencesDialog::accept() {
     prefs.setValue(QStringLiteral("picker_to_console"), m_pickerConsole->isChecked());
     prefs.setValue(QStringLiteral("picker_to_clipboard"), m_pickerClipboard->isChecked());
     prefs.setValue(QStringLiteral("picker_sig_figs"), m_pickerSigFigs->value());
+    QStringList dirs;
+    for (int i = 0; i < m_secureDirs->count(); ++i)
+        dirs << m_secureDirs->item(i)->text();
+    prefs.setValue(QStringLiteral("secure_dirs"), dirs);
     QDialog::accept();
 }
 

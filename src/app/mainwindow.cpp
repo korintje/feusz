@@ -46,6 +46,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDir>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -61,9 +62,11 @@
 #include <QMimeData>
 #include <QPrintDialog>
 #include <QPrinter>
+#include <QPushButton>
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QSet>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolBar>
@@ -509,6 +512,11 @@ void MainWindow::createActions() {
         ->setObjectName(QStringLiteral("FileSave"));
     file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs)
         ->setObjectName(QStringLiteral("FileSaveAs"));
+    // Veusz file.trust: while the document is not trusted
+    m_fileTrust = file->addAction(tr("Trust…"), this, &MainWindow::askTrustDocument);
+    m_fileTrust->setObjectName(QStringLiteral("FileTrust"));
+    m_fileTrust->setStatusTip(tr("Trust document contents"));
+    m_fileTrust->setVisible(false);
     file->addSeparator();
     file->addAction(tr("&Export..."), QKeySequence(tr("Ctrl+Shift+E")), this,
                     &MainWindow::exportDialog)
@@ -710,6 +718,16 @@ void MainWindow::createActions() {
     m_pickerLabel->hide();
     m_zoomLabel = new QLabel(this);
     statusBar()->addPermanentWidget(m_zoomLabel);
+    // Veusz securitylabel: clicked to trust the document
+    m_securityLabel = new QToolButton(this);
+    m_securityLabel->setObjectName(QStringLiteral("SecurityLabel"));
+    m_securityLabel->setText(tr("Untrusted mode"));
+    m_securityLabel->setToolTip(
+        tr("Expressions in this document may only use safe functions. Click to trust it."));
+    m_securityLabel->setAutoRaise(true);
+    connect(m_securityLabel, &QToolButton::clicked, this, &MainWindow::askTrustDocument);
+    statusBar()->addPermanentWidget(m_securityLabel);
+    m_securityLabel->hide();
 
     QMenu* insert = menuBar()->addMenu(tr("&Insert"));
     for (const InsertGroup& g : insertGroups()) {
@@ -869,6 +887,8 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     m_ci.reset();
     m_doc = std::move(doc);
     m_ci = std::make_unique<CommandInterface>(*m_doc);
+    connect(m_doc.get(), &Document::trustChanged, this, &MainWindow::updateSecurity);
+    updateSecurity();
 
     m_pageView = new PageView(m_doc.get());
     m_pageView->setClickMode(m_clickMode);
@@ -960,6 +980,119 @@ void MainWindow::dropEvent(QDropEvent* event) {
         openFile(files.front());
 }
 
+bool MainWindow::isTrustedLocation(const QString& filename) {
+    const QString file = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
+#ifdef Q_OS_WIN
+    constexpr auto cs = Qt::CaseInsensitive;
+#else
+    constexpr auto cs = Qt::CaseSensitive;
+#endif
+    const QStringList dirs =
+        Preferences::instance().value(QStringLiteral("secure_dirs")).toStringList();
+    for (const QString& d : dirs) {
+        if (d.isEmpty())
+            continue;
+        QString dir = QDir::cleanPath(QFileInfo(d).absoluteFilePath());
+        if (!dir.endsWith(QLatin1Char('/')))
+            dir += QLatin1Char('/');
+        if (file.startsWith(dir, cs))
+            return true;
+    }
+    return false;
+}
+
+bool MainWindow::isUnsuitableTrustLocation(const QString& dir) {
+    if (dir.isEmpty())
+        return true;
+    const QString d = QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
+#ifdef Q_OS_WIN
+    constexpr auto cs = Qt::CaseInsensitive;
+#else
+    constexpr auto cs = Qt::CaseSensitive;
+#endif
+    // (a whole drive or the root)
+    if (QDir(d).isRoot())
+        return true;
+    // (Veusz: the home folder itself, and anything in Downloads or the
+    // temporary folder; also their parents, which would include them)
+    const QStringList bad = QStandardPaths::standardLocations(QStandardPaths::DownloadLocation) +
+                            QStandardPaths::standardLocations(QStandardPaths::TempLocation);
+    for (const QString& b : bad) {
+        const QString bc = QDir::cleanPath(QFileInfo(b).absoluteFilePath());
+        if (d.compare(bc, cs) == 0 || d.startsWith(bc + QLatin1Char('/'), cs) ||
+            bc.startsWith(d + QLatin1Char('/'), cs))
+            return true;
+    }
+    return d.compare(QDir::cleanPath(QDir::homePath()), cs) == 0;
+}
+
+bool MainWindow::askRunPython(const QString& filename, const QString& why) {
+    // Veusz checkUnsafe(): run once, or trust the folder from now on
+    const QString dir = QFileInfo(filename).absolutePath();
+    QMessageBox box(
+        QMessageBox::Warning, tr("Open document"),
+        tr("%1 is a Python program, not only a list of document commands.\n\n%2\n\n"
+           "Folder: %3\n\n"
+           "Running it gives it the same access to your files and computer as any program "
+           "you start. Run it only if you trust where it came from.")
+            .arg(QFileInfo(filename).fileName(), why, QDir::toNativeSeparators(dir)),
+        QMessageBox::NoButton, this);
+    QPushButton* allow = box.addButton(tr("Run"), QMessageBox::AcceptRole);
+    QPushButton* addLocation =
+        box.addButton(tr("Add to trusted locations"), QMessageBox::AcceptRole);
+    addLocation->setEnabled(!isUnsuitableTrustLocation(dir));
+    QPushButton* skip = box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(skip);
+    QApplication::setOverrideCursor(Qt::ArrowCursor);
+    box.exec();
+    QApplication::restoreOverrideCursor();
+    if (box.clickedButton() == addLocation) {
+        const auto sure = QMessageBox::warning(
+            this, tr("Are you sure?"),
+            tr("Are you really sure that you want to add the folder '%1' to the trusted "
+               "locations? Any document opened from it, or from a folder in it, will be "
+               "trusted.")
+                .arg(QDir::toNativeSeparators(dir)),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (sure != QMessageBox::Yes)
+            return false;
+        auto& prefs = Preferences::instance();
+        QStringList dirs = prefs.value(QStringLiteral("secure_dirs")).toStringList();
+        dirs << dir;
+        prefs.setValue(QStringLiteral("secure_dirs"), dirs);
+        return true;
+    }
+    return box.clickedButton() == allow;
+}
+
+void MainWindow::updateSecurity() {
+#ifdef FEUSZ_WITH_PYTHON
+    const bool untrusted = m_doc && !m_doc->isTrusted();
+#else
+    const bool untrusted = false; // (nothing is run in this build)
+#endif
+    m_fileTrust->setVisible(untrusted);
+    m_securityLabel->setVisible(untrusted);
+}
+
+void MainWindow::askTrustDocument() {
+    // Veusz slotFileTrust()
+    const auto answer = QMessageBox::warning(
+        this, tr("Are you sure?"),
+        tr("Are you sure that you want to trust the document contents, including any "
+           "potentially dangerous code? Only trust documents with a trusted source."),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer == QMessageBox::Yes)
+        trustDocument();
+}
+
+void MainWindow::trustDocument() {
+    m_doc->setTrusted(true);
+    // (Veusz plot.actionForceUpdate())
+    if (m_pageView)
+        m_pageView->refresh();
+}
+
 void MainWindow::openDialog() {
     if (!maybeSave())
         return;
@@ -975,18 +1108,13 @@ void MainWindow::openDialog() {
 bool MainWindow::openFile(const QString& filename, bool interactive) {
     auto doc = std::make_unique<Document>();
     LoadResult r = loadDocumentFile(*doc, filename);
+    // Veusz updateSecurityFromPath(): documents in trusted folders are
+    const bool trustedLocation = isTrustedLocation(filename);
 #ifdef FEUSZ_WITH_PYTHON
     // A Python program can do anything the user can: run it only if the
-    // user trusts it (plan §6).
-    if (!r.ok && r.needsTrustedPython && interactive) {
-        const auto answer = QMessageBox::warning(
-            this, tr("Open document"),
-            tr("%1 is a Python program, not only a list of document commands.\n\n%2\n\n"
-               "Running it gives it the same access to your files and computer as any program "
-               "you start. Run it only if you trust where it came from.")
-                .arg(QFileInfo(filename).fileName(), r.error),
-            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-        if (answer != QMessageBox::Yes)
+    // user trusts it (plan §6), or it is in a trusted folder.
+    if (!r.ok && r.needsTrustedPython && (interactive || trustedLocation)) {
+        if (!trustedLocation && !askRunPython(filename, r.error))
             return false;
         QApplication::setOverrideCursor(Qt::WaitCursor);
         r = loadDocumentFile(*doc, filename, python::loadOptions());
@@ -1006,6 +1134,8 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
         box.exec();
         return false;
     }
+    if (trustedLocation)
+        doc->setTrusted(true);
     setDocument(std::move(doc));
     m_filename = QFileInfo(filename).absoluteFilePath();
     Preferences::instance().addRecentFile(m_filename);
@@ -1241,6 +1371,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 void MainWindow::newDocument(const QString& mode) {
     setDocument(std::make_unique<Document>());
+    // (Veusz makeDefaultDoc(): the user's own new document is trusted)
+    m_doc->setTrusted(true);
     // Veusz makeDefaultDoc(): newest compatibility level, then a page
     // containing a graph of the kind asked for.
     m_doc->setCompatLevel(-1);

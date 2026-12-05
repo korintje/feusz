@@ -1996,6 +1996,91 @@ private slots:
         QApplication::clipboard()->clear();
     }
 
+    // Veusz' trust: new documents trusted, opened ones not unless in a
+    // trusted folder (Preferences > Security); File > Trust… and the
+    // "Untrusted mode" label while not
+    void trustDocument() {
+        auto& prefs = feusz::Preferences::instance();
+        QTemporaryDir tmp;
+        QDir(tmp.path()).mkdir(QStringLiteral("sub"));
+        const QString file = tmp.filePath(QStringLiteral("sub/a.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1')\n");
+        }
+        MainWindow w;
+        auto* trust = w.findChild<QAction*>(QStringLiteral("FileTrust"));
+        auto* label = w.findChild<QToolButton*>(QStringLiteral("SecurityLabel"));
+        QVERIFY(trust && label);
+        QVERIFY(w.document()->isTrusted());
+        QVERIFY(!trust->isVisible());
+        QVERIFY(label->isHidden());
+
+        QVERIFY(w.openFile(file, false));
+        QVERIFY(!w.document()->isTrusted());
+#ifdef FEUSZ_WITH_PYTHON
+        QVERIFY(trust->isVisible());
+        QVERIFY(!label->isHidden());
+#else
+        QVERIFY(!trust->isVisible()); // (nothing is run in this build)
+#endif
+        w.trustDocument();
+        QVERIFY(w.document()->isTrusted());
+        QVERIFY(!trust->isVisible());
+        QVERIFY(label->isHidden());
+
+        // trusted folders: the folder and those in it, not a neighbour
+        // whose name starts the same
+        QVERIFY(!MainWindow::isTrustedLocation(file));
+        prefs.setValue(QStringLiteral("secure_dirs"), QStringList{tmp.path()});
+        QVERIFY(MainWindow::isTrustedLocation(file));
+        QVERIFY(!MainWindow::isTrustedLocation(tmp.path() + QStringLiteral("x/a.vsz")));
+        QVERIFY(w.openFile(file, false));
+        QVERIFY(w.document()->isTrusted());
+#ifdef FEUSZ_WITH_PYTHON
+        // a Python program in a trusted folder runs without asking
+        const QString program = tmp.filePath(QStringLiteral("p.vsz"));
+        {
+            QFile f(program);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("for i in range(2):\n    Add('page')\n");
+        }
+        QVERIFY(w.openFile(program, false));
+        QCOMPARE(w.document()->root()->children().size(), size_t(2));
+        prefs.setValue(QStringLiteral("secure_dirs"), QStringList());
+        QVERIFY(!w.openFile(program, false));
+#endif
+        prefs.setValue(QStringLiteral("secure_dirs"), QStringList());
+
+        // folders that may not be trusted
+        QVERIFY(MainWindow::isUnsuitableTrustLocation(QString()));
+        QVERIFY(MainWindow::isUnsuitableTrustLocation(QDir::homePath()));
+        QVERIFY(MainWindow::isUnsuitableTrustLocation(QDir::rootPath()));
+        QVERIFY(MainWindow::isUnsuitableTrustLocation(tmp.path())); // (temporary)
+        QVERIFY(MainWindow::isUnsuitableTrustLocation(QDir::tempPath()));
+        QVERIFY(!MainWindow::isUnsuitableTrustLocation(QDir::homePath() +
+                                                       QStringLiteral("/feusz-documents")));
+
+        // the preferences' list
+        prefs.setValue(QStringLiteral("secure_dirs"),
+                       QStringList{QStringLiteral("/a"), QStringLiteral("/b")});
+        {
+            feusz::app::PreferencesDialog d;
+            auto* list = d.findChild<QListWidget*>(QStringLiteral("SecurityDirList"));
+            auto* remove = d.findChild<QPushButton*>(QStringLiteral("SecurityDirRemove"));
+            QCOMPARE(list->count(), 2);
+            QVERIFY(!remove->isEnabled());
+            list->item(0)->setSelected(true);
+            QVERIFY(remove->isEnabled());
+            remove->click();
+            d.accept();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("secure_dirs")).toStringList(),
+                 QStringList{QStringLiteral("/b")});
+        prefs.setValue(QStringLiteral("secure_dirs"), QStringList());
+    }
+
     // Veusz DatasetBrowser: datasets grouped by file (the default), type,
     // size or tags, and filtered by text; a file's menu reloads, unlinks
     // or deletes its datasets
