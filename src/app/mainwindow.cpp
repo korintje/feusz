@@ -621,6 +621,7 @@ void MainWindow::createActions() {
         if (m_pageView)
             m_pageView->update(); // (antialiased or not)
         setToolbarIconSize(Preferences::instance().value(QStringLiteral("toolbar_size")).toInt());
+        applyUndoLimits();
     });
     prefs->setObjectName(QStringLiteral("EditPrefs"));
     prefs->setStatusTip(tr("Edit preferences"));
@@ -872,6 +873,13 @@ void MainWindow::createActions() {
         ->setObjectName(QStringLiteral("HelpAbout"));
 }
 
+void MainWindow::applyUndoLimits() {
+    // (the preferences: Feusz' undo history)
+    const Preferences& prefs = Preferences::instance();
+    m_doc->setUndoLimit(prefs.value(QStringLiteral("undo_steps")).toInt());
+    m_doc->setUndoMemoryLimit(qint64(prefs.value(QStringLiteral("undo_memory_mb")).toInt()) << 20);
+}
+
 void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     // Tear down every view bound to the previous document first.
     delete findChild<ImportDialog*>();
@@ -903,6 +911,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
 
     m_ci.reset();
     m_doc = std::move(doc);
+    applyUndoLimits();
     m_ci = std::make_unique<CommandInterface>(*m_doc);
     connect(m_doc.get(), &Document::trustChanged, this, &MainWindow::updateSecurity);
     updateSecurity();

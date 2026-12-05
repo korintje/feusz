@@ -39,6 +39,8 @@ private:
     QCheckBox* m_pickerConsole;
     QCheckBox* m_pickerClipboard;
     QSpinBox* m_pickerSigFigs;
+    QSpinBox* m_undoSteps;
+    QSpinBox* m_undoMemory;
     QListWidget* m_secureDirs;
 };
 

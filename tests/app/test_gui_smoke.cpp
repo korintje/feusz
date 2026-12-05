@@ -3465,6 +3465,33 @@ private slots:
         QCOMPARE(values(QStringLiteral("s")), (feusz::Column{9, 10}));
     }
 
+    // the undo history's limits are preferences, applied to the document
+    // shown and to those opened later
+    void undoPreferences() {
+        auto& prefs = feusz::Preferences::instance();
+        MainWindow w;
+        QCOMPARE(w.document()->undoLimit(), 1000);
+        QCOMPARE(w.document()->undoMemoryLimit(), qint64(256) << 20);
+        {
+            feusz::app::PreferencesDialog d;
+            auto* steps = d.findChild<QSpinBox*>(QStringLiteral("UndoSteps"));
+            auto* memory = d.findChild<QSpinBox*>(QStringLiteral("UndoMemory"));
+            QCOMPARE(steps->value(), 1000);
+            QCOMPARE(memory->value(), 256);
+            steps->setValue(50);
+            memory->setValue(64);
+            d.accept();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("undo_steps")), QVariant(50));
+        w.applyUndoLimits();
+        QCOMPARE(w.document()->undoLimit(), 50);
+        QCOMPARE(w.document()->undoMemoryLimit(), qint64(64) << 20);
+        MainWindow w2; // (a new window's document)
+        QCOMPARE(w2.document()->undoLimit(), 50);
+        prefs.setValue(QStringLiteral("undo_steps"), 1000);
+        prefs.setValue(QStringLiteral("undo_memory_mb"), 256);
+    }
+
     // Veusz view.pick: the point nearest a click read, then the arrow keys
     // move along the plotter and to the one above or below; shown in the
     // status bar and (by the preferences) copied to the clipboard

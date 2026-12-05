@@ -66,6 +66,8 @@ public:
     QMenu* createPageMenu();
     // Veusz toolbar_size: the toolbars' icons `size` pixels square
     void setToolbarIconSize(int size);
+    // the document's undo limits from the preferences
+    void applyUndoLimits();
     // Veusz closeEvent(): the window's geometry and toolbars kept for next
     // time (done on closing)
     void saveWindowState();
