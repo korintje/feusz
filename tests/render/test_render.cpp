@@ -184,6 +184,30 @@ private slots:
         QVERIFY(std::abs(pos.y() - 0.8) < 1e-12);
     }
 
+    // plan §8.2: a dragged box snaps edge or centre to the nearest target
+    // within the tolerance, across and down on their own, with guides
+    void snapping() {
+        const std::vector<QRectF> targets{QRectF(0, 0, 100, 100), QRectF(60, 10, 20, 20)};
+        // left edge 3 from the page's middle (50), top 2 from the box's top
+        Snap s = snapRect(QRectF(53, 12, 2, 2), targets, 4);
+        QCOMPARE(s.offset, QPointF(-3, -2));
+        QVERIFY(std::any_of(s.guides.begin(), s.guides.end(), [](const QLineF& g) {
+            return g.x1() == 50 && g.x2() == 50 && g.y1() == 0 && g.y2() == 100;
+        }));
+        QVERIFY(std::any_of(s.guides.begin(), s.guides.end(),
+                            [](const QLineF& g) { return g.y1() == 10 && g.y2() == 10; }));
+        // the nearest wins: right edge 1 from the box's left (60)
+        s = snapRect(QRectF(47, 40, 12, 5), targets, 4);
+        QCOMPARE(s.offset.x(), 1.0);
+        // nothing near: not moved, no guides
+        s = snapRect(QRectF(20, 40, 5, 5), targets, 4);
+        QCOMPARE(s.offset, QPointF());
+        QVERIFY(s.guides.empty());
+        // a point
+        s = snapRect(QRectF(QPointF(98, 71), QSizeF()), targets, 4);
+        QCOMPARE(s.offset, QPointF(2, 0));
+    }
+
     // Veusz _GraphResizableBox: a shape's corners, rotator and how
     // dragging them changes it; the boxes of rects and ellipses
     void shapeControls() {

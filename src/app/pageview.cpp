@@ -18,6 +18,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPolygonF>
 #include <QScrollBar>
 #include <QStyle>
 #include <QTimer>
@@ -620,7 +621,13 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     }
     if (m_drag >= 13) {
         const render::LineBox& l = m_lines[size_t(m_dragItem)];
-        const QPointF d = pagePos(event->position()) - m_dragStart;
+        QPointF d = pagePos(event->position()) - m_dragStart;
+        // (snapped: the line moved, or the end dragged)
+        if (m_drag == 13)
+            d += snapOffset(QRectF(l.p1, l.p2).normalized().translated(d), event->modifiers());
+        else
+            d = snapPoint((m_drag == 14 ? l.p1 : l.p2) + d, event->modifiers()) -
+                (m_drag == 14 ? l.p1 : l.p2);
         m_dragLine.p1 = l.p1 + (m_drag != 15 ? d : QPointF());
         m_dragLine.p2 = l.p2 + (m_drag != 14 ? d : QPointF());
         update();
@@ -630,19 +637,25 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
         // (anywhere: Veusz does not keep it within the graph)
         m_dragBox =
             m_keys[size_t(m_dragItem)].bounds.translated(pagePos(event->position()) - m_dragStart);
+        m_dragBox.translate(snapOffset(m_dragBox, event->modifiers()));
         update();
         return;
     }
     if (m_drag >= 6) {
         const QPointF p = pagePos(event->position());
         m_dragShape = m_shapes[size_t(m_dragItem)];
-        if (m_drag == 10) // Veusz updateFromLine(): moved
+        if (m_drag == 10) { // Veusz updateFromLine(): moved
             m_dragShape.center += p - m_dragStart;
-        else if (m_drag == 11)
+            const QPolygonF corners{m_dragShape.corner(0), m_dragShape.corner(1),
+                                    m_dragShape.corner(3), m_dragShape.corner(2)};
+            m_dragShape.center += snapOffset(corners.boundingRect(), event->modifiers());
+        } else if (m_drag == 11) {
             m_dragShape.dragRotator(p);
-        else // (where the corner was, moved as the mouse)
-            m_dragShape.dragCorner(m_dragShape.corner(m_drag - 6) + (p - m_dragStart),
-                                   event->modifiers() & Qt::ShiftModifier);
+        } else { // (where the corner was, moved as the mouse)
+            m_dragShape.dragCorner(
+                snapPoint(m_dragShape.corner(m_drag - 6) + (p - m_dragStart), event->modifiers()),
+                event->modifiers() & Qt::ShiftModifier);
+        }
         update();
         return;
     }
@@ -650,6 +663,7 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
         // Veusz ControlMovableBox: anywhere (its maximum is far away)
         const QPointF p = pagePos(event->position());
         m_dragBox = m_labels[size_t(m_dragItem)].bounds.translated(p - m_dragStart);
+        m_dragBox.translate(snapOffset(m_dragBox, event->modifiers()));
         update();
         return;
     }
@@ -690,16 +704,20 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     const QRectF& max = b->maximum;
     if (m_drag == 4) {
         // Veusz updateFromLine(): moved, not out of the parent's space
-        const double dx = std::clamp(p.x() - m_dragStart.x(), max.left() - b->bounds.left(),
-                                     max.right() - b->bounds.right());
-        const double dy = std::clamp(p.y() - m_dragStart.y(), max.top() - b->bounds.top(),
-                                     max.bottom() - b->bounds.bottom());
+        QPointF d = p - m_dragStart;
+        if (!b->page)
+            d += snapOffset(b->bounds.translated(d), event->modifiers());
+        const double dx =
+            std::clamp(d.x(), max.left() - b->bounds.left(), max.right() - b->bounds.right());
+        const double dy =
+            std::clamp(d.y(), max.top() - b->bounds.top(), max.bottom() - b->bounds.bottom());
         m_dragBox = b->bounds.translated(dx, dy);
     } else {
         // Veusz updateFromCorner(): the corner follows (corners may cross),
         // the box trimmed to the parent's space
         const QPointF opposite = corner(b->bounds, 3 - m_drag);
-        m_dragBox = QRectF(opposite, p).normalized().intersected(max);
+        const QPointF to = b->page ? p : snapPoint(p, event->modifiers());
+        m_dragBox = QRectF(opposite, to).normalized().intersected(max);
     }
     update();
 }
@@ -743,6 +761,7 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
     const int drag = std::exchange(m_drag, -1);
+    m_guides.clear();
     if (drag >= 21) {
         if (m_dragScene.rotM != selectedScene()->rotM) {
             // Veusz _SceneRotationItem.updateWidget()
@@ -907,6 +926,45 @@ void PageView::applyKey(const render::KeyBox& key, const QRectF& moved) {
         m_doc->applyOperation(std::move(op));
     } catch (const Error&) {
     }
+}
+
+std::vector<QRectF> PageView::snapTargets() const {
+    // the page, and the other widgets but those dragged (and their parts)
+    std::vector<QRectF> t{QRectF(QPointF(0, 0), m_list.pageSize())};
+    const QString inside = m_selected + QLatin1Char('/');
+    const auto other = [&](const QString& path) {
+        return path != m_selected && !path.startsWith(inside);
+    };
+    for (const render::MarginBox& b : m_boxes)
+        if (!b.page && other(b.path))
+            t.push_back(b.bounds);
+    for (const render::ShapeBox& b : m_shapes)
+        if (other(b.path))
+            t.push_back(
+                QPolygonF{b.corner(0), b.corner(1), b.corner(3), b.corner(2)}.boundingRect());
+    for (const render::LabelBox& b : m_labels)
+        if (other(b.path))
+            t.push_back(b.bounds);
+    for (const render::KeyBox& b : m_keys)
+        if (other(b.path))
+            t.push_back(b.bounds);
+    for (const render::LineBox& b : m_lines)
+        if (other(b.path))
+            t.push_back(QRectF(b.p1, b.p2).normalized());
+    return t;
+}
+
+QPointF PageView::snapOffset(const QRectF& moving, Qt::KeyboardModifiers modifiers) {
+    m_guides.clear();
+    if (modifiers & Qt::AltModifier)
+        return {};
+    render::Snap s = render::snapRect(moving, snapTargets(), kSnapPixels / scale());
+    m_guides = std::move(s.guides);
+    return s.offset;
+}
+
+QPointF PageView::snapPoint(QPointF point, Qt::KeyboardModifiers modifiers) {
+    return point + snapOffset(QRectF(point, QSizeF(0, 0)), modifiers);
 }
 
 bool PageView::nudgeSelected(QPointF d) {
@@ -1172,6 +1230,14 @@ void PageView::paintEvent(QPaintEvent*) {
         p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
         p.setBrush(Qt::NoBrush);
         p.drawRect(m_band->normalized());
+    }
+    // where a dragged widget snapped
+    if (!m_guides.empty()) {
+        QPen pen(QColor(255, 0, 255), 1);
+        pen.setCosmetic(true);
+        p.setPen(pen);
+        for (const QLineF& g : m_guides)
+            p.drawLine(QLineF(viewPos(g.p1()), viewPos(g.p2())));
     }
     // Veusz zoomrect: the rectangle being drawn to zoom into
     if (m_zoomStart) {
