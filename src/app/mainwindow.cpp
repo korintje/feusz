@@ -425,6 +425,14 @@ void MainWindow::createDocks() {
     addDockWidget(Qt::RightDockWidgetArea, dataDock);
     connect(m_data, &DataBrowser::errorMessage, this, &MainWindow::showError);
     connect(m_data, &DataBrowser::editRequested, this, &MainWindow::recreateDataset);
+    connect(m_data, &DataBrowser::reloadRequested, this, [this](const QStringList& files) {
+        // Veusz ReloadData(filenames=...)
+        delete findChild<ReloadDialog*>();
+        const QSet<QString> set(files.begin(), files.end());
+        auto* d = new ReloadDialog(m_doc.get(), this, &set);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+        d->show();
+    });
     connect(m_data, &DataBrowser::editDataRequested, this,
             [this](const QString& name) { showDataEditDialog(name); });
 

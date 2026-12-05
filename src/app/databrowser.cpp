@@ -5,28 +5,48 @@
 #include "core/datasetedit.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/linkedfile.h"
 #include "core/operations.h"
+#include "core/preferences.h"
 #include "core/setting.h"
 #include "core/spec.h"
 #include "core/widget.h"
 #include "dataeditdialog.h"
+#include "icons.h"
 
 #include <QAction>
+#include <QActionGroup>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 #include <functional>
+#include <map>
 
 namespace feusz::app {
 
 namespace {
 
 enum Column { Name, Dims, Type, Size, Tags, ColumnCount };
+
+// the dataset a row is (empty for a group), and a group's file
+constexpr int kNameRole = Qt::UserRole;
+constexpr int kFileRole = Qt::UserRole + 1;
+
+// Veusz datasetLinkFile(): "/" if not linked to a file
+QString linkFile(const DatasetEntry& e) {
+    return e.link ? e.link->filename() : QStringLiteral("/");
+}
 
 QString sizeText(const Dataset& ds) {
     if (const auto* d2 = dynamic_cast<const Dataset2D*>(&ds))
@@ -42,9 +62,72 @@ QString sizeText(const Dataset& ds) {
 
 } // namespace
 
+QString DataBrowser::typeName(const Dataset& ds) {
+    // Veusz dstype
+    static const QHash<QString, QString> names{
+        {QStringLiteral("DatasetRange"), QStringLiteral("Range")},
+        {QStringLiteral("DatasetText"), QStringLiteral("Text")},
+        {QStringLiteral("DatasetDateTime"), QStringLiteral("Date")},
+        {QStringLiteral("DatasetND"), QStringLiteral("nD")},
+        {QStringLiteral("DatasetHistoBins"), QStringLiteral("Histogram")},
+        {QStringLiteral("DatasetHistoValues"), QStringLiteral("Histogram")},
+        {QStringLiteral("DatasetFiltered"), QStringLiteral("Filtered")},
+        {QStringLiteral("DatasetExpression"), QStringLiteral("Expression")},
+        {QStringLiteral("Dataset2DXYFunc"), QStringLiteral("2D f(x,y)")},
+        {QStringLiteral("Dataset2DExpression"), QStringLiteral("2D Expr")},
+        {QStringLiteral("Dataset2DXYZExpression"), QStringLiteral("2D XYZ")},
+    };
+    if (const auto it = names.constFind(ds.veuszClass()); it != names.constEnd())
+        return *it;
+    // (plain data and plugins' by their kind)
+    if (ds.dataType() == QLatin1String("text"))
+        return QStringLiteral("Text");
+    if (ds.dataType() == QLatin1String("date"))
+        return QStringLiteral("Date");
+    if (ds.dimensions() == 2)
+        return QStringLiteral("2D");
+    return ds.dimensions() < 0 ? QStringLiteral("nD") : QStringLiteral("1D");
+}
+
 DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
     : QWidget(parent), m_doc(doc), m_view(new QTreeWidget), m_checkable(checkable) {
     m_view->setObjectName(QStringLiteral("DatasetList"));
+    m_grouping = Preferences::instance().value(QStringLiteral("navtree_grouping")).toString();
+
+    // Veusz DatasetBrowser: a Group button and the filter
+    m_groupButton = new QPushButton(tr("Group"), this);
+    m_groupButton->setObjectName(QStringLiteral("GroupButton"));
+    m_groupButton->setToolTip(tr("Group datasets with property given"));
+    auto* groupMenu = new QMenu(m_groupButton);
+    auto* groups = new QActionGroup(groupMenu);
+    const std::pair<const char*, QString> kinds[] = {{"none", tr("None")},
+                                                     {"filename", tr("Filename")},
+                                                     {"type", tr("Type")},
+                                                     {"size", tr("Size")},
+                                                     {"tags", tr("Tags")}};
+    for (const auto& [kind, text] : kinds) {
+        QAction* a = groupMenu->addAction(text);
+        a->setCheckable(true);
+        a->setData(QLatin1String(kind));
+        a->setChecked(m_grouping == QLatin1String(kind));
+        groups->addAction(a);
+    }
+    connect(groups, &QActionGroup::triggered, this, [this](QAction* a) {
+        setGrouping(a->data().toString());
+        Preferences::instance().setValue(QStringLiteral("navtree_grouping"), m_grouping);
+    });
+    m_groupButton->setMenu(groupMenu);
+    m_filter = new QLineEdit(this);
+    m_filter->setObjectName(QStringLiteral("DatasetFilter"));
+    m_filter->setClearButtonEnabled(true);
+    m_filter->setToolTip(tr("Search for dataset names"));
+    connect(m_filter, &QLineEdit::textChanged, this, &DataBrowser::setFilterText);
+    auto* options = new QHBoxLayout;
+    options->addWidget(m_groupButton);
+    auto* search = new QLabel(this);
+    search->setPixmap(icon(QStringLiteral("kde-search-jss")).pixmap(18, 18));
+    options->addWidget(search);
+    options->addWidget(m_filter, 1);
     m_view->setColumnCount(ColumnCount);
     m_view->setHeaderLabels({tr("Name"), tr("Dims"), tr("Type"), tr("Size"), tr("Tags")});
     m_view->setRootIsDecorated(false);
@@ -74,12 +157,13 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->addLayout(options);
     layout->addWidget(m_view);
 
     connect(m_doc, &Document::changed, this, &DataBrowser::rebuild);
     connect(m_view, &QTreeWidget::itemSelectionChanged, this, &DataBrowser::emitSelected);
     connect(m_view, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
-        if (!m_checkable || column != Name)
+        if (!m_checkable || column != Name || item->data(Name, kNameRole).toString().isEmpty())
             return;
         const QString name = item->text(Name);
         m_checked.removeAll(name);
@@ -89,10 +173,37 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
     rebuild();
 }
 
+QList<QTreeWidgetItem*> DataBrowser::datasetItems() const {
+    QList<QTreeWidgetItem*> out;
+    for (QTreeWidgetItemIterator it(m_view); *it; ++it)
+        if (!(*it)->data(Name, kNameRole).toString().isEmpty())
+            out << *it;
+    return out;
+}
+
+void DataBrowser::setGrouping(const QString& grouping) {
+    if (grouping == m_grouping)
+        return;
+    m_grouping = grouping;
+    for (QAction* a : m_groupButton->menu()->actions())
+        a->setChecked(a->data().toString() == grouping);
+    rebuild();
+}
+
+void DataBrowser::setFilterText(const QString& text) {
+    if (m_filter->text() != text)
+        m_filter->setText(text); // (comes back here)
+    else
+        rebuild();
+}
+
 QStringList DataBrowser::selectedNames() const {
     QStringList names;
-    for (const QTreeWidgetItem* i : m_view->selectedItems())
-        names << i->text(Name);
+    for (const QTreeWidgetItem* i : m_view->selectedItems()) {
+        const QString n = i->data(Name, kNameRole).toString();
+        if (!n.isEmpty() && !names.contains(n))
+            names << n;
+    }
     names.sort();
     return names;
 }
@@ -102,8 +213,7 @@ void DataBrowser::select(const QStringList& names) {
         const QSignalBlocker block(m_view);
         m_view->clearSelection();
         QTreeWidgetItem* first = nullptr;
-        for (int i = 0; i < m_view->topLevelItemCount(); ++i) {
-            QTreeWidgetItem* item = m_view->topLevelItem(i);
+        for (QTreeWidgetItem* item : datasetItems()) {
             if (names.contains(item->text(Name))) {
                 item->setSelected(true);
                 if (!first)
@@ -128,8 +238,7 @@ QStringList DataBrowser::checkedNames() const {
 void DataBrowser::setCheckedNames(const QStringList& names) {
     m_checked = names;
     const QSignalBlocker block(m_view);
-    for (int i = 0; i < m_view->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = m_view->topLevelItem(i);
+    for (QTreeWidgetItem* item : datasetItems()) {
         if (m_checkable)
             item->setCheckState(Name,
                                 names.contains(item->text(Name)) ? Qt::Checked : Qt::Unchecked);
@@ -148,18 +257,73 @@ void DataBrowser::rebuild() {
     const QSignalBlocker block(m_view);
     const QStringList selected = selectedNames();
     m_view->clear();
+    // Veusz makeGrpTree(): the groups, sorted, each with its datasets
+    std::map<QString, QTreeWidgetItem*> groups;
+    auto groupItem = [&](const QString& key, const QString& file) {
+        auto& g = groups[key];
+        if (!g) {
+            g = new QTreeWidgetItem;
+            // (Veusz FilenameNode: the file's name, the path as tip)
+            g->setText(Name, file.isEmpty() || file == QLatin1String("/")
+                                 ? key
+                                 : QFileInfo(file).fileName());
+            g->setToolTip(Name, file.isEmpty() ? QString() : file);
+            g->setData(Name, kFileRole, file);
+            QFont f = g->font(Name);
+            f.setBold(true);
+            g->setFont(Name, f);
+            g->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            g->setFirstColumnSpanned(true);
+        }
+        return g;
+    };
+    const QString filter = m_filter->text();
     for (const auto& [name, entry] : m_doc->datasets()) {
         const Dataset& ds = *entry.dataset;
-        auto* item = new QTreeWidgetItem(m_view);
-        item->setText(Name, name);
-        item->setText(Dims, ds.dimensions() < 0 ? tr("nD") : QString::number(ds.dimensions()));
-        item->setText(Type, ds.dataType());
-        item->setText(Size, sizeText(*m_doc->evaluated(name)));
-        item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
-        item->setSelected(selected.contains(name));
-        if (m_checkable)
-            item->setCheckState(Name, m_checked.contains(name) ? Qt::Checked : Qt::Unchecked);
+        const QString size = sizeText(*m_doc->evaluated(name));
+        const QString file = linkFile(entry);
+        // Veusz datasetFilterOut(): the text in its name, size, type,
+        // file or tags
+        if (!filter.isEmpty()) {
+            bool keep = name.contains(filter) || size.contains(filter) ||
+                        typeName(ds).contains(filter) || file.contains(filter);
+            for (const QString& t : entry.tags)
+                keep = keep || t.contains(filter);
+            if (!keep)
+                continue;
+        }
+        QList<QTreeWidgetItem*> parents;
+        if (m_grouping == QLatin1String("filename"))
+            parents << groupItem(file, file);
+        else if (m_grouping == QLatin1String("type"))
+            parents << groupItem(typeName(ds), QString());
+        else if (m_grouping == QLatin1String("size"))
+            parents << groupItem(size, QString());
+        else if (m_grouping == QLatin1String("tags")) {
+            if (entry.tags.isEmpty())
+                parents << groupItem(tr("None"), QString());
+            for (const QString& t : entry.tags)
+                parents << groupItem(t, QString());
+        } else
+            parents << nullptr;
+        for (QTreeWidgetItem* parent : parents) {
+            auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(m_view);
+            item->setData(Name, kNameRole, name);
+            item->setText(Name, name);
+            item->setText(Dims, ds.dimensions() < 0 ? tr("nD") : QString::number(ds.dimensions()));
+            item->setText(Type, ds.dataType());
+            item->setText(Size, sizeText(*m_doc->evaluated(name)));
+            item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
+            item->setSelected(selected.contains(name));
+            if (m_checkable)
+                item->setCheckState(Name, m_checked.contains(name) ? Qt::Checked : Qt::Unchecked);
+        }
     }
+    for (const auto& [key, g] : groups) {
+        m_view->addTopLevelItem(g);
+        g->setExpanded(true);
+    }
+    m_view->setRootIsDecorated(!groups.empty());
     // (after the blocker: datasets deleted while selected)
     QMetaObject::invokeMethod(this, &DataBrowser::emitSelected, Qt::QueuedConnection);
 }
@@ -200,9 +364,18 @@ QStringList DataBrowser::useAsPaths(const QString& name) const {
 QMenu* DataBrowser::createContextMenu() {
     // Veusz datasetContextMenu()
     const QStringList names = selectedNames();
-    if (names.isEmpty())
+    QStringList files;
+    for (const QTreeWidgetItem* i : m_view->selectedItems())
+        if (const QString f = i->data(Name, kFileRole).toString();
+            !f.isEmpty() && f != QLatin1String("/"))
+            files << f;
+    if (names.isEmpty() && files.isEmpty())
         return nullptr;
     auto* menu = new QMenu(this);
+    if (names.isEmpty()) {
+        fileMenu(menu, files);
+        return menu;
+    }
     auto apply = [this](std::unique_ptr<Operation> op) {
         try {
             m_doc->applyOperation(std::move(op));
@@ -288,10 +461,43 @@ QMenu* DataBrowser::createContextMenu() {
     return menu;
 }
 
+void DataBrowser::fileMenu(QMenu* menu, const QStringList& files) {
+    // Veusz filenameContextMenu(): the datasets linked to the files
+    auto linkedTo = [this, files] {
+        QStringList out;
+        for (const auto& [n, entry] : m_doc->datasets())
+            if (entry.link && files.contains(entry.link->filename()))
+                out << n;
+        return out;
+    };
+    menu->addAction(tr("Reload"), this, [this, files] { emit reloadRequested(files); });
+    menu->addAction(tr("Unlink all"), this, [this, linkedTo] {
+        auto op = std::make_unique<OperationMultiple>(tr("unlink by file"));
+        for (const QString& n : linkedTo())
+            op->add(std::make_unique<OperationDatasetUnlink>(n));
+        try {
+            m_doc->applyOperation(std::move(op));
+        } catch (const Error& e) {
+            emit errorMessage(e.message());
+        }
+    });
+    menu->addAction(tr("Delete all"), this, [this, linkedTo] {
+        OperationDatasetsSet::Datasets sets;
+        for (const QString& n : linkedTo())
+            sets[n] = nullptr;
+        try {
+            m_doc->applyOperation(
+                std::make_unique<OperationDatasetsSet>(std::move(sets), tr("delete by file")));
+        } catch (const Error& e) {
+            emit errorMessage(e.message());
+        }
+    });
+}
+
 void DataBrowser::deleteSelected() {
     OperationDatasetsSet::Datasets sets;
-    for (const QTreeWidgetItem* i : m_view->selectedItems())
-        sets[i->text(Name)] = nullptr;
+    for (const QString& n : selectedNames())
+        sets[n] = nullptr;
     if (sets.empty())
         return;
     const QString descr = sets.size() == 1 ? tr("delete dataset") : tr("delete datasets");

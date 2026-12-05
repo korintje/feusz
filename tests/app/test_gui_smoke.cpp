@@ -138,6 +138,10 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         // (a run that failed may have left some set)
         feusz::Preferences::instance().resetAll();
+        // (the data navigator's datasets as a plain list, unless a test
+        // groups them)
+        feusz::Preferences::instance().setValue(QStringLiteral("navtree_grouping"),
+                                                QStringLiteral("none"));
     }
 
     void newDocumentAndInsert() {
@@ -1977,6 +1981,93 @@ private slots:
         // both deleted
         find(menu.get(), QStringLiteral("Delete"))->trigger();
         QVERIFY(w.document()->datasets().empty());
+    }
+
+    // Veusz DatasetBrowser: datasets grouped by file (the default), type,
+    // size or tags, and filtered by text; a file's menu reloads, unlinks
+    // or deletes its datasets
+    void dataNavigatorGroups() {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("d.dat"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 2\n3 4\n");
+        }
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.ImportFile(file, QStringLiteral("p q"), false, true);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0});
+        // (a range: computed without Python too)
+        ci.SetDataRange(QStringLiteral("e"), 3, QVariantList{0.0, 1.0}, {}, {}, {}, true);
+        w.document()->applyOperation(std::make_unique<feusz::OperationDataTag>(
+            QStringLiteral("special"), QStringList{QStringLiteral("a"), QStringLiteral("p")}));
+        auto* browser = w.findChild<DataBrowser*>();
+        auto* view = browser->view();
+        auto tree = [&] {
+            QStringList out;
+            for (int i = 0; i < view->topLevelItemCount(); ++i) {
+                QTreeWidgetItem* g = view->topLevelItem(i);
+                QStringList kids;
+                for (int j = 0; j < g->childCount(); ++j)
+                    kids << g->child(j)->text(0);
+                out << (kids.isEmpty() ? g->text(0)
+                                       : g->text(0) + QLatin1Char(':') + kids.join(u','));
+            }
+            return out.join(u' ');
+        };
+        QCOMPARE(tree(), QStringLiteral("a e p q"));
+        browser->setGrouping(QStringLiteral("filename"));
+        QCOMPARE(tree(), QStringLiteral("/:a,e d.dat:p,q"));
+        browser->setGrouping(QStringLiteral("type"));
+        QCOMPARE(tree(), QStringLiteral("1D:a,p,q Range:e"));
+        browser->setGrouping(QStringLiteral("size"));
+        QCOMPARE(tree(), QStringLiteral("2:p,q 3:a,e"));
+        browser->setGrouping(QStringLiteral("tags"));
+        QCOMPARE(tree(), QStringLiteral("None:e,q special:a,p"));
+        QCOMPARE(browser->datasetItems().size(), 4);
+        // the filter: names, types, files and tags
+        browser->setFilterText(QStringLiteral("Rang"));
+        QCOMPARE(tree(), QStringLiteral("None:e"));
+        browser->setFilterText(QStringLiteral("spec"));
+        QCOMPARE(tree(), QStringLiteral("special:a,p"));
+        browser->setFilterText(QString());
+
+        // a file's menu
+        browser->setGrouping(QStringLiteral("filename"));
+        view->clearSelection();
+        view->topLevelItem(1)->setSelected(true);
+        std::unique_ptr<QMenu> menu(browser->createContextMenu());
+        QStringList texts;
+        for (QAction* a : menu->actions())
+            texts << a->text();
+        QCOMPARE(texts, QStringList({QStringLiteral("Reload"), QStringLiteral("Unlink all"),
+                                     QStringLiteral("Delete all")}));
+        QSignalSpy reload(browser, &DataBrowser::reloadRequested);
+        menu->actions()[0]->trigger();
+        QCOMPARE(reload.size(), 1);
+        QCOMPARE(reload[0][0].toStringList().size(), 1);
+        QVERIFY(w.findChild<feusz::app::ReloadDialog*>());
+        menu->actions()[1]->trigger();
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("unlink by file"));
+        QVERIFY(!w.document()->datasets().at(QStringLiteral("p")).link);
+        w.document()->undo();
+        menu->actions()[2]->trigger();
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("delete by file"));
+        QVERIFY(!w.document()->datasets().count(QStringLiteral("q")));
+        QCOMPARE(w.document()->datasets().size(), size_t(2));
+        // (the "/" group, of datasets in no file, has no menu)
+        view->clearSelection();
+        view->topLevelItem(0)->setSelected(true);
+        QVERIFY(!browser->createContextMenu());
+
+        // the choice kept
+        auto* group = browser->findChild<QPushButton*>(QStringLiteral("GroupButton"));
+        group->menu()->actions()[2]->trigger(); // Type
+        QCOMPARE(feusz::Preferences::instance().value(QStringLiteral("navtree_grouping")),
+                 QVariant(QStringLiteral("type")));
+        feusz::Preferences::instance().setValue(QStringLiteral("navtree_grouping"),
+                                                QStringLiteral("none"));
     }
 
     // Veusz AboutDialog: the version and authors, the licence and the
