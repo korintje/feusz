@@ -243,6 +243,36 @@ private slots:
         QCOMPARE(doc.findSetting(QStringLiteral("/page1/nothing")), nullptr);
     }
 
+    // the history forgets its oldest steps beyond a memory limit (plan
+    // §8.2), keeping the newest
+    void undoMemoryLimit() {
+        Document doc;
+        CommandInterface ci(doc);
+        const auto values = [](double v) { return QVariantList(100, v); };
+        ci.SetData(QStringLiteral("a"), values(1));
+        ci.SetData(QStringLiteral("a"), values(2));
+        ci.SetData(QStringLiteral("a"), values(3));
+        QCOMPARE(doc.undoDescriptions().size(), 3);
+        // the two replaced datasets of 100 numbers
+        QCOMPARE(doc.undoMemory(), qint64(1600));
+        QVERIFY(!doc.historyTrimmed());
+        doc.setUndoMemoryLimit(1000);
+        QCOMPARE(doc.undoDescriptions().size(), 1);
+        QVERIFY(doc.historyTrimmed());
+        QCOMPARE(doc.undoMemory(), qint64(800));
+        doc.undo();
+        QCOMPARE(dynamic_cast<const Dataset1D&>(*doc.dataset(QStringLiteral("a"))).data()[0],
+                 2.0);
+        // the newest step is kept, whatever its size
+        doc.setUndoMemoryLimit(10);
+        ci.SetData(QStringLiteral("a"), values(4));
+        QCOMPARE(doc.undoDescriptions().size(), 1);
+        QVERIFY(!doc.canRedo());
+        doc.setUndoMemoryLimit(0);
+        ci.SetData(QStringLiteral("a"), values(5));
+        QCOMPARE(doc.undoDescriptions().size(), 2);
+    }
+
     // Veusz SettingType(), ResolveReference() and CloneWidget()
     void nodeCommands() {
         Document doc;

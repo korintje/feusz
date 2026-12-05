@@ -264,6 +264,14 @@ std::unique_ptr<OperationDatasetsSet> OperationDatasetsSet::remove(const QString
                                                   QStringLiteral("delete dataset"));
 }
 
+void OperationDatasetsSet::heldDatasets(std::vector<const Dataset*>& out) const {
+    for (const auto& kv : m_new)
+        out.push_back(kv.second.get());
+    for (const auto& kv : m_old)
+        if (kv.second)
+            out.push_back(kv.second->dataset.get());
+}
+
 QVariant OperationDatasetsSet::apply(Document& doc) {
     m_old.clear();
     QStringList names;
@@ -289,6 +297,13 @@ void OperationDatasetsSet::revert(Document& doc) {
 
 // --------------------------------------------------------------------------
 // OperationDatasetEntriesSet
+
+void OperationDatasetEntriesSet::heldDatasets(std::vector<const Dataset*>& out) const {
+    for (const Entries* entries : {&m_new, &m_old})
+        for (const auto& kv : *entries)
+            if (kv.second)
+                out.push_back(kv.second->dataset.get());
+}
 
 QVariant OperationDatasetEntriesSet::apply(Document& doc) {
     m_old.clear();

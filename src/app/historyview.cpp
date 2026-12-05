@@ -43,7 +43,8 @@ void HistoryView::refresh() {
         return;
     const QSignalBlocker block(this);
     clear();
-    addItem(tr("(original)"));
+    // (the first steps may have been forgotten, beyond the limits)
+    addItem(m_doc->historyTrimmed() ? tr("(earlier steps forgotten)") : tr("(original)"));
     const QStringList undo = m_doc->undoDescriptions();
     for (const QString& d : undo)
         addItem(d);

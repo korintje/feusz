@@ -69,6 +69,11 @@ public:
     QString description() const override { return m_descr; }
     QVariant apply(Document& doc) override;
     void revert(Document& doc) override;
+    void heldDatasets(std::vector<const Dataset*>& out) const override {
+        out.push_back(m_new.get());
+        if (m_old)
+            out.push_back(m_old->dataset.get());
+    }
 
 private:
     QString m_name;
@@ -86,6 +91,10 @@ public:
     QString description() const override { return QStringLiteral("unlink dataset"); }
     QVariant apply(Document& doc) override;
     void revert(Document& doc) override;
+    void heldDatasets(std::vector<const Dataset*>& out) const override {
+        if (m_old)
+            out.push_back(m_old->dataset.get());
+    }
 
 private:
     QString m_name;
