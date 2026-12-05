@@ -23,6 +23,7 @@
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QFontDatabase>
+#include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -515,6 +516,142 @@ QWidget* PropertyEditor::sliderEditor(const QString& path, const SettingSpec& sp
 
 namespace {
 
+// Veusz utils.positionFloatingPopup(): `popup` below `anchor`, on the
+// screen
+void placeBelow(QWidget* popup, QWidget* anchor) {
+    if (!anchor)
+        return;
+    QPoint p =
+        anchor->mapToGlobal(QPoint(anchor->width(), anchor->height())) - QPoint(popup->width(), 0);
+    if (const QScreen* screen = anchor->screen()) {
+        const QRect avail = screen->availableGeometry();
+        p.setX(std::clamp(p.x(), avail.left(),
+                          std::max(avail.left(), avail.right() - popup->width())));
+        p.setY(std::clamp(p.y(), avail.top(),
+                          std::max(avail.top(), avail.bottom() - popup->height())));
+    }
+    popup->move(p);
+}
+
+// Veusz controls _FillBox: a popup editing all the options of one fill of a
+// list (Veusz BrushExtended); the row is given when it closes
+class FillPopup : public QFrame {
+public:
+    FillPopup(const Document& doc, const render::DocColors& colors, QVariantList row,
+              QWidget* anchor, std::function<void(const QVariantList&)> closing)
+        : QFrame(anchor), m_closing(std::move(closing)) {
+        setObjectName(QStringLiteral("FillPopup"));
+        setWindowFlags(Qt::Popup);
+        setAttribute(Qt::WA_DeleteOnClose);
+        setFrameShape(QFrame::StyledPanel);
+        // (Veusz returnBrushExtended(): the BrushExtended defaults for
+        // options not given)
+        if (row.size() != 10)
+            row = row.mid(0, 3) + QVariantList{0,
+                                               QStringLiteral("0.5pt"),
+                                               QStringLiteral("solid"),
+                                               QStringLiteral("5pt"),
+                                               QStringLiteral("background"),
+                                               0,
+                                               true};
+        m_row = row;
+        auto* form = new QFormLayout(this);
+        auto combo = [&](const QString& cls, const QStringList& items, bool typed, int col) {
+            auto* c = new QComboBox;
+            c->setEditable(typed);
+            c->setInsertPolicy(QComboBox::NoInsert);
+            const bool color = cls == QLatin1String("Color");
+            c->setIconSize(color ? QSize(16, 12) : settingIconSize(cls));
+            for (const QString& item : items)
+                c->addItem(color ? colorIcon(colors, item) : settingIcon(doc, cls, item),
+                           cls == QLatin1String("LineStyle") ? QString() : item, item);
+            if (typed) {
+                c->setEditText(m_row[col].toString());
+                connect(c, &QComboBox::currentTextChanged, this,
+                        [this, col](const QString& t) { m_row[col] = t; });
+            } else {
+                c->setCurrentIndex(c->findData(m_row[col]));
+                connect(c, &QComboBox::activated, this,
+                        [this, c, col](int i) { m_row[col] = c->itemData(i); });
+            }
+            return c;
+        };
+        auto check = [&](int col) {
+            auto* c = new QCheckBox;
+            c->setChecked(m_row[col].toBool());
+            connect(c, &QCheckBox::toggled, this, [this, col](bool on) { m_row[col] = on; });
+            return c;
+        };
+        auto percent = [&](int col) {
+            auto* s = new QSpinBox;
+            s->setRange(0, 100);
+            s->setValue(m_row[col].toInt());
+            connect(s, &QSpinBox::valueChanged, this,
+                    [this, col](int v) { m_row[col] = qlonglong(v); });
+            return s;
+        };
+        auto distance = [&](int col) {
+            auto* e = new QLineEdit(m_row[col].toString());
+            connect(e, &QLineEdit::textChanged, this, [this, col](const QString& t) {
+                if (isDistance(t))
+                    m_row[col] = t;
+            });
+            return e;
+        };
+        QStringList styles, lineStyles;
+        for (const QVariant& v : settingClassChoices(QStringLiteral("FillStyleExtended")))
+            styles << v.toString();
+        for (const QVariant& v : settingClassChoices(QStringLiteral("LineStyle")))
+            lineStyles << v.toString();
+        // (in the order of Veusz BrushExtended)
+        const std::pair<QString, QWidget*> rows[] = {
+            {tr("Style"), combo(QStringLiteral("FillStyleExtended"), styles, false, 0)},
+            {tr("Color"), combo(QStringLiteral("Color"), colors.names(), true, 1)},
+            {tr("Hide"), check(2)},
+            {tr("Transparency"), percent(3)},
+            {tr("Line width"), distance(4)},
+            {tr("Line style"), combo(QStringLiteral("LineStyle"), lineStyles, false, 5)},
+            {tr("Spacing"), distance(6)},
+            {tr("Back color"), combo(QStringLiteral("Color"), colors.names(), true, 7)},
+            {tr("Back trans."), percent(8)},
+            {tr("Back hide"), check(9)}};
+        static const char* const names[] = {
+            "style",     "color",          "hide",      "transparency",     "linewidth",
+            "linestyle", "patternspacing", "backcolor", "backtransparency", "backhide"};
+        for (size_t i = 0; i < std::size(rows); ++i) {
+            rows[i].second->setObjectName(QString::fromLatin1(names[i]));
+            form->addRow(rows[i].first, rows[i].second);
+        }
+        adjustSize();
+        placeBelow(this, anchor);
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        // (Veusz: Escape closes, keeping the changes)
+        if (event->key() == Qt::Key_Escape) {
+            close();
+            return;
+        }
+        QFrame::keyPressEvent(event);
+    }
+    void closeEvent(QCloseEvent* event) override {
+        // (Veusz onSettingChanged(): the options beyond the first three
+        // only for a pattern or a transparent fill)
+        QVariantList row = m_row;
+        if (row[0].toString() == QLatin1String("solid") && row[3].toInt() <= 0)
+            row = row.mid(0, 3);
+        if (m_closing)
+            m_closing(row);
+        m_closing = nullptr;
+        event->accept();
+    }
+
+private:
+    QVariantList m_row;
+    std::function<void(const QVariantList&)> m_closing;
+};
+
 // Veusz controls _EditBox: a popup editor for long text; Return keeps the
 // text, Escape the original, a click outside closes it (keeping it)
 class TextPopup : public QTextEdit {
@@ -530,19 +667,7 @@ public:
         setReadOnly(readOnly);
         const int h = fontMetrics().height();
         resize(h * 40, h * 3);
-        // (Veusz positionFloatingPopup(): below the button, on the screen)
-        if (parent) {
-            QPoint p =
-                parent->mapToGlobal(QPoint(parent->width(), parent->height())) - QPoint(width(), 0);
-            if (const QScreen* screen = parent->screen()) {
-                const QRect avail = screen->availableGeometry();
-                p.setX(std::clamp(p.x(), avail.left(),
-                                  std::max(avail.left(), avail.right() - width())));
-                p.setY(std::clamp(p.y(), avail.top(),
-                                  std::max(avail.top(), avail.bottom() - height())));
-            }
-            move(p);
-        }
+        placeBelow(this, parent);
     }
 
 protected:
@@ -917,6 +1042,26 @@ QWidget* PropertyEditor::styleSetEditor(const QString& path, const Setting& s) {
         connect(hide, &QCheckBox::toggled, this,
                 [change, row, hideCol](bool on) { change(row, hideCol, on); });
         grid->addWidget(hide, row, col++);
+        if (!lines) {
+            // Veusz FillSet: "..." for the other options of the fill
+            auto* more = new QToolButton;
+            more->setObjectName(QStringLiteral("SetMore"));
+            more->setText(QStringLiteral("…"));
+            more->setToolTip(tr("More options"));
+            more->setAutoRaise(true);
+            connect(more, &QToolButton::clicked, this, [this, set, items, row, more] {
+                auto* popup = new FillPopup(*m_doc, *m_colors, items[size_t(row)], more,
+                                            [set, items, row](const QVariantList& f) {
+                                                if (f == items[size_t(row)])
+                                                    return;
+                                                std::vector<QVariantList> list = items;
+                                                list[size_t(row)] = f;
+                                                set(list);
+                                            });
+                popup->show();
+            });
+            grid->addWidget(more, row, col++);
+        }
     }
     auto* buttons = new QHBoxLayout;
     auto* add = new QPushButton(tr("Add"));

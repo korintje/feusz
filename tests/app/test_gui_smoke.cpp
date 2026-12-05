@@ -2354,6 +2354,47 @@ private slots:
         cell = cellFor(QStringLiteral("BarFill/fills"));
         style = cell->findChild<QComboBox*>(QStringLiteral("SetStyle"));
         QVERIFY(style->findText(QStringLiteral("forward diagonals")) >= 0);
+
+        // Veusz _FillBox: the other options of a fill, kept when closed
+        const auto fill = [&] {
+            QVariantList rows, f;
+            feusz::pySequence(
+                w.document()
+                    ->resolveSetting(nullptr, QStringLiteral("/page1/graph1/bar1/BarFill/fills"))
+                    ->value(),
+                &rows);
+            feusz::pySequence(rows.value(0), &f);
+            return f;
+        };
+        QCOMPARE(fill().size(), 3);
+        cell->findChild<QToolButton*>(QStringLiteral("SetMore"))->click();
+        auto* popup = cell->findChild<QFrame*>(QStringLiteral("FillPopup"));
+        QVERIFY(popup);
+        QVERIFY(popup->isVisible());
+        auto* fstyle = popup->findChild<QComboBox*>(QStringLiteral("style"));
+        const int diag = fstyle->findData(QStringLiteral("forward diagonals"));
+        fstyle->setCurrentIndex(diag);
+        emit fstyle->activated(diag);
+        popup->findChild<QLineEdit*>(QStringLiteral("patternspacing"))
+            ->setText(QStringLiteral("3pt"));
+        popup->findChild<QSpinBox*>(QStringLiteral("transparency"))->setValue(20);
+        popup->close();
+        QTRY_COMPARE(fill().size(), 10);
+        QCOMPARE(fill()[0].toString(), QStringLiteral("forward diagonals"));
+        QCOMPARE(fill()[3].toInt(), 20);
+        QCOMPARE(fill()[6].toString(), QStringLiteral("3pt"));
+        QCOMPARE(fill()[7].toString(), QStringLiteral("background"));
+        // back to solid and opaque: the three options again
+        cell = cellFor(QStringLiteral("BarFill/fills"));
+        cell->findChild<QToolButton*>(QStringLiteral("SetMore"))->click();
+        popup = cell->findChild<QFrame*>(QStringLiteral("FillPopup"));
+        fstyle = popup->findChild<QComboBox*>(QStringLiteral("style"));
+        fstyle->setCurrentIndex(0);
+        emit fstyle->activated(0);
+        popup->findChild<QSpinBox*>(QStringLiteral("transparency"))->setValue(0);
+        QTest::keyClick(popup, Qt::Key_Escape);
+        QTRY_COMPARE(fill().size(), 3);
+        QCOMPARE(fill()[0].toString(), QStringLiteral("solid"));
     }
 
     // Veusz PlotWindow scrolltimer: a click selects when let go; held
