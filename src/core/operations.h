@@ -186,6 +186,21 @@ private:
     QStringList m_tagged; // datasets that did not have the tag
 };
 
+// Remove a tag from datasets (Veusz OperationDataUntag).
+class OperationDataUntag final : public Operation {
+public:
+    OperationDataUntag(QString tag, QStringList names)
+        : m_tag(std::move(tag)), m_names(std::move(names)) {}
+    QString description() const override { return QStringLiteral("remove dataset tags"); }
+    QVariant apply(Document& doc) override;
+    void revert(Document& doc) override;
+
+private:
+    QString m_tag;
+    QStringList m_names;
+    QStringList m_untagged; // datasets that had the tag
+};
+
 // Replace a list of custom definitions (Veusz OperationSetCustom).
 class OperationCustomsSet final : public Operation {
 public:

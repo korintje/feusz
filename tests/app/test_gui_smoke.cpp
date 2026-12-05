@@ -1897,6 +1897,88 @@ private slots:
             prefs.reset(QLatin1String(k));
     }
 
+    // Veusz DatasetBrowser.datasetContextMenu(): Edit (made again) or
+    // Edit data, Delete, Unlink, Tags and Use as
+    void dataNavigatorMenu() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0});
+        ci.SetDataRange(QStringLiteral("r"), 2, QVariantList{0.0, 1.0}, {}, {}, {}, true);
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"));
+        auto* browser = w.findChild<DataBrowser*>();
+        auto texts = [](QMenu* m) {
+            QStringList out;
+            for (QAction* a : m->actions())
+                if (!a->isSeparator())
+                    out << a->text();
+            return out;
+        };
+        auto find = [](QMenu* m, const QString& text) -> QAction* {
+            for (QAction* a : m->actions())
+                if (a->text() == text)
+                    return a;
+            return nullptr;
+        };
+        QVERIFY(!browser->createContextMenu()); // (none selected)
+
+        // a plain dataset: its values edited; used as the xy's data
+        browser->select({QStringLiteral("a")});
+        std::unique_ptr<QMenu> menu(browser->createContextMenu());
+        QCOMPARE(texts(menu.get()),
+                 QStringList({QStringLiteral("Edit data"), QStringLiteral("Delete"),
+                              QStringLiteral("Tags"), QStringLiteral("Use as")}));
+        QSignalSpy editData(browser, &DataBrowser::editDataRequested);
+        find(menu.get(), QStringLiteral("Edit data"))->trigger();
+        QCOMPARE(editData.size(), 1);
+        QCOMPARE(editData[0][0].toString(), QStringLiteral("a"));
+        delete w.findChild<feusz::app::DataEditDialog*>();
+        QMenu* useAs = find(menu.get(), QStringLiteral("Use as"))->menu();
+        QVERIFY(texts(useAs).contains(QStringLiteral("/page1/graph1/xy1/xData")));
+        QVERIFY(texts(useAs).contains(QStringLiteral("/page1/graph1/xy1/yData")));
+        find(useAs, QStringLiteral("/page1/graph1/xy1/yData"))->trigger();
+        QCOMPARE(w.document()
+                     ->resolveSetting(nullptr, QStringLiteral("/page1/graph1/xy1/yData"))
+                     ->value()
+                     .toString(),
+                 QStringLiteral("a"));
+
+        // a range: made again in its dialog, or unlinked
+        browser->select({QStringLiteral("r")});
+        menu.reset(browser->createContextMenu());
+        QCOMPARE(texts(menu.get()).mid(0, 3),
+                 QStringList({QStringLiteral("Edit"), QStringLiteral("Delete"),
+                              QStringLiteral("Unlink relation")}));
+        QSignalSpy edit(browser, &DataBrowser::editRequested);
+        find(menu.get(), QStringLiteral("Edit"))->trigger();
+        QCOMPARE(edit.size(), 1);
+        find(menu.get(), QStringLiteral("Unlink relation"))->trigger();
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("unlink datasets"));
+        QVERIFY(!feusz::app::DataEditDialog::canRecreate(*w.document(), QStringLiteral("r")));
+
+        // tags: added to both, then taken off by choosing it again
+        w.document()->applyOperation(std::make_unique<feusz::OperationDataTag>(
+            QStringLiteral("t"), QStringList{QStringLiteral("a")}));
+        browser->select({QStringLiteral("a"), QStringLiteral("r")});
+        menu.reset(browser->createContextMenu());
+        QVERIFY(!find(menu.get(), QStringLiteral("Use as"))); // (one dataset only)
+        QAction* t = find(find(menu.get(), QStringLiteral("Tags"))->menu(), QStringLiteral("t"));
+        QVERIFY(t && !t->isChecked());
+        t->trigger();
+        QCOMPARE(w.document()->datasets().at(QStringLiteral("r")).tags,
+                 QStringList{QStringLiteral("t")});
+        menu.reset(browser->createContextMenu());
+        t = find(find(menu.get(), QStringLiteral("Tags"))->menu(), QStringLiteral("t"));
+        QVERIFY(t->isChecked());
+        t->trigger();
+        QVERIFY(w.document()->datasets().at(QStringLiteral("a")).tags.isEmpty());
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("remove dataset tags"));
+
+        // both deleted
+        find(menu.get(), QStringLiteral("Delete"))->trigger();
+        QVERIFY(w.document()->datasets().empty());
+    }
+
     // Veusz AboutDialog: the version and authors, the licence and the
     // software versions
     void aboutDialog() {

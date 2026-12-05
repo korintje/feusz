@@ -335,6 +335,31 @@ void OperationDataTag::revert(Document& doc) {
     m_tagged.clear();
 }
 
+QVariant OperationDataUntag::apply(Document& doc) {
+    for (const QString& n : m_names)
+        if (!doc.datasets().count(n))
+            throw Error(QStringLiteral("No dataset '%1'").arg(n));
+    m_untagged.clear();
+    for (const QString& n : m_names) {
+        DatasetEntry e = doc.datasets().at(n);
+        if (e.tags.removeAll(m_tag) > 0) {
+            doc.replaceDatasetEntry(n, e);
+            m_untagged << n;
+        }
+    }
+    return {};
+}
+
+void OperationDataUntag::revert(Document& doc) {
+    for (const QString& n : m_untagged) {
+        DatasetEntry e = doc.datasets().at(n);
+        e.tags << m_tag;
+        e.tags.sort();
+        doc.replaceDatasetEntry(n, e);
+    }
+    m_untagged.clear();
+}
+
 // --------------------------------------------------------------------------
 // OperationMultiple
 

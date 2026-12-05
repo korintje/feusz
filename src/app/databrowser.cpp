@@ -2,15 +2,25 @@
 #include "databrowser.h"
 
 #include "core/dataset.h"
+#include "core/datasetedit.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/operations.h"
+#include "core/setting.h"
+#include "core/spec.h"
+#include "core/widget.h"
+#include "dataeditdialog.h"
 
 #include <QAction>
 #include <QHeaderView>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMenu>
 #include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+#include <functional>
 
 namespace feusz::app {
 
@@ -49,7 +59,18 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
     del->setShortcutContext(Qt::WidgetShortcut);
     connect(del, &QAction::triggered, this, &DataBrowser::deleteSelected);
     m_view->addAction(del);
-    m_view->setContextMenuPolicy(Qt::ActionsContextMenu);
+    if (checkable) {
+        m_view->setContextMenuPolicy(Qt::ActionsContextMenu);
+    } else {
+        // Veusz showContextMenu()
+        m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_view, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+            if (QMenu* menu = createContextMenu()) {
+                menu->exec(m_view->viewport()->mapToGlobal(pos));
+                delete menu;
+            }
+        });
+    }
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -141,6 +162,130 @@ void DataBrowser::rebuild() {
     }
     // (after the blocker: datasets deleted while selected)
     QMetaObject::invokeMethod(this, &DataBrowser::emitSelected, Qt::QueuedConnection);
+}
+
+QStringList DataBrowser::useAsPaths(const QString& name) const {
+    // Veusz getMenuUseAs(): Dataset settings taking its dimensions and type
+    QStringList out;
+    const auto ds = m_doc->dataset(name);
+    if (!ds)
+        return out;
+    std::function<void(const SettingsGroup&)> group = [&](const SettingsGroup& g) {
+        for (const auto& node : g.children()) {
+            if (node->isGroup()) {
+                group(*static_cast<const SettingsGroup*>(node.get()));
+                continue;
+            }
+            const auto* s = static_cast<const Setting*>(node.get());
+            const SettingSpec& sp = s->spec();
+            // (Veusz: Dataset and its subclasses)
+            const bool dataset = sp.cls == QLatin1String("Dataset") ||
+                                 sp.cls == QLatin1String("DatasetExtended") ||
+                                 sp.cls == QLatin1String("DatasetOrStr");
+            if (dataset && sp.dimensions == ds->dimensions() &&
+                (sp.datatype == ds->dataType() || sp.datatype == QLatin1String("all")) &&
+                !s->path().startsWith(QLatin1String("/StyleSheet/")))
+                out << s->path();
+        }
+    };
+    std::function<void(const Widget&)> widget = [&](const Widget& w) {
+        group(w.settings());
+        for (const auto& c : w.children())
+            widget(*c);
+    };
+    widget(*m_doc->root());
+    return out;
+}
+
+QMenu* DataBrowser::createContextMenu() {
+    // Veusz datasetContextMenu()
+    const QStringList names = selectedNames();
+    if (names.isEmpty())
+        return nullptr;
+    auto* menu = new QMenu(this);
+    auto apply = [this](std::unique_ptr<Operation> op) {
+        try {
+            m_doc->applyOperation(std::move(op));
+        } catch (const Error& e) {
+            emit errorMessage(e.message());
+        }
+    };
+
+    // editing: again in the dialog that made it, or the values
+    QStringList recreate, plain;
+    for (const QString& n : names)
+        (DataEditDialog::canRecreate(*m_doc, n) ? recreate : plain) << n;
+    if (!recreate.isEmpty())
+        menu->addAction(tr("Edit"), this, [this, recreate] {
+            for (const QString& n : recreate)
+                emit editRequested(n);
+        });
+    if (!plain.isEmpty())
+        menu->addAction(tr("Edit data"), this, [this, plain] {
+            for (const QString& n : plain)
+                emit editDataRequested(n);
+        });
+    menu->addAction(tr("Delete"), this, &DataBrowser::deleteSelected);
+
+    // linking
+    QStringList unlinkFile, unlinkRelation;
+    for (const QString& n : names) {
+        const auto it = m_doc->datasets().find(n);
+        if (it == m_doc->datasets().end() || !datasetCanUnlink(it->second))
+            continue;
+        (it->second.link ? unlinkFile : unlinkRelation) << n;
+    }
+    auto unlink = [this, apply](const QStringList& which) {
+        auto op = std::make_unique<OperationMultiple>(tr("unlink datasets"));
+        for (const QString& n : which)
+            op->add(std::make_unique<OperationDatasetUnlink>(n));
+        apply(std::move(op));
+    };
+    if (!unlinkFile.isEmpty())
+        menu->addAction(tr("Unlink file"), this, [unlink, unlinkFile] { unlink(unlinkFile); });
+    if (!unlinkRelation.isEmpty())
+        menu->addAction(tr("Unlink relation"), this,
+                        [unlink, unlinkRelation] { unlink(unlinkRelation); });
+
+    // tags: those of the document, checked if all have it
+    QMenu* tags = menu->addMenu(tr("Tags"));
+    QStringList allTags;
+    for (const auto& [n, entry] : m_doc->datasets())
+        for (const QString& t : entry.tags)
+            if (!allTags.contains(t))
+                allTags << t;
+    allTags.sort();
+    for (const QString& tag : allTags) {
+        bool all = true;
+        for (const QString& n : names)
+            all = all && m_doc->datasets().at(n).tags.contains(tag);
+        QAction* a = tags->addAction(tag, this, [apply, tag, names, all] {
+            if (all)
+                apply(std::make_unique<OperationDataUntag>(tag, names));
+            else
+                apply(std::make_unique<OperationDataTag>(tag, names));
+        });
+        a->setCheckable(true);
+        a->setChecked(all);
+    }
+    tags->addAction(tr("Add…"), this, [this, apply, names] {
+        bool ok = false;
+        QString tag = QInputDialog::getText(this, tr("New tag"), tr("Enter new tag"),
+                                            QLineEdit::Normal, QString(), &ok);
+        tag = tag.trimmed().remove(QLatin1Char(' '));
+        if (ok && !tag.isEmpty())
+            apply(std::make_unique<OperationDataTag>(tag, names));
+    });
+
+    // the settings it could be used in
+    if (names.size() == 1) {
+        QMenu* useAs = menu->addMenu(tr("Use as"));
+        for (const QString& path : useAsPaths(names.front()))
+            useAs->addAction(path, this, [apply, path, name = names.front()] {
+                apply(OperationSettingSet::value(path, name));
+            });
+    }
+    return menu;
 }
 
 void DataBrowser::deleteSelected() {
