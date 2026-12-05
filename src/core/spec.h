@@ -39,9 +39,10 @@ struct SettingSpec {
         double tick = 50;
         double scale = 1;
     } slider;
-    int dimensions = 0; // DatasetExtended: dataset dimensions (0: any)
-    QString datatype;   // Dataset settings: "numeric", "text", ... or "all"
-    QString direction;  // Axis: "horizontal", "vertical", ... or "both"
+    int dimensions = 0;      // DatasetExtended: dataset dimensions (0: any)
+    QString datatype;        // Dataset settings: "numeric", "text", ... or "all"
+    QString direction;       // Axis: "horizontal", "vertical", ... or "both"
+    QStringList widgetTypes; // WidgetChoice: the types of widget it may name
     // State of a new setting when it differs from the default.
     std::optional<QVariant> initialValue;
     QString initialRef;

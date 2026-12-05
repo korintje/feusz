@@ -104,6 +104,8 @@ SpecNode parseNode(const QJsonObject& o) {
     s.dimensions = o.value(QStringLiteral("dimensions")).toInt(0); // ("all": 0)
     s.datatype = o.value(QStringLiteral("datatype")).toString();
     s.direction = o.value(QStringLiteral("direction")).toString();
+    for (const QJsonValue& t : o.value(QStringLiteral("widgettypes")).toArray())
+        s.widgetTypes << t.toString();
     if (o.contains(QStringLiteral("initial"))) {
         const DefaultSpec init = parseDefault(o.value(QStringLiteral("initial")));
         if (!init.ref.isEmpty())

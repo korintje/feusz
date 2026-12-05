@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -62,5 +63,11 @@ private:
     std::unique_ptr<SettingsGroup> m_settings;
     std::vector<std::unique_ptr<Widget>> m_children;
 };
+
+// Veusz WidgetChoice.getWidgetList(): the widgets of `types` a widget
+// choice of `owner` may name, by name: those under its parent, the one
+// nearest the parent when names repeat (not looking inside a widget of
+// those types)
+std::map<QString, const Widget*> widgetChoices(const Widget& owner, const QStringList& types);
 
 } // namespace feusz

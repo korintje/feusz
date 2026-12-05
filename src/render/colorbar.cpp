@@ -22,35 +22,14 @@ const SettingsGroup& group(const Widget& w, const QString& name) {
     return g ? *g : w.settings();
 }
 
-bool isTargetType(const Widget& w) {
-    const QString t = w.typeName();
-    return t == QLatin1String("image") || t == QLatin1String("xy") ||
-           t == QLatin1String("nonorthpoint");
-}
-
-// Veusz WidgetChoice.buildWidgetList()
-void buildWidgetList(int level, const Widget& w, std::map<QString, std::pair<const Widget*, int>>& out) {
-    for (const auto& c : w.children()) {
-        if (isTargetType(*c)) {
-            const auto it = out.find(c->name());
-            if (it == out.end() || it->second.second > level)
-                out[c->name()] = {c.get(), level};
-        } else {
-            buildWidgetList(level + 1, *c, out);
-        }
-    }
-}
-
 } // namespace
 
 const Widget* colorbarTarget(const Widget& colorbar) {
     const QString name = settingString(colorbar.settings(), QStringLiteral("widgetName"));
-    if (!colorbar.parent())
-        return nullptr;
-    std::map<QString, std::pair<const Widget*, int>> widgets;
-    buildWidgetList(0, *colorbar.parent(), widgets);
+    const auto widgets = widgetChoices(
+        colorbar, {QStringLiteral("image"), QStringLiteral("xy"), QStringLiteral("nonorthpoint")});
     const auto it = widgets.find(name);
-    return it == widgets.end() ? nullptr : it->second.first;
+    return it == widgets.end() ? nullptr : it->second;
 }
 
 QString drawColorBar(const Context& ctx, DisplayList& out, const Widget& colorbar, Axis& axis,
