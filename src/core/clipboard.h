@@ -53,6 +53,22 @@ bool isWidgetMimePastable(const Document& doc, Widget* parent, const QString& te
 QStringList pasteWidgets(Document& doc, const QString& parentPath, const QString& text,
                          int index = -1);
 
+// Veusz datamime: datasets copied (as their unlinked values)
+inline constexpr char kDataMimeType[] = "text/x-vnd.veusz-data-1";
+
+// Veusz generateDatasetsMime(): the commands making unlinked copies of
+// datasets `names` (the datamime text), and (Veusz datasetAsText()) their
+// values as plain text: numbers a row each, tab-separated with their
+// errors, or the texts a line each (other kinds give no text)
+QString datasetsMimeText(const Document& doc, const QStringList& names);
+QString datasetsPlainText(const Document& doc, const QStringList& names);
+
+// Veusz OperationDataPaste ("paste data"): the datasets made by `text`
+// (datamime text) added to `doc`, a name taken getting "_2", "_3", ...
+// Returns the names given. The text is read with the command reader,
+// never run as Python. Throws feusz::Error (the document is unchanged).
+QStringList pasteDatasets(Document& doc, const QString& text);
+
 // Veusz OperationWidgetMoveUpDown / Widget.moveChild(): the operation
 // moving `widget` one place up (-1) or down (+1) in the flattened tree,
 // into the next place that can hold it (possibly in another parent,

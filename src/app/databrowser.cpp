@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "databrowser.h"
 
+#include "core/clipboard.h"
 #include "core/dataset.h"
 #include "core/datasetedit.h"
 #include "core/document.h"
@@ -16,7 +17,9 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QClipboard>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
@@ -24,6 +27,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMimeData>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTreeWidget>
@@ -369,11 +373,17 @@ QMenu* DataBrowser::createContextMenu() {
         if (const QString f = i->data(Name, kFileRole).toString();
             !f.isEmpty() && f != QLatin1String("/"))
             files << f;
-    if (names.isEmpty() && files.isEmpty())
+    // (Veusz: Paste whenever the clipboard has datasets)
+    const QMimeData* clip = QGuiApplication::clipboard()->mimeData();
+    const bool canPaste = clip && clip->hasFormat(QLatin1String(kDataMimeType));
+    if (names.isEmpty() && files.isEmpty() && !canPaste)
         return nullptr;
     auto* menu = new QMenu(this);
     if (names.isEmpty()) {
-        fileMenu(menu, files);
+        if (!files.isEmpty())
+            fileMenu(menu, files);
+        if (canPaste)
+            menu->addAction(tr("Paste"), this, &DataBrowser::paste);
         return menu;
     }
     auto apply = [this](std::unique_ptr<Operation> op) {
@@ -449,6 +459,7 @@ QMenu* DataBrowser::createContextMenu() {
         if (ok && !tag.isEmpty())
             apply(std::make_unique<OperationDataTag>(tag, names));
     });
+    menu->addAction(tr("Copy"), this, &DataBrowser::copySelected);
 
     // the settings it could be used in
     if (names.size() == 1) {
@@ -458,7 +469,32 @@ QMenu* DataBrowser::createContextMenu() {
                 apply(OperationSettingSet::value(path, name));
             });
     }
+    if (canPaste)
+        menu->addAction(tr("Paste"), this, &DataBrowser::paste);
     return menu;
+}
+
+void DataBrowser::copySelected() {
+    // Veusz _copy(): generateDatasetsMime()
+    const QStringList names = selectedNames();
+    if (names.isEmpty())
+        return;
+    auto* mime = new QMimeData;
+    mime->setText(datasetsPlainText(*m_doc, names));
+    mime->setData(QLatin1String(kDataMimeType), datasetsMimeText(*m_doc, names).toUtf8());
+    QGuiApplication::clipboard()->setMimeData(mime);
+}
+
+void DataBrowser::paste() {
+    // Veusz _paste(): OperationDataPaste
+    const QMimeData* clip = QGuiApplication::clipboard()->mimeData();
+    if (!clip || !clip->hasFormat(QLatin1String(kDataMimeType)))
+        return;
+    try {
+        pasteDatasets(*m_doc, QString::fromUtf8(clip->data(QLatin1String(kDataMimeType))));
+    } catch (const Error& e) {
+        emit errorMessage(e.message());
+    }
 }
 
 void DataBrowser::fileMenu(QMenu* menu, const QStringList& files) {

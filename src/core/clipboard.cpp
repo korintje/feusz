@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "clipboard.h"
 
+#include "dataset.h"
+#include "datasetedit.h"
 #include "document.h"
 #include "error.h"
 #include "operations.h"
@@ -206,6 +208,62 @@ std::unique_ptr<Operation> moveUpDownOperation(const Document& doc, const Widget
     }
     return std::make_unique<OperationWidgetMove>(widget.path(), newParent->path(), newIndex,
                                                  newName);
+}
+
+QString datasetsMimeText(const Document& doc, const QStringList& names) {
+    // (Veusz saveToFile() of returnCopy())
+    QString out;
+    for (const QString& n : names)
+        if (const auto copy = datasetCopy(doc, n))
+            out += copy->saveText(n);
+    return out;
+}
+
+QString datasetsPlainText(const Document& doc, const QStringList& names) {
+    QStringList out;
+    for (const QString& n : names) {
+        const auto ds = doc.evaluated(n);
+        if (const auto* d1 = dynamic_cast<const Dataset1D*>(ds.get())) {
+            // (Veusz: data, serr, perr, nerr, as '%g')
+            std::vector<const Column*> cols{&d1->data()};
+            for (const auto* c : {&d1->serr(), &d1->perr(), &d1->nerr()})
+                if (*c)
+                    cols.push_back(&**c);
+            QString text;
+            for (size_t row = 0; row < d1->data().size(); ++row) {
+                QStringList cells;
+                for (const Column* c : cols)
+                    cells << QString::number(row < c->size() ? (*c)[row] : 0.0, 'g', 6);
+                text += cells.join(QLatin1Char('\t')) + QLatin1Char('\n');
+            }
+            out << text;
+        } else if (const auto* t = dynamic_cast<const DatasetText*>(ds.get())) {
+            QString text;
+            for (const QString& v : t->data())
+                text += v + QLatin1Char('\n');
+            out << text;
+        }
+    }
+    return out.join(QLatin1Char('\n'));
+}
+
+QStringList pasteDatasets(Document& doc, const QString& text) {
+    // Veusz OperationDataPaste: read into a document of its own first
+    Document temp;
+    runCommandsOnDocument(temp, text, QStringLiteral("paste data"));
+    OperationDatasetsSet::Datasets sets;
+    QStringList names;
+    for (const auto& [name, entry] : temp.datasets()) {
+        QString newName = name;
+        for (int i = 2; doc.datasets().count(newName) || sets.count(newName); ++i)
+            newName = QStringLiteral("%1_%2").arg(name).arg(i);
+        sets[newName] = entry.dataset;
+        names << newName;
+    }
+    if (!sets.empty())
+        doc.applyOperation(
+            std::make_unique<OperationDatasetsSet>(std::move(sets), QStringLiteral("paste data")));
+    return names;
 }
 
 } // namespace feusz

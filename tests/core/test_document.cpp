@@ -354,6 +354,41 @@ private slots:
         // graphs move among pages' children; the first page cannot go up
         QVERIFY(!moveUpDownOperation(doc, *page, -1));
     }
+
+    // Veusz generateDatasetsMime() and OperationDataPaste: datasets copied
+    // as unlinked values and pasted under free names
+    void copyPasteDatasets() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.5}, QVariantList{0.1, 0.2});
+        ci.SetDataText(QStringLiteral("t"), QStringList{QStringLiteral("x"), QStringLiteral("y")});
+        ci.SetDataRange(QStringLiteral("r"), 3, QVariantList{0.0, 1.0}, {}, {}, {}, true);
+        const QStringList names{QStringLiteral("a"), QStringLiteral("r"), QStringLiteral("t")};
+        QCOMPARE(datasetsPlainText(doc, names),
+                 QStringLiteral("1\t0.1\n2.5\t0.2\n\n0\n0.5\n1\n\nx\ny\n"));
+        const QString mime = datasetsMimeText(doc, names);
+        // (the range as its values)
+        QVERIFY(!mime.contains(QLatin1String("SetDataRange")));
+
+        QCOMPARE(
+            pasteDatasets(doc, mime),
+            QStringList({QStringLiteral("a_2"), QStringLiteral("r_2"), QStringLiteral("t_2")}));
+        QCOMPARE(doc.undoDescription(), QStringLiteral("paste data"));
+        QCOMPARE(doc.evaluated(QStringLiteral("r_2"))->size(), 3);
+        QCOMPARE(doc.evaluated(QStringLiteral("a_2"))->veuszClass(), QStringLiteral("Dataset"));
+        doc.undo();
+        QVERIFY(!doc.datasets().count(QStringLiteral("a_2")));
+
+        // into another document: the names as copied
+        Document other;
+        QCOMPARE(pasteDatasets(other, mime), names);
+
+        // never Python
+        const QString evil =
+            QStringLiteral("SetData('z', [1])\n__import__('os').system('echo hi')\n");
+        QVERIFY_THROWS_EXCEPTION(Error, pasteDatasets(other, evil));
+        QVERIFY(!other.datasets().count(QStringLiteral("z")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestDocument)
