@@ -47,6 +47,16 @@ const std::vector<Key>& keys() {
         {"dirname_usecwd", QMetaType::Bool, false},
         // the page view
         {"plot_antialias", QMetaType::Bool, true},
+        // the main window: its toolbars' icon size (Veusz' choice of 8 to
+        // 64), its size and place, and its docked windows and toolbars
+        // (as Qt saves them, in base64)
+        {"toolbar_size", QMetaType::Int, 24, 0, 8, 64},
+        {"geometry_mainwindow", QMetaType::QString, QString()},
+        {"geometry_mainwindowstate", QMetaType::QString, QString()},
+        // the toolbar buttons running the action last chosen from their
+        // menus (Veusz menugrp_<name>)
+        {"menugrp_FileNewMenu.group", QMetaType::QString, QString()},
+        {"menugrp_ViewZoomMenu", QMetaType::QString, QString()},
         // the export dialog (Veusz export_*, its DPI box takes 10 to 10000)
         {"export_format", QMetaType::QString, QStringLiteral("pdf")},
         {"export_page", QMetaType::QString, QStringLiteral("single")},
@@ -182,6 +192,11 @@ void Preferences::reset(const QString& key) {
     if (!findKey(key))
         throw Error(QStringLiteral("Unknown preference '%1'").arg(key));
     m_values.remove(key);
+    save();
+}
+
+void Preferences::resetAll() {
+    m_values.clear();
     save();
 }
 

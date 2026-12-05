@@ -23,6 +23,7 @@
 #include "filterdialog.h"
 #include "fullscreenview.h"
 #include "histodatadialog.h"
+#include "icons.h"
 #include "importdialog.h"
 #include "pageview.h"
 #include "plugindialog.h"
@@ -61,6 +62,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
 
@@ -117,8 +119,210 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (m_dirname.isEmpty())
         m_dirname = QDir::homePath();
     createActions();
+    createToolbars();
     newDocument();
     resize(1200, 800);
+    // Veusz restores the window as it was left (geometry_mainwindow*)
+    restoreGeometry(QByteArray::fromBase64(
+        prefs.value(QStringLiteral("geometry_mainwindow")).toString().toLatin1()));
+    restoreState(QByteArray::fromBase64(
+        prefs.value(QStringLiteral("geometry_mainwindowstate")).toString().toLatin1()));
+}
+
+void MainWindow::saveWindowState() {
+    // Veusz closeEvent(): the window's size and place, and which docked
+    // windows and toolbars are shown where
+    Preferences& prefs = Preferences::instance();
+    prefs.setValue(QStringLiteral("geometry_mainwindow"),
+                   QString::fromLatin1(saveGeometry().toBase64()));
+    prefs.setValue(QStringLiteral("geometry_mainwindowstate"),
+                   QString::fromLatin1(saveState().toBase64()));
+}
+
+void MainWindow::setToolbarIconSize(int size) {
+    for (QToolBar* t : findChildren<QToolBar*>(Qt::FindDirectChildrenOnly))
+        t->setIconSize(QSize(size, size));
+}
+
+void MainWindow::createToolbars() {
+    auto named = [this](const char* name) {
+        QAction* a = findChild<QAction*>(QLatin1String(name));
+        Q_ASSERT(a);
+        return a;
+    };
+    // the icons of Veusz' actions (in its menus too)
+    const std::pair<const char*, const char*> icons[] = {
+        {"FileNew.graph", "kde-document-new-graph"},
+        {"FileNew.graph3d", "kde-document-new-graph3d"},
+        {"FileNew.polar", "kde-document-new-polar"},
+        {"FileNew.ternary", "kde-document-new-ternary"},
+        {"FileOpen", "kde-document-open"},
+        {"FileSave", "kde-document-save"},
+        {"FileSaveAs", "kde-document-save-as"},
+        {"FilePrint", "kde-document-print"},
+        {"FileExport", "kde-document-export"},
+        {"FileClose", "kde-window-close"},
+        {"FileQuit", "kde-application-exit"},
+        {"EditUndo", "kde-edit-undo"},
+        {"EditRedo", "kde-edit-redo"},
+        {"EditCut", "veusz-edit-cut"},
+        {"EditCopy", "kde-edit-copy"},
+        {"EditCopyAsImage", "kde-edit-copy"},
+        {"EditPaste", "kde-edit-paste"},
+        {"EditMoveup", "kde-go-up"},
+        {"EditMovedown", "kde-go-down"},
+        {"EditDelete", "kde-edit-delete"},
+        {"EditRename", "kde-edit-rename"},
+        {"EditPrefs", "veusz-edit-prefs"},
+        {"EditCustom", "veusz-edit-custom"},
+        {"EditStylesheet", "settings_stylesheet"},
+        {"ViewPrevPage", "kde-go-previous"},
+        {"ViewNextPage", "kde-go-next"},
+        {"ViewSelect", "kde-mouse-pointer"},
+        {"ViewPick", "veusz-pick-data"},
+        {"ViewGraphZoom", "veusz-zoom-graph"},
+        {"ViewGraphZoomOut", "veusz-zoom-graph-out"},
+        {"ViewGraphRecenter", "veusz-zoom-graph-recenter"},
+        {"ViewGraphReset", "veusz-zoom-reset"},
+        {"ViewFullScreen", "veusz-view-fullscreen"},
+        {"DataImport", "kde-vzdata-import"},
+        {"DataEdit", "kde-edit-veuszedit"},
+        {"DataCreate", "kde-dataset-new-veuszedit"},
+        {"DataCreate2D", "kde-dataset2d-new-veuszedit"},
+        {"DataCapture", "veusz-capture-data"},
+        {"DataFilter", "kde-filter"},
+        {"DataHistogram", "button_bar"},
+        {"DataReload", "kde-view-refresh"},
+    };
+    for (const auto& [name, iconName] : icons)
+        named(name)->setIcon(icon(QLatin1String(iconName)));
+    const char* zoomIcons[] = {"kde-zoom-in",
+                               "kde-zoom-out",
+                               "kde-zoom-1-veuszedit",
+                               "kde-zoom-width-veuszedit",
+                               "kde-zoom-height-veuszedit",
+                               "kde-zoom-page-veuszedit"};
+    for (qsizetype i = 0; i < m_zoomActions.size(); ++i)
+        m_zoomActions[i]->setIcon(icon(QLatin1String(zoomIcons[i])));
+
+    // Veusz makeMenuGroupSaved(): a button running the action last chosen
+    // from its menu (kept in menugrp_<name>)
+    auto savedGroup = [this](const QString& name, const QString& text, const QString& tip,
+                             const QString& iconName, const QList<QAction*>& actions) {
+        auto* menu = new QMenu(this);
+        menu->addActions(actions);
+        auto* group = new QAction(icon(iconName), text, this);
+        group->setObjectName(name);
+        group->setStatusTip(tip);
+        group->setToolTip(tip);
+        group->setMenu(menu);
+        const QString key = QStringLiteral("menugrp_") + name;
+        auto current = std::make_shared<QAction*>(actions.front());
+        for (QAction* a : actions)
+            if (a->objectName() == Preferences::instance().value(key).toString())
+                *current = a;
+        for (QAction* a : actions)
+            connect(a, &QAction::triggered, group, [group, a, current, key] {
+                *current = a;
+                Preferences::instance().setValue(key, a->objectName());
+                if (!a->icon().isNull())
+                    group->setIcon(a->icon());
+            });
+        connect(group, &QAction::triggered, this, [current] { (*current)->trigger(); });
+        return group;
+    };
+    for (qsizetype i = 0; i < m_zoomActions.size(); ++i)
+        m_zoomActions[i]->setObjectName(QStringLiteral("ViewZoom%1").arg(i));
+
+    auto makeToolbar = [this](const QString& title, const char* name) {
+        QToolBar* t = addToolBar(title);
+        t->setObjectName(QLatin1String(name));
+        return t;
+    };
+    // Veusz MainWindow: the main and data toolbars
+    QToolBar* mainBar = makeToolbar(tr("Main toolbar"), "MainToolbar");
+    QList<QAction*> newActions;
+    for (const char* mode : {"graph", "graph3d", "polar", "ternary"})
+        newActions << findChild<QAction*>(QStringLiteral("FileNew.") + QLatin1String(mode));
+    mainBar->addAction(savedGroup(QStringLiteral("FileNewMenu.group"), tr("New"),
+                                  tr("New document"), QStringLiteral("kde-document-new"),
+                                  newActions));
+    for (const char* n : {"FileOpen", "FileSave", "FilePrint", "FileExport"})
+        mainBar->addAction(named(n));
+    QToolBar* dataBar = makeToolbar(tr("Data toolbar"), "DataToolbar");
+    for (const char* n :
+         {"DataImport", "DataEdit", "DataCreate", "DataCapture", "DataFilter", "DataReload"})
+        dataBar->addAction(named(n));
+    // Veusz PlotWindow: the view toolbar
+    QToolBar* viewBar = makeToolbar(tr("View toolbar"), "ViewToolbar");
+    for (const char* n :
+         {"ViewPrevPage", "ViewNextPage", "ViewFullScreen", "ViewSelect", "ViewPick",
+          "ViewGraphZoom", "ViewGraphZoomOut", "ViewGraphRecenter", "ViewGraphReset"})
+        viewBar->addAction(named(n));
+    viewBar->addAction(savedGroup(QStringLiteral("ViewZoomMenu"), tr("Zoom"),
+                                  tr("Zoom functions menu"), QStringLiteral("kde-zoom-veuszedit"),
+                                  m_zoomActions));
+
+    // Veusz TreeEditDock: the insert and edit toolbars, on a row of their
+    // own
+    addToolBarBreak();
+    QToolBar* insertBar = makeToolbar(tr("Insert toolbar"), "InsertToolbar");
+    auto insertAction = [this](const QString& type) -> QAction* {
+        for (QAction* a : m_insertActions)
+            if (a->data().toString() == type)
+                return a;
+        return nullptr;
+    };
+    auto menuAction = [this, &insertAction](const QString& text, const QString& tip,
+                                            const QString& iconName, const QStringList& types) {
+        auto* menu = new QMenu(this);
+        for (const QString& t : types)
+            if (QAction* a = insertAction(t))
+                menu->addAction(a);
+        auto* a = new QAction(icon(iconName), text, this);
+        a->setStatusTip(tip);
+        a->setToolTip(tip);
+        a->setMenu(menu);
+        return a;
+    };
+    for (const char* type :
+         {"page",         "grid",        "graph",   "axismenu",   "axis3d",    "xy",
+          "nonorthpoint", "point3d",     "bar",     "histo",      "fit",       "function",
+          "nonorthfunc",  "function3d",  "boxplot", "image",      "surface3d", "contour",
+          "volume3d",     "vectorfield", "key",     "label",      "colorbar",  "polar",
+          "ternary",      "scene3d",     "graph3d", "covariance", "shapemenu"}) {
+        const QString t = QLatin1String(type);
+        if (t == QLatin1String("axismenu")) {
+            // (Veusz: clicked, an axis)
+            QAction* axis = insertAction(QStringLiteral("axis"));
+            QAction* a =
+                menuAction(tr("Axis"), tr("Add an axis to the plot"), QStringLiteral("button_axis"),
+                           {QStringLiteral("axis"), QStringLiteral("axis-broken"),
+                            QStringLiteral("axis-function")});
+            a->setObjectName(QStringLiteral("InsertAxisMenu"));
+            connect(a, &QAction::triggered, axis, &QAction::trigger);
+            a->setEnabled(axis->isEnabled());
+            connect(axis, &QAction::enabledChanged, a, &QAction::setEnabled);
+            insertBar->addAction(a);
+        } else if (t == QLatin1String("shapemenu")) {
+            QAction* a = menuAction(tr("Shape"), tr("Add a shape to the plot"),
+                                    QStringLiteral("veusz-shape-menu"),
+                                    {QStringLiteral("rect"), QStringLiteral("ellipse"),
+                                     QStringLiteral("line"), QStringLiteral("imagefile"),
+                                     QStringLiteral("svgfile"), QStringLiteral("polygon")});
+            a->setObjectName(QStringLiteral("InsertShapeMenu"));
+            insertBar->addAction(a);
+            // (Veusz slotShowShapeMenu(): clicked, the menu)
+            if (auto* b = qobject_cast<QToolButton*>(insertBar->widgetForAction(a)))
+                b->setPopupMode(QToolButton::InstantPopup);
+        } else if (QAction* a = insertAction(t)) {
+            insertBar->addAction(a);
+        }
+    }
+    QToolBar* editBar = makeToolbar(tr("Edit toolbar"), "EditToolbar");
+    editBar->addActions({m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
+
+    setToolbarIconSize(Preferences::instance().value(QStringLiteral("toolbar_size")).toInt());
 }
 
 MainWindow::~MainWindow() {
@@ -219,7 +423,8 @@ void MainWindow::createActions() {
         if (mode == QLatin1String("graph"))
             a->setShortcut(QKeySequence::New);
     }
-    file->addAction(tr("&Open..."), QKeySequence::Open, this, &MainWindow::openDialog);
+    file->addAction(tr("&Open..."), QKeySequence::Open, this, &MainWindow::openDialog)
+        ->setObjectName(QStringLiteral("FileOpen"));
     // Veusz file.filerecent (populateRecentFiles()). Filled when shown,
     // without looking for the files: Veusz checks each exists as its
     // window opens, which is slow for files on network drives (plan §3).
@@ -253,8 +458,10 @@ void MainWindow::createActions() {
     m_fileReload->setObjectName(QStringLiteral("FileReload"));
     m_fileReload->setStatusTip(tr("Reload document from saved version"));
     file->addSeparator();
-    file->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::save);
-    file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
+    file->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::save)
+        ->setObjectName(QStringLiteral("FileSave"));
+    file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs)
+        ->setObjectName(QStringLiteral("FileSaveAs"));
     file->addSeparator();
     file->addAction(tr("&Export..."), QKeySequence(tr("Ctrl+Shift+E")), this,
                     &MainWindow::exportDialog)
@@ -269,11 +476,14 @@ void MainWindow::createActions() {
     QAction* closeWindow =
         file->addAction(tr("Close Window"), QKeySequence(tr("Ctrl+W")), this, &QWidget::close);
     closeWindow->setObjectName(QStringLiteral("FileClose"));
-    file->addAction(tr("&Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
+    file->addAction(tr("&Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows)
+        ->setObjectName(QStringLiteral("FileQuit"));
 
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
     m_undo = edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] { m_doc->undo(); });
     m_redo = edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { m_doc->redo(); });
+    m_undo->setObjectName(QStringLiteral("EditUndo"));
+    m_redo->setObjectName(QStringLiteral("EditRedo"));
     edit->addSeparator();
     // Veusz TreeEditDock's widget actions (its edit toolbar and the
     // tree's context menu)
@@ -321,6 +531,7 @@ void MainWindow::createActions() {
         d.exec();
         if (m_pageView)
             m_pageView->update(); // (antialiased or not)
+        setToolbarIconSize(Preferences::instance().value(QStringLiteral("toolbar_size")).toInt());
     });
     prefs->setObjectName(QStringLiteral("EditPrefs"));
     prefs->setStatusTip(tr("Edit preferences"));
@@ -373,6 +584,8 @@ void MainWindow::createActions() {
                                  [this] { showPage(-1); });
     m_nextPage = view->addAction(tr("&Next page"), QKeySequence(tr("Ctrl+PgDown")), this,
                                  [this] { showPage(1); });
+    m_prevPage->setObjectName(QStringLiteral("ViewPrevPage"));
+    m_nextPage->setObjectName(QStringLiteral("ViewNextPage"));
     view->addSeparator();
     // Veusz view.select, view.pick, view.graphzoom, view.graphzoomout,
     // view.graphrecenter and view.graphreset (slotSelectMode()): what
@@ -447,11 +660,6 @@ void MainWindow::createActions() {
     statusBar()->addPermanentWidget(m_zoomLabel);
 
     QMenu* insert = menuBar()->addMenu(tr("&Insert"));
-    QToolBar* toolbar = addToolBar(tr("Insert"));
-    toolbar->setObjectName(QStringLiteral("InsertToolbar"));
-    const QStringList toolbarTypes = {QStringLiteral("page"),  QStringLiteral("graph"),
-                                      QStringLiteral("xy"),    QStringLiteral("function"),
-                                      QStringLiteral("label"), QStringLiteral("key")};
     for (const InsertGroup& g : insertGroups()) {
         QMenu* sub = insert->addMenu(tr(g.title));
         for (const QString& type : g.types) {
@@ -463,9 +671,8 @@ void MainWindow::createActions() {
             a->setData(type);
             a->setToolTip(t->description);
             a->setStatusTip(t->description);
+            a->setIcon(icon(QStringLiteral("button_") + type));
             m_insertActions << a;
-            if (toolbarTypes.contains(type))
-                toolbar->addAction(a);
         }
     }
 
@@ -925,9 +1132,10 @@ void MainWindow::showHistogramDialog(const QString& dataset) {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (maybeSave())
+    if (maybeSave()) {
+        saveWindowState();
         event->accept();
-    else
+    } else
         event->ignore();
 }
 

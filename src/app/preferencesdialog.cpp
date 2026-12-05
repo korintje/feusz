@@ -54,8 +54,20 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     m_antialias->setObjectName(QStringLiteral("ViewAntialias"));
     m_antialias->setToolTip(tr("Smooth the edges of lines and text on the page shown"));
     m_antialias->setChecked(prefs.value(QStringLiteral("plot_antialias")).toBool());
+    // (Veusz' sizes)
+    m_iconSize = new QComboBox(view);
+    m_iconSize->setObjectName(QStringLiteral("ToolbarIconSize"));
+    for (int size : {8, 16, 24, 32, 48, 64})
+        m_iconSize->addItem(QString::number(size), size);
+    m_iconSize->setCurrentIndex(
+        m_iconSize->findData(prefs.value(QStringLiteral("toolbar_size")).toInt()));
+    auto* sizeRow = new QHBoxLayout;
+    sizeRow->addWidget(new QLabel(tr("Toolbar icon size"), view));
+    sizeRow->addWidget(m_iconSize);
+    sizeRow->addStretch();
     auto* vl = new QVBoxLayout(view);
     vl->addWidget(m_antialias);
+    vl->addLayout(sizeRow);
     vl->addStretch();
     tabs->addTab(view, tr("View"));
 
@@ -193,6 +205,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 void PreferencesDialog::accept() {
     Preferences& prefs = Preferences::instance();
     prefs.setValue(QStringLiteral("plot_antialias"), m_antialias->isChecked());
+    if (m_iconSize->currentIndex() >= 0)
+        prefs.setValue(QStringLiteral("toolbar_size"), m_iconSize->currentData().toInt());
     prefs.setValue(QStringLiteral("dirname_usecwd"), m_docDir->checkedId() == 1);
     // (Veusz strips the templates)
     prefs.setValue(QStringLiteral("export_template_single"), m_templateSingle->text().trimmed());
