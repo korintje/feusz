@@ -38,6 +38,7 @@
 #include "reloaddialog.h"
 #include "render/style.h"
 #include "settingicons.h"
+#include "shortcutsdialog.h"
 #include "stylesheetdialog.h"
 #include "uicolors.h"
 #include "updatecheck.h"
@@ -59,6 +60,7 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QImage>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -3658,6 +3660,63 @@ private slots:
                  QStringLiteral("Remote socket closed"));
         c->finish();
         QCOMPARE(values(QStringLiteral("s")), (feusz::Column{9, 10}));
+    }
+
+    // plan §8.2: the menus' shortcuts changed in a dialog, clashes shown,
+    // kept in the preferences for later windows, and reset
+    void keyboardShortcuts() {
+        auto& prefs = feusz::Preferences::instance();
+        MainWindow w;
+        QAction* rename = w.findChild<QAction*>(QStringLiteral("EditRename"));
+        QAction* hide = w.findChild<QAction*>(QStringLiteral("EditHide"));
+        QVERIFY(rename && hide);
+        QCOMPARE(rename->shortcut(), QKeySequence(Qt::Key_F2));
+        const auto itemFor = [](feusz::app::ShortcutsDialog& d, const QString& name) {
+            auto* tree = d.findChild<QTreeWidget*>(QStringLiteral("ShortcutTree"));
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole).toString() == name)
+                    return *it;
+            return static_cast<QTreeWidgetItem*>(nullptr);
+        };
+        const QKeySequence keys(QStringLiteral("Ctrl+Shift+K"));
+        {
+            feusz::app::ShortcutsDialog d(w.menuBar(), &w);
+            auto* tree = d.findChild<QTreeWidget*>(QStringLiteral("ShortcutTree"));
+            auto* edit = d.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutEdit"));
+            QTreeWidgetItem* item = itemFor(d, QStringLiteral("EditRename"));
+            QVERIFY(item);
+            tree->setCurrentItem(item);
+            QCOMPARE(edit->keySequence(), QKeySequence(Qt::Key_F2));
+            edit->setKeySequence(keys);
+            emit edit->keySequenceChanged(keys);
+            QCOMPARE(item->text(1), keys.toString(QKeySequence::NativeText));
+            // the same for Hide: a clash shown
+            tree->setCurrentItem(itemFor(d, QStringLiteral("EditHide")));
+            emit edit->keySequenceChanged(keys);
+            auto* conflict = d.findChild<QLabel*>(QStringLiteral("ShortcutConflict"));
+            QVERIFY(conflict->text().contains(QStringLiteral("Rename")));
+            // Hide back to its default: no clash
+            d.findChild<QPushButton*>(QStringLiteral("ShortcutDefault"))->click();
+            QVERIFY(conflict->text().isEmpty());
+            d.accept();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("shortcuts")).toStringList(),
+                 QStringList{QStringLiteral("EditRename=Ctrl+Shift+K")});
+        feusz::app::ShortcutsDialog::applyShortcuts(&w);
+        QCOMPARE(rename->shortcut(), keys);
+        QCOMPARE(hide->shortcut(), QKeySequence(QStringLiteral("Ctrl+[")));
+        {
+            MainWindow w2; // (a later window)
+            QCOMPARE(w2.findChild<QAction*>(QStringLiteral("EditRename"))->shortcut(), keys);
+        }
+        {
+            feusz::app::ShortcutsDialog d(w.menuBar(), &w);
+            d.findChild<QPushButton*>(QStringLiteral("ShortcutDefaultAll"))->click();
+            d.accept();
+        }
+        QVERIFY(prefs.value(QStringLiteral("shortcuts")).toStringList().isEmpty());
+        feusz::app::ShortcutsDialog::applyShortcuts(&w);
+        QCOMPARE(rename->shortcut(), QKeySequence(Qt::Key_F2));
     }
 
     // Veusz' Colors preferences: the interface's colour scheme (applied

@@ -35,6 +35,7 @@
 #include "render/colormap.h"
 #include "render/export.h"
 #include "render/style.h"
+#include "shortcutsdialog.h"
 #include "stylesheetdialog.h"
 #include "uicolors.h"
 #include "updatecheck.h"
@@ -367,6 +368,8 @@ void MainWindow::createToolbars() {
     editBar->addActions({m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
 
     setToolbarIconSize(Preferences::instance().value(QStringLiteral("toolbar_size")).toInt());
+    // (plan §8.2) the shortcuts chosen
+    ShortcutsDialog::applyShortcuts(this);
 }
 
 MainWindow::~MainWindow() {
@@ -661,6 +664,14 @@ void MainWindow::createActions() {
         applyUndoLimits();
     });
     prefs->setObjectName(QStringLiteral("EditPrefs"));
+    // plan §8.2: changing the shortcuts
+    edit->addAction(tr("Keyboard shortcuts…"), this,
+                    [this] {
+                        ShortcutsDialog d(menuBar(), this);
+                        if (d.exec() == QDialog::Accepted)
+                            ShortcutsDialog::applyShortcuts(this);
+                    })
+        ->setObjectName(QStringLiteral("EditShortcuts"));
     prefs->setStatusTip(tr("Edit preferences"));
     // Veusz edit.custom
     QAction* custom = edit->addAction(tr("Custom definitions…"), this, [this] {
