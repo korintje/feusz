@@ -15,6 +15,8 @@
 #include <QStringList>
 #include <QVariant>
 
+#include <functional>
+
 namespace feusz {
 
 class Document;
@@ -51,9 +53,26 @@ public:
     QString WidgetType(const QString& path) const;
     QString NodeType(const QString& path) const;
     // NodeChildren(path, types='all'): types is "all", "widget",
-    // "setting" or "settings".
+    // "setting" or "settinggroup" (also "settings").
     QStringList NodeChildren(const QString& path, const QString& types = QStringLiteral("all")) const;
     QStringList GetChildren(const QString& where = QStringLiteral(".")) const;
+    // Veusz SettingType(): the setting's type name ("color", "str", ...)
+    QString SettingType(const QString& settingPath) const;
+    // Veusz ResolveReference(): the path of the setting a reference (or a
+    // link to the stylesheet) leads to, following a chain; None (invalid)
+    // if the setting has its own value
+    QVariant ResolveReference(const QString& settingPath) const;
+    // Veusz CloneWidget(): a copy of the widget and its children added to
+    // `newParent`, named `newName` if given and free; the new path
+    QString CloneWidget(const QString& path, const QString& newParent,
+                        const QString& newName = {});
+    // Veusz GetColormap(): `nvals` (red, green, blue, alpha) rows of 0..255
+    // along the colour map. Needs the provider set by the program (the
+    // maps are drawing code); see setColormapProvider().
+    QVariant GetColormap(const QString& name, bool invert = false, int nvals = 256) const;
+    using ColormapProvider =
+        std::function<QVariantList(const Document&, const QString&, bool, int)>;
+    static void setColormapProvider(ColormapProvider provider);
 
     // ---- datasets
     // SetData(name, val, symerr=None, negerr=None, poserr=None): values

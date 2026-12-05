@@ -232,7 +232,7 @@ private slots:
         ci.To(ci.Add(QStringLiteral("page")));
         ci.To(ci.Add(QStringLiteral("graph")));
         QCOMPARE(ci.NodeType(QStringLiteral("x")), QStringLiteral("widget"));
-        QCOMPARE(ci.NodeType(QStringLiteral("x/Label")), QStringLiteral("settings"));
+        QCOMPARE(ci.NodeType(QStringLiteral("x/Label")), QStringLiteral("settinggroup"));
         QCOMPARE(ci.NodeType(QStringLiteral("x/Label/color")), QStringLiteral("setting"));
         QCOMPARE(ci.NodeType(QStringLiteral("../..")), QStringLiteral("widget"));
         QVERIFY_THROWS_EXCEPTION(Error, ci.NodeType(QStringLiteral("nope")));
@@ -241,6 +241,43 @@ private slots:
         QCOMPARE(doc.findSetting(QStringLiteral("/page1/graph1/x/Label/color")),
                  doc.resolveSetting(nullptr, QStringLiteral("/page1/graph1/x/Label/color")));
         QCOMPARE(doc.findSetting(QStringLiteral("/page1/nothing")), nullptr);
+    }
+
+    // Veusz SettingType(), ResolveReference() and CloneWidget()
+    void nodeCommands() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.To(ci.Add(QStringLiteral("graph")));
+        QVERIFY(ci.NodeChildren(QStringLiteral("x"), QStringLiteral("settinggroup"))
+                    .contains(QStringLiteral("Label")));
+        QCOMPARE(ci.SettingType(QStringLiteral("x/Label/color")), QStringLiteral("color"));
+        QCOMPARE(ci.SettingType(QStringLiteral("leftMargin")), QStringLiteral("distance"));
+        QVERIFY_THROWS_EXCEPTION(Error, ci.SettingType(QStringLiteral("x")));
+        // linked to the stylesheet; then a value of its own; then a reference
+        QCOMPARE(ci.ResolveReference(QStringLiteral("x/Label/color")).toString(),
+                 QStringLiteral("/StyleSheet/axis/Label/color"));
+        ci.Set(QStringLiteral("x/Label/color"), QStringLiteral("red"));
+        QVERIFY(!ci.ResolveReference(QStringLiteral("x/Label/color")).isValid());
+        ci.SetToReference(QStringLiteral("y/Label/color"),
+                          QStringLiteral("/page1/graph1/x/Label/color"));
+        QCOMPARE(ci.ResolveReference(QStringLiteral("y/Label/color")).toString(),
+                 QStringLiteral("/page1/graph1/x/Label/color"));
+        // clones: named as asked if free, one undoable step each
+        ci.Set(QStringLiteral("leftMargin"), QStringLiteral("2cm"));
+        QCOMPARE(ci.CloneWidget(QStringLiteral("."), QStringLiteral(".."), QStringLiteral("copy")),
+                 QStringLiteral("/page1/copy"));
+        QCOMPARE(ci.Get(QStringLiteral("/page1/copy/leftMargin")).toString(),
+                 QStringLiteral("2cm"));
+        const QString again =
+            ci.CloneWidget(QStringLiteral("."), QStringLiteral(".."), QStringLiteral("copy"));
+        QVERIFY(again != QStringLiteral("/page1/copy"));
+        doc.undo();
+        QCOMPARE(ci.GetChildren(QStringLiteral("/page1")),
+                 (QStringList{QStringLiteral("graph1"), QStringLiteral("copy")}));
+        // no colour maps without the drawing code
+        CommandInterface::setColormapProvider({});
+        QVERIFY_THROWS_EXCEPTION(Error, ci.GetColormap(QStringLiteral("grey")));
     }
 
     // Veusz generateWidgetsMime() (references from Veusz 4.2.1) and

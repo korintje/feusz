@@ -112,12 +112,15 @@ bool isWidgetMimePastable(const Document& doc, Widget* parent, const QString& te
     return true;
 }
 
-QStringList pasteWidgets(Document& doc, const QString& parentPath, const QString& text, int index) {
+QStringList pasteWidgets(Document& doc, const QString& parentPath, const QString& text, int index,
+                         const QStringList& newNames) {
     const auto p = parse(text);
     if (!p)
         throw Error(QStringLiteral("The clipboard does not hold widgets"));
     QStringList created;
-    doc.beginBatch(QStringLiteral("paste widget"));
+    const bool ownBatch = !doc.isBatching();
+    if (ownBatch)
+        doc.beginBatch(QStringLiteral("paste widget"));
     try {
         Widget* parent = doc.resolveWidget(nullptr, parentPath);
         ScriptRunner runner(doc, ScriptRunner::Live{});
@@ -130,7 +133,10 @@ QStringList pasteWidgets(Document& doc, const QString& parentPath, const QString
             if (!thisParent)
                 throw Error(QStringLiteral("Cannot find suitable parent for pasting"));
             // a name in use is replaced by a new one
-            const QString name = thisParent->child(mw.name) ? QString() : mw.name;
+            const QString wanted = i < size_t(newNames.size()) && !newNames[qsizetype(i)].isEmpty()
+                                       ? newNames[qsizetype(i)]
+                                       : mw.name;
+            const QString name = thisParent->child(wanted) ? QString() : wanted;
             const QString added =
                 doc.applyOperation(std::make_unique<OperationWidgetAdd>(thisParent->path(), mw.type,
                                                                         name, false, index))
@@ -152,13 +158,16 @@ QStringList pasteWidgets(Document& doc, const QString& parentPath, const QString
             line += n;
         }
     } catch (const Error&) {
-        doc.abortBatch();
+        if (ownBatch)
+            doc.abortBatch();
         throw;
     } catch (const ScriptSyntaxError& e) {
-        doc.abortBatch();
+        if (ownBatch)
+            doc.abortBatch();
         throw Error(e.message());
     }
-    doc.endBatch();
+    if (ownBatch)
+        doc.endBatch();
     return created;
 }
 

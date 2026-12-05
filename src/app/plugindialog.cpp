@@ -7,6 +7,7 @@
 #include "core/error.h"
 #include "core/pyrepr.h"
 #include "core/simpleread.h"
+#include "core/widget.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -20,6 +21,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTimer>
 #include <QToolButton>
@@ -215,8 +217,10 @@ struct PluginDialog::Control {
     std::function<void()> refresh;
 };
 
-PluginDialog::PluginDialog(Document* doc, Info plugin, QWidget* parent)
-    : QDialog(parent), m_doc(doc), m_plugin(std::move(plugin)) {
+PluginDialog::PluginDialog(Document* doc, Info plugin, QWidget* parent, Kind kind,
+                           std::function<QString()> currentWidget)
+    : QDialog(parent), m_doc(doc), m_plugin(std::move(plugin)), m_kind(kind),
+      m_currentWidget(std::move(currentWidget)) {
     setObjectName(QStringLiteral("PluginDialog"));
     setWindowTitle(m_plugin.menu.join(QStringLiteral(": ")));
 
@@ -258,6 +262,10 @@ PluginDialog::PluginDialog(Document* doc, Info plugin, QWidget* parent)
 }
 
 PluginDialog::~PluginDialog() = default;
+
+QString PluginDialog::currentWidgetPath() const {
+    return m_currentWidget ? m_currentWidget() : QStringLiteral("/");
+}
 
 void PluginDialog::addFields() {
     // Veusz addFields(): controls set to the defaults, replacing any
@@ -322,6 +330,40 @@ void PluginDialog::addFields() {
                     w->setCurrentIndex(w->findText(pyStr(v)));
             };
             c.get = [w] { return QVariant(w->currentText()); };
+        } else if (type == QLatin1String("FieldWidget")) {
+            // Veusz _WidgetCombo: the widgets (of the types given), named
+            // indented as in the tree
+            auto* w = new QComboBox(m_fieldBox);
+            QStringList types;
+            QVariantList typeList;
+            if (pySequence(opts.value(QStringLiteral("widgettypes")), &typeList))
+                for (const QVariant& t : typeList)
+                    types << t.toString();
+            const Document* doc = m_doc;
+            c.refresh = [w, doc, types] {
+                const QString current = w->currentData().toString();
+                QSignalBlocker block(w);
+                w->clear();
+                std::function<void(const Widget*, int)> walk = [&](const Widget* wd, int level) {
+                    if (types.isEmpty() || types.contains(wd->typeName())) {
+                        w->addItem(QString(level * 2, QLatin1Char(' ')) + wd->name(), wd->path());
+                        w->setItemData(w->count() - 1, wd->path(), Qt::ToolTipRole);
+                    }
+                    for (const auto& child : wd->children())
+                        walk(child.get(), level + 1);
+                };
+                walk(doc->root(), 0);
+                w->setCurrentIndex(std::max(0, w->findData(current)));
+            };
+            c.refresh();
+            c.widget = w;
+            const QString currentPath = currentWidgetPath();
+            c.set = [w, currentPath](const QVariant& v) {
+                // (Veusz: "" for the widget selected)
+                const QString path = pyStr(v).isEmpty() ? currentPath : pyStr(v);
+                w->setCurrentIndex(std::max(0, w->findData(path)));
+            };
+            c.get = [w] { return w->currentData(); };
         } else if (type == QLatin1String("FieldDataset")) {
             auto* w = new QComboBox(m_fieldBox);
             w->setEditable(true);
@@ -406,29 +448,38 @@ void PluginDialog::addFields() {
     }
 }
 
-const std::vector<PluginDialog::Info>& PluginDialog::plugins(QString* error) {
-    static std::vector<Info> list;
-    static QString problem;
-    static bool loaded = false;
-    if (!loaded) {
+const std::vector<PluginDialog::Info>& PluginDialog::plugins(QString* error, Kind kind) {
+    struct Cache {
+        std::vector<Info> list;
+        QString problem;
+        bool loaded = false;
+    };
+    static Cache caches[2];
+    Cache& c = caches[kind == Kind::Tools ? 1 : 0];
+    if (!c.loaded) {
         if (ExpressionEvaluator* evaluator = expressionEvaluator()) {
             try {
-                list = evaluator->datasetPlugins();
-                loaded = true;
+                c.list =
+                    kind == Kind::Tools ? evaluator->toolsPlugins() : evaluator->datasetPlugins();
+                c.loaded = true;
             } catch (const Error& e) {
-                problem = e.message();
+                c.problem = e.message();
             }
         } else {
-            problem = tr("Dataset plugins need Python, which this build of Feusz does not have");
+            c.problem = kind == Kind::Tools
+                            ? tr("Tools plugins need Python, which this build of Feusz does "
+                                 "not have")
+                            : tr("Dataset plugins need Python, which this build of Feusz does "
+                                 "not have");
         }
     }
     if (error)
-        *error = problem;
-    return list;
+        *error = c.problem;
+    return c.list;
 }
 
-const PluginDialog::Info* PluginDialog::plugin(const QString& name) {
-    for (const Info& i : plugins())
+const PluginDialog::Info* PluginDialog::plugin(const QString& name, Kind kind) {
+    for (const Info& i : plugins(nullptr, kind))
         if (i.name == name)
             return &i;
     return nullptr;
@@ -452,21 +503,30 @@ bool PluginDialog::reEdit(const QString& name) {
 }
 
 QString PluginDialog::run(QWidget* window, Document& doc, const QString& plugin,
-                          const QVariantMap& fields) {
+                          const QVariantMap& fields, Kind kind) {
     // Veusz runPlugin(): the outputs evaluated before they are kept (Veusz
     // applies the operation, then validates it and undoes it on failure)
     const QString title = tr("Error in %1").arg(plugin);
     ExpressionEvaluator* evaluator = expressionEvaluator();
     if (!evaluator) {
-        QMessageBox::warning(
-            window, title,
-            tr("Dataset plugins need Python, which this build of Feusz does not have"));
+        QMessageBox::warning(window, title,
+                             tr("Plugins need Python, which this build of Feusz does not have"));
         return {};
     }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     struct Restore {
         ~Restore() { QApplication::restoreOverrideCursor(); }
     } restore;
+    if (kind == Kind::Tools) {
+        // Veusz OperationToolsPlugin: one undoable step, undone on a problem
+        try {
+            evaluator->toolsPlugin(doc, plugin, fields);
+            return tr("Done");
+        } catch (const Error& e) {
+            QMessageBox::warning(window, title, e.message());
+        }
+        return {};
+    }
     try {
         QStringList log;
         const auto result = evaluator->datasetPlugin(doc, plugin, fields, true, log);
@@ -489,6 +549,8 @@ QString PluginDialog::run(QWidget* window, Document& doc, const QString& plugin,
 void PluginDialog::apply() {
     // Veusz slotApply()
     QVariantMap fields;
+    if (m_kind == Kind::Tools)
+        fields.insert(QStringLiteral("currentwidget"), currentWidgetPath());
     try {
         for (const Control& c : m_controls)
             fields.insert(c.field.name, c.get());
@@ -496,7 +558,7 @@ void PluginDialog::apply() {
         QMessageBox::warning(this, tr("Error in %1").arg(m_plugin.name), e.message());
         return;
     }
-    m_status->setText(run(this, *m_doc, m_plugin.name, fields));
+    m_status->setText(run(this, *m_doc, m_plugin.name, fields, m_kind));
     QTimer::singleShot(3000, m_status, &QLabel::clear);
 }
 

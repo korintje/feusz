@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QImage>
 #include <QString>
+#include <QVariantList>
 
 #include <array>
 #include <vector>
@@ -37,5 +38,13 @@ QColor colorOfFraction(double fraction, const ColorMap& cmap);
 // max swapped reverse the map; `transparency` 0..100 scales alpha)
 ColorMap transparentColorMap(ColorMap cmap, double transparency);
 ColorMap orderedColorMap(ColorMap cmap, double& minval, double& maxval);
+
+// Veusz utils.getColormapArray(): `nvals` (red, green, blue, alpha) rows
+// along the map from 0 to 1, as lists of 0..255
+QVariantList colormapArray(const Document& doc, const QString& name, bool invert, int nvals);
+
+// Gives the command interface's GetColormap() these maps (call once at
+// start-up)
+void installColormapProvider();
 
 } // namespace feusz::render
