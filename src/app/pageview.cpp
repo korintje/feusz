@@ -909,6 +909,51 @@ void PageView::applyKey(const render::KeyBox& key, const QRectF& moved) {
     }
 }
 
+bool PageView::nudgeSelected(QPointF d) {
+    if (m_selected.isEmpty())
+        return false;
+    // (copies: the document's changes rebuild the boxes)
+    std::vector<render::ShapeBox> shapes;
+    std::vector<render::LineBox> lines;
+    std::vector<render::LabelBox> labels;
+    std::optional<render::KeyBox> key;
+    std::optional<render::MarginBox> margins;
+    for (const render::ShapeBox& b : m_shapes)
+        if (b.path == m_selected)
+            shapes.push_back(b);
+    for (const render::LineBox& b : m_lines)
+        if (b.path == m_selected)
+            lines.push_back(b);
+    for (const render::LabelBox& b : m_labels)
+        if (b.path == m_selected)
+            labels.push_back(b);
+    for (const render::KeyBox& b : m_keys)
+        if (b.path == m_selected)
+            key = b;
+    if (const render::MarginBox* b = selectedBox(); b && !b->page)
+        margins = *b;
+    if (shapes.empty() && lines.empty() && labels.empty() && !key && !margins)
+        return false;
+    m_doc->beginBatch(tr("move widget"));
+    for (render::ShapeBox s : shapes) {
+        s.center += d;
+        applyShape(s);
+    }
+    for (render::LineBox l : lines) {
+        l.p1 += d;
+        l.p2 += d;
+        applyLine(l);
+    }
+    for (const render::LabelBox& l : labels)
+        applyLabel(l, l.cross + d);
+    if (key)
+        applyKey(*key, key->bounds.translated(d));
+    if (shapes.empty() && lines.empty() && labels.empty() && !key && margins)
+        applyMargins(*margins, margins->bounds.translated(d));
+    m_doc->endBatch();
+    return true;
+}
+
 void PageView::applyShape(const render::ShapeBox& moved) {
     // Veusz updateControlItem(): the position, size as fractions of the
     // parent's, and angle (not rounded); in lists cycled when drawing, the
@@ -1176,8 +1221,22 @@ void PageView::setPicked(const render::PickInfo& info) {
 void PageView::keyPressEvent(QKeyEvent* event) {
     // Veusz keyPressEvent(): the arrow keys move the picker, if shown
     const int k = event->key();
-    if (!m_pick ||
-        (k != Qt::Key_Left && k != Qt::Key_Right && k != Qt::Key_Up && k != Qt::Key_Down))
+    const bool arrow =
+        k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Up || k == Qt::Key_Down;
+    if (arrow && !m_pick && m_clickMode == ClickMode::Select && m_drag < 0) {
+        // otherwise (plan §8.2) they move what is selected: a pixel, or
+        // ten with Shift
+        const double step = (event->modifiers() & Qt::ShiftModifier ? 10.0 : 1.0) / scale();
+        const QPointF d = k == Qt::Key_Left    ? QPointF(-step, 0)
+                          : k == Qt::Key_Right ? QPointF(step, 0)
+                          : k == Qt::Key_Up    ? QPointF(0, -step)
+                                               : QPointF(0, step);
+        if (nudgeSelected(d)) {
+            event->accept();
+            return;
+        }
+    }
+    if (!m_pick || !arrow)
         return QWidget::keyPressEvent(event);
     event->accept();
     if (k == Qt::Key_Left || k == Qt::Key_Right) {
