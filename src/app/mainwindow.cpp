@@ -928,6 +928,14 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
                 else
                     selectPath(path);
             });
+    connect(m_pageView, &PageView::widgetsBanded, this,
+            [this](const QStringList& paths, Qt::KeyboardModifiers modifiers) {
+                // (as clicks: Shift or Ctrl add them to the selection)
+                const bool add = modifiers & (Qt::ShiftModifier | Qt::ControlModifier);
+                for (qsizetype i = 0; i < paths.size(); ++i)
+                    selectWidget(paths[i],
+                                 add || i > 0 ? QStringLiteral("add") : QStringLiteral("new"));
+            });
     connect(m_pageView, &PageView::pointPicked, this, &MainWindow::showPicked);
     connect(m_pageView, &PageView::axisValuesChanged, this, [this](const QString& text) {
         m_axisValuesLabel->setText(text.isEmpty() ? tr("No position") : text);

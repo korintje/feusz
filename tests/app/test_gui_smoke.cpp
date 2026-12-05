@@ -2469,6 +2469,73 @@ private slots:
         QVERIFY(!QApplication::overrideCursor());
     }
 
+    // plan §8.2: shapes chosen inside their outlines, Alt+click for the
+    // widgets below, and a rectangle dragged to choose those in it
+    void pageSelection() {
+        MainWindow w;
+        w.resize(800, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("rect"));
+        ci.Set(QStringLiteral("rect1/xPos"), QVariantList{0.5});
+        ci.Set(QStringLiteral("rect1/yPos"), QVariantList{0.5});
+        ci.Set(QStringLiteral("rect1/width"), QVariantList{0.2});
+        ci.Set(QStringLiteral("rect1/height"), QVariantList{0.2});
+        ci.Set(QStringLiteral("rect1/Fill/hide"), true);
+        // (first among the page's children: drawn last, on top, as in Veusz)
+        ci.MoveWidget(QStringLiteral("rect1"), QStringLiteral("/page1"), 0);
+        auto* view = w.findChild<PageView*>();
+        QTRY_VERIFY(!view->widgetsAtPos(view->viewPos({0, 0}) + QPointF(1, 1)).isEmpty() ||
+                    view->pagePath() == QStringLiteral("/page1"));
+        // the middle of the page: inside the (unfilled) rectangle, over
+        // the graph
+        const QRectF page = view->pageRect();
+        const QPointF mid = page.center();
+        QTRY_COMPARE(view->widgetAtPos(mid), QStringLiteral("/page1/rect1"));
+        const QStringList all = view->widgetsAtPos(mid);
+        QCOMPARE(all.front(), QStringLiteral("/page1/rect1"));
+        QVERIFY(all.contains(QStringLiteral("/page1/graph1")));
+        // Alt+click: each one below in turn, then the page, then round
+        w.selectWidget(QStringLiteral("/page1/rect1"), QStringLiteral("new"));
+        QStringList seen{view->selectedPath()};
+        for (int i = 0; i < all.size() + 1; ++i) {
+            QTest::mouseClick(view, Qt::LeftButton, Qt::AltModifier, mid.toPoint());
+            QTRY_VERIFY(view->selectedPath() != seen.back());
+            seen << view->selectedPath();
+        }
+        QCOMPARE(seen[1], all.value(1));
+        QVERIFY(seen.contains(QStringLiteral("/page1")));
+        QCOMPARE(seen.back(), QStringLiteral("/page1/rect1"));
+
+        // a rectangle dragged round the shape chooses it alone
+        w.selectWidget(QStringLiteral("/page1"), QStringLiteral("new"));
+        QSignalSpy banded(view, &PageView::widgetsBanded);
+        const QPointF from = page.topLeft() + QPointF(page.width() * 0.35, page.height() * 0.35);
+        const QPointF to = page.topLeft() + QPointF(page.width() * 0.65, page.height() * 0.65);
+        QTest::mousePress(view, Qt::LeftButton, {}, from.toPoint());
+        QMouseEvent move(QEvent::MouseMove, to, view->mapToGlobal(to), Qt::NoButton, Qt::LeftButton,
+                         {});
+        QApplication::sendEvent(view, &move);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, to.toPoint());
+        QCOMPARE(banded.size(), 1);
+        QCOMPARE(banded[0][0].toStringList(), QStringList{QStringLiteral("/page1/rect1")});
+        QTRY_COMPARE(view->selectedPath(), QStringLiteral("/page1/rect1"));
+        // round the whole graph: the graph, not its parts
+        const QPointF corner = page.bottomRight() + QPointF(5, 5);
+        QTest::mousePress(view, Qt::LeftButton, {}, (page.topLeft() - QPointF(5, 5)).toPoint());
+        QMouseEvent move2(QEvent::MouseMove, corner, view->mapToGlobal(corner), Qt::NoButton,
+                          Qt::LeftButton, {});
+        QApplication::sendEvent(view, &move2);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, corner.toPoint());
+        QCOMPARE(banded.size(), 2);
+        const QStringList inPage = banded[1][0].toStringList();
+        // (the page's widgets, not their parts)
+        QCOMPARE(inPage,
+                 (QStringList{QStringLiteral("/page1/graph1"), QStringLiteral("/page1/rect1")}));
+    }
+
     // Veusz WidgetTreeModel / WidgetTreeView: widgets dragged in the tree
     // are moved (copied with Ctrl, or from another document) into a widget
     // that holds them directly
