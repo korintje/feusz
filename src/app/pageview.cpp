@@ -1198,13 +1198,13 @@ void PageView::applyShape(const render::ShapeBox& moved) {
     // Veusz updateControlItem(): the position, size as fractions of the
     // parent's, and angle (not rounded); in lists cycled when drawing, the
     // last value stands for later positions
-    const QPointF pos = moved.position(moved.center);
-    const std::pair<const char*, double> values[] = {
-        {"xPos", pos.x()},
-        {"yPos", pos.y()},
-        {"width", std::abs(moved.size.width() / moved.posn.width())},
-        {"height", std::abs(moved.size.height() / moved.posn.height())},
-        {"rotate", moved.angle}};
+    // (Feusz sizeMode axes: the size as spans of the axes)
+    const std::array<double, 4> box = moved.values();
+    const std::pair<const char*, double> values[] = {{"xPos", box[0]},
+                                                     {"yPos", box[1]},
+                                                     {"width", box[2]},
+                                                     {"height", box[3]},
+                                                     {"rotate", moved.angle}};
     try {
         auto op = std::make_unique<OperationMultiple>(tr("adjust shape"));
         for (const auto& [name, v] : values) {

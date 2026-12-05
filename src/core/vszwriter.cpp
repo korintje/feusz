@@ -26,7 +26,9 @@ QString settingSaveText(const Setting& s, const QString& rootname, bool saveAll)
     // are never written.
     if (sp.isBackwardCompat() || sp.readonly)
         return {};
-    if (!saveAll && s.isDefault())
+    // (Feusz' own settings at their defaults never: Veusz could not read
+    // them)
+    if ((!saveAll || sp.feuszOnly) && s.isDefault())
         return {};
 
     const QString path = rootname + sp.name;

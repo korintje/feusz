@@ -15,6 +15,7 @@ add_library(feusz_render STATIC
     colormap.h colormap.cpp colormaps.inc
     data2d.h data2d.cpp
     image.h image.cpp
+    picture.h picture.cpp
     colorbar.h colorbar.cpp
     markers.h markers.cpp markershapes.inc
     barplot.h barplot.cpp
@@ -52,5 +53,5 @@ add_library(feusz_render STATIC
 )
 add_library(Feusz::render ALIAS feusz_render)
 target_include_directories(feusz_render PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
-target_link_libraries(feusz_render PUBLIC Feusz::core Qt6::Gui)
+target_link_libraries(feusz_render PUBLIC Feusz::core Qt6::Gui Qt6::Svg)
 feusz_set_warnings(feusz_render)
