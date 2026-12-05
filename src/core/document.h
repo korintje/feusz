@@ -146,6 +146,9 @@ signals:
     void changeAborted();
     // Emitted when undo/redo availability or descriptions change.
     void historyChanged();
+    // Emitted when setTrusted() changes whether the document is trusted
+    // (Veusz sigSecuritySet).
+    void trustChanged(bool trusted);
 
 private:
     void markChanged();
