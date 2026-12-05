@@ -14,6 +14,7 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
@@ -24,18 +25,22 @@
 #include <QHeaderView>
 #include <QIcon>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPixmap>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTextDocument>
+#include <QTextEdit>
 #include <QToolButton>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace feusz::app {
 
@@ -332,8 +337,14 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
         return spin;
     }
 
-    if (sp.cls == QLatin1String("Dataset") || sp.cls == QLatin1String("DatasetExtended") ||
-        sp.cls == QLatin1String("DatasetOrStr"))
+    if (sp.cls == QLatin1String("DatasetOrStr")) {
+        // Veusz controls DatasetOrString: a dataset, or text in a larger
+        // editor
+        QComboBox* combo = textCombo(path, datasetNames(sp), text);
+        return withTextBox(path, combo, [combo] { return combo->currentText(); }, sp.readonly);
+    }
+
+    if (sp.cls == QLatin1String("Dataset") || sp.cls == QLatin1String("DatasetExtended"))
         return textCombo(path, datasetNames(sp), text);
 
     if (sp.cls == QLatin1String("Axis"))
@@ -350,6 +361,9 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
         }
         return textCombo(path, names, text);
     }
+
+    if (sp.cls == QLatin1String("Str"))
+        return stringEditor(path, sp, text);
 
     if (sp.cls == QLatin1String("ImageFilename") || sp.cls == QLatin1String("SVGFilename") ||
         sp.cls == QLatin1String("Filename"))
@@ -495,6 +509,108 @@ QWidget* PropertyEditor::sliderEditor(const QString& path, const SettingSpec& sp
             commit(path, edit->text());
     });
     return box;
+}
+
+namespace {
+
+// Veusz controls _EditBox: a popup editor for long text; Return keeps the
+// text, Escape the original, a click outside closes it (keeping it)
+class TextPopup : public QTextEdit {
+public:
+    TextPopup(const QString& text, bool readOnly, QWidget* parent,
+              std::function<void(const QString&)> closing)
+        : QTextEdit(parent), m_orig(text), m_closing(std::move(closing)) {
+        setObjectName(QStringLiteral("TextPopup"));
+        setWindowFlags(Qt::Popup);
+        setAttribute(Qt::WA_DeleteOnClose);
+        setPlainText(text);
+        moveCursor(QTextCursor::End);
+        setReadOnly(readOnly);
+        const int h = fontMetrics().height();
+        resize(h * 40, h * 3);
+        // (Veusz positionFloatingPopup(): below the button, on the screen)
+        if (parent) {
+            QPoint p =
+                parent->mapToGlobal(QPoint(parent->width(), parent->height())) - QPoint(width(), 0);
+            if (const QScreen* screen = parent->screen()) {
+                const QRect avail = screen->availableGeometry();
+                p.setX(std::clamp(p.x(), avail.left(),
+                                  std::max(avail.left(), avail.right() - width())));
+                p.setY(std::clamp(p.y(), avail.top(),
+                                  std::max(avail.top(), avail.bottom() - height())));
+            }
+            move(p);
+        }
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape) {
+            setPlainText(m_orig);
+            close();
+            return;
+        }
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            close();
+            return;
+        }
+        QTextEdit::keyPressEvent(event);
+    }
+    void closeEvent(QCloseEvent* event) override {
+        // (Veusz: one line)
+        if (m_closing)
+            m_closing(toPlainText().remove(QLatin1Char('\n')));
+        m_closing = nullptr;
+        event->accept();
+    }
+
+private:
+    QString m_orig;
+    std::function<void(const QString&)> m_closing;
+};
+
+} // namespace
+
+QWidget* PropertyEditor::stringEditor(const QString& path, const SettingSpec& sp,
+                                      const QString& text) {
+    // Veusz controls String: the text, and a button for a larger editor
+    auto* edit = new QLineEdit(text);
+    edit->setFrame(false);
+    edit->setReadOnly(sp.readonly);
+    connect(edit, &QLineEdit::editingFinished, this, [this, path, edit] {
+        if (edit->isModified())
+            commit(path, edit->text());
+    });
+    return withTextBox(path, edit, [edit] { return edit->text(); }, sp.readonly);
+}
+
+QWidget* PropertyEditor::withTextBox(const QString& path, QWidget* editor,
+                                     std::function<QString()> current, bool readOnly) {
+    // Veusz DotDotButton and _EditBox
+    auto* cell = new QWidget;
+    auto* more = new QToolButton;
+    more->setObjectName(QStringLiteral("EditTextButton"));
+    more->setText(QStringLiteral("…"));
+    more->setToolTip(tr("Edit text"));
+    more->setAutoRaise(true);
+    connect(more, &QToolButton::clicked, this, [this, path, current, more, readOnly] {
+        const QString before = current();
+        auto* popup =
+            new TextPopup(before, readOnly, more, [this, path, before, readOnly](const QString& t) {
+                // (Veusz boxClosing())
+                if (!readOnly && t != before)
+                    commit(path, t);
+            });
+        popup->show();
+        popup->setFocus();
+    });
+    auto* layout = new QHBoxLayout(cell);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(editor, 1);
+    layout->addWidget(more);
+    cell->setProperty("valueEditor", QVariant::fromValue<QWidget*>(editor));
+    return cell;
 }
 
 QWidget* PropertyEditor::filenameEditor(const QString& path, const SettingSpec& sp,
