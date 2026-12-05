@@ -26,6 +26,7 @@
 #include "filterdialog.h"
 #include "fullscreenview.h"
 #include "histodatadialog.h"
+#include "historyview.h"
 #include "icons.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
@@ -1439,6 +1440,40 @@ private slots:
     // Veusz PluginDialog: the Operations menu; a plugin run from its
     // dialog; bad fields and plugin errors reported; list fields; plugin
     // datasets re-edited
+    // the undo history panel (plan §8.2): choosing a step undoes or redoes
+    // back to it
+    void historyPanel() {
+        MainWindow w;
+        auto* dock = w.findChild<QDockWidget*>(QStringLiteral("HistoryDock"));
+        QVERIFY(dock);
+        QVERIFY(dock->isHidden());
+        auto* view = dock->findChild<feusz::app::HistoryView*>();
+        QVERIFY(view);
+        feusz::Document& doc = *w.document();
+        doc.clearHistory();
+        QCOMPARE(view->count(), 1);
+        feusz::CommandInterface ci(doc);
+        ci.Set(QStringLiteral("/page1/width"), QStringLiteral("10cm"));
+        ci.Set(QStringLiteral("/page1/width"), QStringLiteral("11cm"));
+        ci.Set(QStringLiteral("/page1/width"), QStringLiteral("12cm"));
+        QCOMPARE(view->count(), 4);
+        QCOMPARE(view->currentRow(), 3);
+        const auto width = [&] { return ci.Get(QStringLiteral("/page1/width")).toString(); };
+        view->setCurrentRow(1);
+        QCOMPARE(width(), QStringLiteral("10cm"));
+        QCOMPARE(view->count(), 4);
+        QCOMPARE(view->currentRow(), 1);
+        QVERIFY(view->item(3)->foreground() != view->item(1)->foreground());
+        view->setCurrentRow(3);
+        QCOMPARE(width(), QStringLiteral("12cm"));
+        view->setCurrentRow(0);
+        QVERIFY(!doc.canUndo());
+        // a new step forgets those undone
+        ci.Set(QStringLiteral("/page1/width"), QStringLiteral("9cm"));
+        QCOMPARE(view->count(), 2);
+        QCOMPARE(view->currentRow(), 1);
+    }
+
     // Veusz Tools menu: the tools plugins (plugins/toolsplugin.py)
     void toolsPlugins() {
         MainWindow w;

@@ -75,6 +75,10 @@ public:
     bool canRedo() const { return !m_redo.empty(); }
     QString undoDescription() const;
     QString redoDescription() const;
+    // All the steps: those to undo (the oldest first) and those to redo
+    // (the next first)
+    QStringList undoDescriptions() const;
+    QStringList redoDescriptions() const;
     void undo();
     void redo();
     void clearHistory();
