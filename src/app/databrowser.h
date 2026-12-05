@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QWidget>
 
+class QMenu;
 class QTreeWidget;
 
 namespace feusz {
@@ -33,12 +34,23 @@ public:
     // checked datasets that exist; checks kept while the list is rebuilt
     QStringList checkedNames() const;
     void setCheckedNames(const QStringList& names);
+    // Veusz showContextMenu(): the menu for the selected datasets (the
+    // caller owns it; null if none is selected)
+    QMenu* createContextMenu();
+    // Veusz getMenuUseAs(): the dataset settings in the document that
+    // dataset `name` could be used in (their paths, the style sheet's left
+    // out)
+    QStringList useAsPaths(const QString& name) const;
 
 signals:
     void errorMessage(const QString& message);
     // The selected datasets changed (not emitted while the list is
     // rebuilt after a change to the document, unless the selection did)
     void selectedChanged(const QStringList& names);
+    // Veusz _edit() and _edit_data(): dataset `name` to make again in the
+    // dialog that made it, or to edit in the data editor
+    void editRequested(const QString& name);
+    void editDataRequested(const QString& name);
 
 private:
     void rebuild();

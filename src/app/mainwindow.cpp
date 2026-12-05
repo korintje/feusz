@@ -424,6 +424,9 @@ void MainWindow::createDocks() {
     dataDock->setWidget(m_data);
     addDockWidget(Qt::RightDockWidgetArea, dataDock);
     connect(m_data, &DataBrowser::errorMessage, this, &MainWindow::showError);
+    connect(m_data, &DataBrowser::editRequested, this, &MainWindow::recreateDataset);
+    connect(m_data, &DataBrowser::editDataRequested, this,
+            [this](const QString& name) { showDataEditDialog(name); });
 
 #ifdef FEUSZ_WITH_PYTHON
     // Veusz' console window: hidden at first

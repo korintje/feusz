@@ -187,6 +187,29 @@ private slots:
         QCOMPARE(readTextFile(dat), QStringLiteral("1 2\n3 x\n"));
     }
 
+    // Veusz OperationDataUntag: the tag taken off those that have it;
+    // undone, put back on just those
+    void untag() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0});
+        ci.SetData(QStringLiteral("b"), QVariantList{2.0});
+        const QStringList both{QStringLiteral("a"), QStringLiteral("b")};
+        doc.applyOperation(std::make_unique<OperationDataTag>(QStringLiteral("t"),
+                                                              QStringList{QStringLiteral("a")}));
+        doc.applyOperation(std::make_unique<OperationDataTag>(QStringLiteral("u"), both));
+        doc.applyOperation(std::make_unique<OperationDataUntag>(QStringLiteral("t"), both));
+        QCOMPARE(doc.datasets().at(QStringLiteral("a")).tags, QStringList{QStringLiteral("u")});
+        QCOMPARE(doc.undoDescription(), QStringLiteral("remove dataset tags"));
+        doc.undo();
+        QCOMPARE(doc.datasets().at(QStringLiteral("a")).tags,
+                 (QStringList{QStringLiteral("t"), QStringLiteral("u")}));
+        QCOMPARE(doc.datasets().at(QStringLiteral("b")).tags, QStringList{QStringLiteral("u")});
+        QVERIFY_THROWS_EXCEPTION(feusz::Error,
+                                 doc.applyOperation(std::make_unique<OperationDataUntag>(
+                                     QStringLiteral("t"), QStringList{QStringLiteral("none")})));
+    }
+
     // Veusz Document.reloadLinkedDatasets(): linked datasets read again
     // with their tags; unlinked datasets with the same names kept;
     // conversion errors counted; one undo step; a missing file reported
