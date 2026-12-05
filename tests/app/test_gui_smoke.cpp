@@ -1902,8 +1902,9 @@ private slots:
     }
 
     // Veusz DatasetBrowser.datasetContextMenu(): Edit (made again) or
-    // Edit data, Delete, Unlink, Tags and Use as
+    // Edit data, Delete, Unlink, Tags, Copy, Use as and Paste
     void dataNavigatorMenu() {
+        QApplication::clipboard()->clear();
         MainWindow w;
         feusz::CommandInterface ci(*w.document());
         ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0});
@@ -1931,7 +1932,8 @@ private slots:
         std::unique_ptr<QMenu> menu(browser->createContextMenu());
         QCOMPARE(texts(menu.get()),
                  QStringList({QStringLiteral("Edit data"), QStringLiteral("Delete"),
-                              QStringLiteral("Tags"), QStringLiteral("Use as")}));
+                              QStringLiteral("Tags"), QStringLiteral("Copy"),
+                              QStringLiteral("Use as")}));
         QSignalSpy editData(browser, &DataBrowser::editDataRequested);
         find(menu.get(), QStringLiteral("Edit data"))->trigger();
         QCOMPARE(editData.size(), 1);
@@ -1978,9 +1980,20 @@ private slots:
         QVERIFY(w.document()->datasets().at(QStringLiteral("a")).tags.isEmpty());
         QCOMPARE(w.document()->undoDescription(), QStringLiteral("remove dataset tags"));
 
-        // both deleted
+        // copied: their values as text, and pasted back after deleting
+        find(menu.get(), QStringLiteral("Copy"))->trigger();
+        const QMimeData* clip = QApplication::clipboard()->mimeData();
+        QVERIFY(clip->hasFormat(QStringLiteral("text/x-vnd.veusz-data-1")));
+        QCOMPARE(clip->text(), QStringLiteral("1\n2\n\n0\n1\n"));
         find(menu.get(), QStringLiteral("Delete"))->trigger();
         QVERIFY(w.document()->datasets().empty());
+        menu.reset(browser->createContextMenu()); // (none selected: Paste)
+        QVERIFY(menu);
+        QCOMPARE(texts(menu.get()), QStringList{QStringLiteral("Paste")});
+        menu->actions().front()->trigger();
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("paste data"));
+        QCOMPARE(w.document()->datasets().size(), size_t(2));
+        QApplication::clipboard()->clear();
     }
 
     // Veusz DatasetBrowser: datasets grouped by file (the default), type,
@@ -2202,7 +2215,7 @@ private slots:
 
         // copied together; deleted together, in one step
         w.findChild<QAction*>(QStringLiteral("EditCopy"))->trigger();
-        const QByteArray copied = QGuiApplication::clipboard()->mimeData()->data(
+        const QByteArray copied = QApplication::clipboard()->mimeData()->data(
             QStringLiteral("text/x-vnd.veusz-widget-3"));
         QVERIFY2(copied.startsWith("2\n") && copied.contains("'/page1/graph1/xy2'"),
                  copied.constData());
@@ -2405,7 +2418,7 @@ private slots:
         prefs.setValue(QStringLiteral("export_DPI"), 50);
         MainWindow w;
         w.findChild<QAction*>(QStringLiteral("EditCopyAsImage"))->trigger();
-        const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+        const QMimeData* mime = QApplication::clipboard()->mimeData();
         QVERIFY(mime);
         QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
         QImage png;
