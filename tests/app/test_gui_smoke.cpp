@@ -2160,6 +2160,52 @@ private slots:
         key->setModified(true);
         emit key->editingFinished();
         QTRY_COMPARE(value(QStringLiteral("keys")), QStringLiteral("first"));
+
+        // Veusz LineSet and FillSet: a row for each line or fill
+        auto lines = [&] {
+            QVariantList rows;
+            feusz::pySequence(
+                w.document()
+                    ->resolveSetting(nullptr, QStringLiteral("/page1/graph1/bar1/BarLine/lines"))
+                    ->value(),
+                &rows);
+            QStringList out;
+            for (const QVariant& r : rows) {
+                QVariantList f;
+                feusz::pySequence(r, &f);
+                out << QStringLiteral("%1 %2 %3 %4")
+                           .arg(f[0].toString(), f[1].toString(), f[2].toString())
+                           .arg(f[3].toBool() ? QStringLiteral("true") : QStringLiteral("false"));
+            }
+            return out.join(u';');
+        };
+        QCOMPARE(lines(), QStringLiteral("solid 0.5pt black false"));
+        cell = cellFor(QStringLiteral("BarLine/lines"));
+        cell->findChild<QPushButton*>(QStringLiteral("SetAdd"))->click();
+        QTRY_COMPARE(lines(), QStringLiteral("solid 0.5pt black false;solid 0.5pt black false"));
+        cell = cellFor(QStringLiteral("BarLine/lines"));
+        auto* style = cell->findChildren<QComboBox*>(QStringLiteral("SetStyle"))[1];
+        const int dashed = style->findData(QStringLiteral("dashed"));
+        QVERIFY(dashed >= 0);
+        style->setCurrentIndex(dashed);
+        emit style->activated(dashed);
+        QTRY_COMPARE(lines(), QStringLiteral("solid 0.5pt black false;dashed 0.5pt black false"));
+        cell = cellFor(QStringLiteral("BarLine/lines"));
+        auto* width = cell->findChildren<QLineEdit*>(QStringLiteral("SetWidth"))[0];
+        width->setText(QStringLiteral("2pt"));
+        width->setModified(true);
+        emit width->editingFinished();
+        QTRY_COMPARE(lines(), QStringLiteral("solid 2pt black false;dashed 0.5pt black false"));
+        cell = cellFor(QStringLiteral("BarLine/lines"));
+        cell->findChildren<QCheckBox*>(QStringLiteral("SetHide"))[1]->setChecked(true);
+        QTRY_COMPARE(lines(), QStringLiteral("solid 2pt black false;dashed 0.5pt black true"));
+        cell = cellFor(QStringLiteral("BarLine/lines"));
+        cell->findChild<QPushButton*>(QStringLiteral("SetDelete"))->click();
+        QTRY_COMPARE(lines(), QStringLiteral("solid 2pt black false"));
+        // fills: their styles named
+        cell = cellFor(QStringLiteral("BarFill/fills"));
+        style = cell->findChild<QComboBox*>(QStringLiteral("SetStyle"));
+        QVERIFY(style->findText(QStringLiteral("forward diagonals")) >= 0);
     }
 
     // Veusz PlotWindow scrolltimer: a click selects when let go; held

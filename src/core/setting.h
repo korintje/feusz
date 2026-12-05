@@ -145,4 +145,11 @@ private:
     std::vector<std::unique_ptr<SettingNode>> m_children;
 };
 
+// The values of a choice setting class (Veusz LineStyle._linestyles,
+// utils.extfillstyles, ...), from the spec; empty if not a choice
+const QVariantList& settingClassChoices(const QString& cls);
+
+// Veusz Distance.isDist(): whether `text` is a distance ("1pt", "2cm", ...)
+bool isDistance(const QString& text);
+
 } // namespace feusz

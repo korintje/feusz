@@ -209,6 +209,10 @@ bool isDistanceText(const QVariant& v) {
 
 } // namespace
 
+const QVariantList& settingClassChoices(const QString& cls) { return choicesOfClass(cls); }
+
+bool isDistance(const QString& text) { return distanceRe().match(text).hasMatch(); }
+
 // Mirrors the normalize() methods of the Veusz setting classes
 // (veusz/setting/setting.py); classes without one accept any value.
 QVariant Setting::normalize(const QVariant& v) const {
