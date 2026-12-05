@@ -2273,6 +2273,16 @@ private slots:
         const QString text = d.findChild<QLabel*>(QStringLiteral("AboutText"))->text();
         QVERIFY(text.contains(QLatin1String("Feusz 0.0.1")));
         QVERIFY(text.contains(QLatin1String("Jeremy Sanders")));
+        // Feusz' (provisional) icon, drawn
+        const QPixmap logo = d.findChild<QLabel*>(QStringLiteral("AboutLogo"))->pixmap();
+        QCOMPARE(logo.size(), QSize(64, 64));
+        const QImage image = logo.toImage();
+        int painted = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                painted += qAlpha(image.pixel(x, y)) > 0;
+        QVERIFY(painted > 64 * 64 / 2);
+        QVERIFY(!feusz::app::appIcon().isNull());
         QVERIFY(feusz::app::AboutDialog::licenseText().contains(
             QLatin1String("GNU GENERAL PUBLIC LICENSE")));
         const QString versions = feusz::app::AboutDialog::softwareVersions();

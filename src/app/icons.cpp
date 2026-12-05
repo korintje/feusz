@@ -17,4 +17,9 @@ QIcon icon(const QString& name) {
     return icon;
 }
 
+QIcon appIcon() {
+    static const QIcon icon(QStringLiteral(":/appicon/feusz.svg"));
+    return icon;
+}
+
 } // namespace feusz::app
