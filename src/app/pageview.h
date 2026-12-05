@@ -117,6 +117,16 @@ public:
     // 0 to 3 as SceneBox::rotate()) along its top left
     std::optional<render::SceneBox> sceneBox() const;
     QRectF sceneControl(int mode) const;
+    // plan §8.2: the selected scene's rotation set to `angles` (degrees
+    // about x, y and z) as one step, and the views offered for it
+    void setSceneRotation(const std::array<double, 3>& angles, const QString& description);
+    struct SceneView {
+        const char* name;
+        std::array<double, 3> angles;
+    };
+    static const std::vector<SceneView>& sceneViews();
+    // plan §8.2: the selected scene zoomed by `factor` (its size set)
+    void zoomScene(double factor);
 
     // How the page's size follows the view's
     enum class Fit { None, Page, Width, Height };
@@ -247,6 +257,9 @@ private:
     render::AxisBox m_dragAxis; // the axis so far
     std::vector<render::SceneBox> m_scenes;
     render::SceneBox m_dragScene; // the scene so far
+    // dragging inside the scene (plan §8.2), not by a control: a click if
+    // not rotated
+    bool m_sceneInterior = false;
     QPointF m_lastPos;            // (view) the mouse when last moved
     int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
     render::ShapeBox m_dragShape; // the shape so far
