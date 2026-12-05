@@ -51,6 +51,10 @@ public:
 
     // Path of the widget being edited ("" for none).
     void setWidgetPath(const QString& path);
+    // Several widgets edited together (Veusz SettingsProxyMulti): the
+    // settings and groups all of them have, shown as the first has them;
+    // a change is made to each (one undo step, "change settings").
+    void setWidgetPaths(const QStringList& paths);
     // Edit only the settings group `group` ("StyleSheet/xy": a path of
     // group names) of the widget at `path` (Veusz SettingsProxySingle,
     // as the stylesheet dialog uses); an empty group is the whole widget.
@@ -78,12 +82,19 @@ private:
     // Veusz controls Axis: names of the axes up the tree from `s`
     QStringList axisNames(const Setting& s) const;
     void commit(const QString& settingPath, const QString& text);
+    // the same setting of the other widgets edited (`settingPath` is the
+    // first's); empty if only one is
+    QStringList otherSettingPaths(const QString& settingPath) const;
+    // do all the other widgets have the setting or group at `relPath`
+    // (relative to the widget, of class `cls` for a setting)?
+    bool othersHave(const QString& relPath, const QString* cls) const;
     void resetToDefault(const QString& settingPath);
     void showContextMenu(const QPoint& pos);
 
     Document* m_doc;
     Mode m_mode;
     QString m_widgetPath;
+    QStringList m_others; // the other widgets edited with it
     QString m_group;
     QStringList m_expanded;                      // relative group paths kept open across rebuilds
     std::unique_ptr<render::DocColors> m_colors; // the document's, per rebuild
