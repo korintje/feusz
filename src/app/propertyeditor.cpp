@@ -10,6 +10,7 @@
 #include "core/spec.h"
 #include "core/widget.h"
 #include "deltainput.h"
+#include "render/colormap.h"
 #include "render/style.h"
 #include "settingicons.h"
 
@@ -319,6 +320,15 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
         text = e.message();
     }
 
+    if (sp.cls == QLatin1String("Colormap")) {
+        // Veusz controls Colormap: the maps, with previews
+        QComboBox* combo = textCombo(path, render::colorMapNames(*m_doc), text);
+        combo->setIconSize(settingIconSize(sp.cls));
+        for (int i = 0; i < combo->count(); ++i)
+            combo->setItemIcon(i, settingIcon(*m_doc, sp.cls, combo->itemText(i)));
+        return combo;
+    }
+
     if (sp.cls == QLatin1String("Color"))
         return colorEditor(path, text);
 
@@ -454,31 +464,7 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
     return edit;
 }
 
-namespace {
-
-// Veusz ColorModel.makeIcon(): a swatch; checks for "auto" and
-// "transparent"
-QIcon colorIcon(const render::DocColors& colors, const QString& name) {
-    constexpr int xw = 16, yw = 12;
-    QImage image(xw, yw, QImage::Format_ARGB32);
-    const QString lower = name.toLower();
-    if (lower == QLatin1String("auto") || lower == QLatin1String("transparent")) {
-        const QList<QColor> cols =
-            lower == QLatin1String("auto")
-                ? QList<QColor>{QColor(QStringLiteral("orange")), QColor(QStringLiteral("skyblue")),
-                                QColor(QStringLiteral("green"))}
-                : QList<QColor>{QColor(QStringLiteral("lightgrey")),
-                                QColor(QStringLiteral("darkgrey"))};
-        for (int x = 0; x < xw; ++x)
-            for (int y = 0; y < yw; ++y)
-                image.setPixelColor(x, y, cols[(x / 4 + y / 4) % cols.size()]);
-    } else {
-        image.fill(colors.get(name));
-    }
-    return QIcon(QPixmap::fromImage(image));
-}
-
-} // namespace
+namespace {} // namespace
 
 QStringList PropertyEditor::distanceChoices(const QString& text, bool allowAuto, bool physical) {
     // Veusz controls Distance.updateComboList(): the number in other units

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settingicons.h"
 
+#include "render/colormap.h"
 #include "render/displaylist.h"
 #include "render/markers.h"
 #include "render/painter.h"
 #include "render/style.h"
 
 #include <QHash>
+#include <QImage>
 #include <QPainter>
 #include <QPixmap>
 
@@ -122,12 +124,27 @@ QIcon makeIcon(const Document& doc, const QString& cls, const QString& value) {
 QSize settingIconSize(const QString& cls) {
     if (cls == QLatin1String("LineStyle"))
         return {24, 8};
+    if (cls == QLatin1String("Colormap"))
+        return {32, 12};
     if (cls == QLatin1String("Marker") || cls == QLatin1String("Arrow"))
         return {16, 16};
     return {12, 12};
 }
 
 QIcon settingIcon(const Document& doc, const QString& cls, const QString& value) {
+    if (cls == QLatin1String("Colormap")) {
+        // Veusz Colormap._generateIcons(): the map along the icon (not
+        // kept: the document's own maps can change)
+        const QSize size = settingIconSize(cls);
+        QImage image(size, QImage::Format_ARGB32);
+        const render::ColorMap cmap = render::colorMap(doc, value, false);
+        for (int x = 0; x < size.width(); ++x) {
+            const QColor c = render::colorOfFraction(double(x) / (size.width() - 1), cmap);
+            for (int y = 0; y < size.height(); ++y)
+                image.setPixelColor(x, y, c);
+        }
+        return QIcon(QPixmap::fromImage(image));
+    }
     // (drawn once each; FillStyleExtended's do not depend on the document)
     static QHash<QString, QIcon> cache;
     const QString key = cls + QLatin1Char('\n') + value;
@@ -136,6 +153,28 @@ QIcon settingIcon(const Document& doc, const QString& cls, const QString& value)
     const QIcon icon = makeIcon(doc, cls, value);
     cache.insert(key, icon);
     return icon;
+}
+
+// Veusz ColorModel.makeIcon(): a swatch; checks for "auto" and
+// "transparent"
+QIcon colorIcon(const render::DocColors& colors, const QString& name) {
+    constexpr int xw = 16, yw = 12;
+    QImage image(xw, yw, QImage::Format_ARGB32);
+    const QString lower = name.toLower();
+    if (lower == QLatin1String("auto") || lower == QLatin1String("transparent")) {
+        const QList<QColor> cols =
+            lower == QLatin1String("auto")
+                ? QList<QColor>{QColor(QStringLiteral("orange")), QColor(QStringLiteral("skyblue")),
+                                QColor(QStringLiteral("green"))}
+                : QList<QColor>{QColor(QStringLiteral("lightgrey")),
+                                QColor(QStringLiteral("darkgrey"))};
+        for (int x = 0; x < xw; ++x)
+            for (int y = 0; y < yw; ++y)
+                image.setPixelColor(x, y, cols[(x / 4 + y / 4) % cols.size()]);
+    } else {
+        image.fill(colors.get(name));
+    }
+    return QIcon(QPixmap::fromImage(image));
 }
 
 } // namespace feusz::app

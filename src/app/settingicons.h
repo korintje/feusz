@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Icons for the values of style settings, as Veusz setting/controls.py
 // draws them for its drop-down lists (LineStyle, Marker, Arrow, FillStyle,
-// FillStyleExtended).
+// FillStyleExtended, Colormap, Color).
 #pragma once
 
 #include <QIcon>
@@ -10,7 +10,10 @@
 
 namespace feusz {
 class Document;
+namespace render {
+class DocColors;
 }
+} // namespace feusz
 
 namespace feusz::app {
 
@@ -18,7 +21,11 @@ namespace feusz::app {
 // class has none (or the value is unknown).
 QIcon settingIcon(const Document& doc, const QString& cls, const QString& value);
 
-// The size of those icons (Veusz LineStyle.size: wide for lines)
+// The size of those icons (Veusz LineStyle.size: wide for lines,
+// Colormap.size: wide for colour maps)
 QSize settingIconSize(const QString& cls);
+
+// Veusz ColorModel.makeIcon(): a swatch of colour `name`
+QIcon colorIcon(const render::DocColors& colors, const QString& name);
 
 } // namespace feusz::app

@@ -1538,6 +1538,53 @@ private slots:
         d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
         QCOMPARE(d->findChild<QLabel*>(QStringLiteral("Status"))->text(), QStringLiteral("Done"));
         QCOMPARE(get(QStringLiteral("/page1/graph1/x/label")), QStringLiteral("t (ms)"));
+
+        // colour maps and colours chosen from lists with previews
+        w.findChild<QAction*>(QStringLiteral("Tools.Colors.Colormap Sequence"))->trigger();
+        d = w.findChild<PluginDialog*>();
+        auto* cmap = d->findChild<QWidget*>(QStringLiteral("colormap"))
+                         ->findChild<QComboBox*>(QStringLiteral("Choice"));
+        QVERIFY(cmap);
+        QCOMPARE(cmap->currentText(), QStringLiteral("grey"));
+        QCOMPARE(cmap->iconSize(), QSize(32, 12));
+        const int viridis = cmap->findText(QStringLiteral("viridis"));
+        QVERIFY(viridis >= 0);
+        QVERIFY(!cmap->itemIcon(viridis).isNull());
+        QVERIFY(cmap->findText(QStringLiteral("grey-step5")) >= 0);
+        w.findChild<QAction*>(QStringLiteral("Tools.Colors.Replace"))->trigger();
+        d = w.findChild<PluginDialog*>();
+        auto* color = d->findChild<QWidget*>(QStringLiteral("color1"))
+                          ->findChild<QComboBox*>(QStringLiteral("Choice"));
+        QVERIFY(color);
+        QCOMPARE(color->currentText(), QStringLiteral("black"));
+        QVERIFY(color->findText(QStringLiteral("red")) >= 0);
+        QVERIFY(!color->itemIcon(color->findText(QStringLiteral("red"))).isNull());
+    }
+
+    // Veusz controls Colormap: the maps, with previews
+    void colormapEditor() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("image"));
+        w.selectWidget(QStringLiteral("/page1/graph1/image1"), QStringLiteral("new"));
+        QComboBox* combo = nullptr;
+        for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (QTreeWidgetItemIterator it(p); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                    QStringLiteral("/page1/graph1/image1/colorMap"))
+                    combo = qobject_cast<QComboBox*>(
+                        PropertyEditor::valueEditor(p->itemWidget(*it, 1)));
+        QVERIFY(combo);
+        QCOMPARE(combo->currentText(), QStringLiteral("grey"));
+        QCOMPARE(combo->iconSize(), QSize(32, 12));
+        const int heat = combo->findText(QStringLiteral("heat"));
+        QVERIFY(heat >= 0);
+        QVERIFY(!combo->itemIcon(heat).isNull());
+        combo->setCurrentIndex(heat);
+        emit combo->activated(heat);
+        QTRY_COMPARE(ci.Get(QStringLiteral("/page1/graph1/image1/colorMap")).toString(),
+                     QStringLiteral("heat"));
     }
 
     void pluginDialog() {

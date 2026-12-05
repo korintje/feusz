@@ -247,6 +247,25 @@ ColorMap orderedColorMap(ColorMap cmap, double& minval, double& maxval) {
     return cmap;
 }
 
+QStringList colorMapNames(const Document& doc) {
+    QStringList names;
+    for (const auto& kv : kColorMaps)
+        names << kv.first;
+    // (Veusz _updateColormap(): those that are valid)
+    for (const auto& c : doc.customs(CustomKind::Colormap))
+        if (customColorMap(c.second))
+            names << c.first;
+    for (const char* n :
+         {"cubehelix(0.5,-1.5,1,1)", "bluegreen-step", "complement-step", "grey-step5",
+          "grey-step6", "royal-step", "spectrum-step", "transblack-step5", "green-magenta-step16",
+          "blue-darkred-step12", "blue-darkorange-step12", "brown-blue-step12",
+          "blue-orange-step12", "seq-step25"})
+        names << QString::fromLatin1(n);
+    names.sort();
+    names.removeDuplicates();
+    return names;
+}
+
 QVariantList colormapArray(const Document& doc, const QString& name, bool invert, int nvals) {
     const ColorMap cmap = colorMap(doc, name, invert);
     QVariantList out;
