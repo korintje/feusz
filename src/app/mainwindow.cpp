@@ -14,6 +14,7 @@
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "aboutdialog.h"
 #include "capturedialog.h"
 #include "customdialog.h"
 #include "datacreate2ddialog.h"
@@ -46,6 +47,8 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDockWidget>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
@@ -125,6 +128,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         m_dirname = QDir::homePath();
     createActions();
     createToolbars();
+    setAcceptDrops(true);
     newDocument();
     resize(1200, 800);
     // Veusz restores the window as it was left (geometry_mainwindow*)
@@ -818,7 +822,8 @@ void MainWindow::createActions() {
         box.exec();
     });
 #endif
-    help->addAction(tr("&About Feusz"), this, &MainWindow::about);
+    help->addAction(tr("&About Feusz"), this, &MainWindow::about)
+        ->setObjectName(QStringLiteral("HelpAbout"));
 }
 
 void MainWindow::setDocument(std::unique_ptr<Document> doc) {
@@ -912,6 +917,37 @@ const QString& documentFilter() {
 }
 
 } // namespace
+
+QStringList MainWindow::droppedDocuments(const QMimeData* mime) {
+    QStringList out;
+    if (!mime || !mime->hasUrls())
+        return out;
+    for (const QUrl& url : mime->urls()) {
+        const QString file = url.toLocalFile();
+        const QString suffix = QFileInfo(file).suffix().toLower();
+        // (Veusz takes .vsz; Feusz opens its own and Veusz' HDF5 ones too)
+        if (!file.isEmpty() && (suffix == QLatin1String("vsz") || suffix == QLatin1String("fsz") ||
+                                suffix == QLatin1String("vszh5")))
+            out << file;
+    }
+    return out;
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+    if (!droppedDocuments(event->mimeData()).isEmpty())
+        event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+    // (Veusz opens the others in new windows; Feusz has one document
+    // open, so the first is opened, as File > Open would)
+    const QStringList files = droppedDocuments(event->mimeData());
+    if (files.isEmpty())
+        return;
+    event->acceptProposedAction();
+    if (maybeSave())
+        openFile(files.front());
+}
 
 void MainWindow::openDialog() {
     if (!maybeSave())
@@ -1768,14 +1804,9 @@ void MainWindow::showError(const QString& msg) {
 }
 
 void MainWindow::about() {
-    QMessageBox::about(
-        this, tr("About Feusz"),
-        tr("<h3>Feusz %1</h3>"
-           "<p>A scientific plotting application, successor of Veusz.</p>"
-           "<p>Feusz is free software licensed under the GNU General Public License, "
-           "version 3 or later.</p>"
-           "<p>Based on Veusz, Copyright &copy; 2003-2025 Jeremy Sanders and contributors.</p>")
-            .arg(QApplication::applicationVersion()));
+    // Veusz slotHelpAbout()
+    AboutDialog d(this);
+    d.exec();
 }
 
 } // namespace feusz::app

@@ -12,6 +12,7 @@
 class QAction;
 class QLabel;
 class QMenu;
+class QMimeData;
 class QScrollArea;
 class QTreeView;
 
@@ -46,6 +47,8 @@ public:
     // Veusz dirname: where the open and save dialogs start (the folder last
     // used, or with the preference dirname_usecwd the working directory)
     QString dialogDirectory() const { return m_dirname; }
+    // Veusz _getVeuszDropFiles(): the documents among dropped files
+    static QStringList droppedDocuments(const QMimeData* mime);
     // Veusz PlotWindow.contextMenuEvent(): the page view's menu (zoom,
     // pages, drawing again, full screen, antialiasing); the caller owns it
     QMenu* createPageMenu();
@@ -108,6 +111,9 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    // Veusz dragEnterEvent() / dropEvent(): documents dropped are opened
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 private:
     void setDocument(std::unique_ptr<Document> doc);

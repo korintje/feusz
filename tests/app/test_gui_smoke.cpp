@@ -14,6 +14,7 @@
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
+#include "aboutdialog.h"
 #include "capturedialog.h"
 #include "customdialog.h"
 #include "datacreate2ddialog.h"
@@ -47,6 +48,8 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
@@ -1892,6 +1895,63 @@ private slots:
 
         for (const char* k : {"dirname", "dirname_usecwd", "plot_antialias"})
             prefs.reset(QLatin1String(k));
+    }
+
+    // Veusz AboutDialog: the version and authors, the licence and the
+    // software versions
+    void aboutDialog() {
+        QCoreApplication::setApplicationVersion(QStringLiteral("0.0.1"));
+        feusz::app::AboutDialog d;
+        const QString text = d.findChild<QLabel*>(QStringLiteral("AboutText"))->text();
+        QVERIFY(text.contains(QLatin1String("Feusz 0.0.1")));
+        QVERIFY(text.contains(QLatin1String("Jeremy Sanders")));
+        QVERIFY(feusz::app::AboutDialog::licenseText().contains(
+            QLatin1String("GNU GENERAL PUBLIC LICENSE")));
+        const QString versions = feusz::app::AboutDialog::softwareVersions();
+        QVERIFY(versions.startsWith(QLatin1String("Feusz version: 0.0.1\nQt version: ")));
+        QVERIFY(versions.contains(QLatin1String("Python")));
+        // the licence in its own window
+        QTimer::singleShot(0, [] {
+            for (QWidget* top : QApplication::topLevelWidgets())
+                if (auto* e = top->findChild<QPlainTextEdit*>(QStringLiteral("LicenseText"))) {
+                    QVERIFY(e->toPlainText().contains(QLatin1String("Version 3")));
+                    top->close();
+                }
+        });
+        d.findChild<QPushButton*>(QStringLiteral("ShowLicense"))->click();
+        QCoreApplication::setApplicationVersion(QString());
+    }
+
+    // Veusz dropEvent(): a document dropped on the window is opened
+    void dropDocument() {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("dropped.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='dropped', autoadd=False)\n");
+        }
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(tmp.filePath(QStringLiteral("data.csv"))),
+                      QUrl::fromLocalFile(file)});
+        QCOMPARE(MainWindow::droppedDocuments(&mime), QStringList{file});
+        QMimeData text;
+        text.setText(QStringLiteral("hello"));
+        QVERIFY(MainWindow::droppedDocuments(&text).isEmpty());
+
+        MainWindow w;
+        QVERIFY(w.acceptDrops());
+        QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QApplication::sendEvent(&w, &enter);
+        QVERIFY(enter.isAccepted());
+        QDragEnterEvent refused(QPoint(10, 10), Qt::CopyAction, &text, Qt::LeftButton, {});
+        refused.ignore();
+        QApplication::sendEvent(&w, &refused);
+        QVERIFY(!refused.isAccepted());
+        QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QApplication::sendEvent(&w, &drop);
+        QCOMPARE(QFileInfo(w.fileName()).fileName(), QStringLiteral("dropped.vsz"));
+        QVERIFY(w.document()->resolveWidget(nullptr, QStringLiteral("/dropped")));
     }
 
     // Veusz' multiple selection: Edit > Select and Ctrl-click; the
