@@ -16,6 +16,9 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QCompleter>
+#include <QFileDialog>
+#include <QFileSystemModel>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -336,6 +339,22 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
     if (sp.cls == QLatin1String("Axis"))
         return textCombo(path, axisNames(*s), text);
 
+    if (sp.cls == QLatin1String("WidgetChoice")) {
+        // Veusz controls WidgetChoice: the widgets it may name
+        QStringList names;
+        try {
+            if (const Widget* w = m_doc->resolveWidget(nullptr, m_widgetPath))
+                for (const auto& [name, widget] : widgetChoices(*w, sp.widgetTypes))
+                    names << name;
+        } catch (const Error&) {
+        }
+        return textCombo(path, names, text);
+    }
+
+    if (sp.cls == QLatin1String("ImageFilename") || sp.cls == QLatin1String("SVGFilename") ||
+        sp.cls == QLatin1String("Filename"))
+        return filenameEditor(path, sp, text);
+
     if (sp.cls == QLatin1String("DistancePt")) {
         // Veusz controls DistancePt: common sizes in points
         static const QStringList points{
@@ -476,6 +495,56 @@ QWidget* PropertyEditor::sliderEditor(const QString& path, const SettingSpec& sp
             commit(path, edit->text());
     });
     return box;
+}
+
+QWidget* PropertyEditor::filenameEditor(const QString& path, const SettingSpec& sp,
+                                        const QString& text) {
+    // Veusz controls Filename: the name, completed from the files there,
+    // and a button to browse for one
+    auto* cell = new QWidget;
+    auto* edit = new QLineEdit(text);
+    edit->setFrame(false);
+    edit->setReadOnly(sp.readonly);
+    auto* completer = new QCompleter(edit);
+    auto* files = new QFileSystemModel(completer);
+    files->setRootPath(QString());
+    completer->setModel(files);
+    edit->setCompleter(completer);
+    connect(edit, &QLineEdit::editingFinished, this, [this, path, edit] {
+        if (edit->isModified())
+            commit(path, edit->text());
+    });
+    auto* browse = new QToolButton;
+    browse->setObjectName(QStringLiteral("BrowseButton"));
+    browse->setText(QStringLiteral("…"));
+    browse->setToolTip(tr("Browse for file"));
+    browse->setAutoRaise(true);
+    browse->setEnabled(!sp.readonly);
+    const QString cls = sp.cls;
+    connect(browse, &QToolButton::clicked, this, [this, path, edit, cls] {
+        // Veusz buttonClicked()
+        QString title = tr("Choose file");
+        QString filter = tr("All files (*)");
+        if (cls == QLatin1String("ImageFilename")) {
+            title = tr("Choose image");
+            filter = tr("Images (*.png *.jpg *.jpeg *.bmp *.svg *.tiff *.tif *.gif *.xbm "
+                        "*.xpm);;") +
+                     filter;
+        } else if (cls == QLatin1String("SVGFilename")) {
+            title = tr("Choose SVG file");
+            filter = tr("Images (*.svg);;") + filter;
+        }
+        const QString file = QFileDialog::getOpenFileName(this, title, edit->text(), filter);
+        if (!file.isEmpty())
+            commit(path, file);
+    });
+    auto* layout = new QHBoxLayout(cell);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(edit, 1);
+    layout->addWidget(browse);
+    cell->setProperty("valueEditor", QVariant::fromValue<QWidget*>(edit));
+    return cell;
 }
 
 QWidget* PropertyEditor::multiLineEditor(const QString& path, const QString& text, bool wrap) {

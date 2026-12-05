@@ -87,4 +87,33 @@ std::unique_ptr<Widget> Widget::takeChild(Widget* w) {
     return out;
 }
 
+namespace {
+
+// Veusz WidgetChoice.buildWidgetList()
+void buildWidgetList(int level, const Widget& w, const QStringList& types,
+                     std::map<QString, std::pair<const Widget*, int>>& out) {
+    for (const auto& c : w.children()) {
+        if (types.contains(c->typeName())) {
+            const auto it = out.find(c->name());
+            if (it == out.end() || it->second.second > level)
+                out[c->name()] = {c.get(), level};
+        } else {
+            buildWidgetList(level + 1, *c, types, out);
+        }
+    }
+}
+
+} // namespace
+
+std::map<QString, const Widget*> widgetChoices(const Widget& owner, const QStringList& types) {
+    std::map<QString, const Widget*> out;
+    if (!owner.parent())
+        return out;
+    std::map<QString, std::pair<const Widget*, int>> found;
+    buildWidgetList(0, *owner.parent(), types, found);
+    for (const auto& [name, w] : found)
+        out[name] = w.first;
+    return out;
+}
+
 } // namespace feusz
