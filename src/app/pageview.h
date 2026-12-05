@@ -209,6 +209,9 @@ private:
     // plan §8.2: the arrow keys move what is selected by `d` (points) as
     // its handles would, in one step; false if it cannot be moved
     bool nudgeSelected(QPointF d);
+    // a picture's edge dragged with Ctrl to `p` (points): its box so far
+    // (m_dragShape) and crop (m_cropValue)
+    void cropDrag(QPointF p);
     // the space widget `path` takes on the page (its handles' boxes), if
     // it can be moved; and moving it by `d` (points)
     std::optional<QRectF> movableBounds(const QString& path) const;
@@ -260,6 +263,12 @@ private:
     // dragging inside the scene (plan §8.2), not by a control: a click if
     // not rotated
     bool m_sceneInterior = false;
+    // plan §8.2: the edge of a shape's box last found by handleAt() (0
+    // top, 1 right, 2 bottom, 3 left), and the one a picture is cropped
+    // at while dragged with Ctrl (-1: not cropping), the crop so far
+    mutable int m_hitEdge = -1;
+    int m_cropEdge = -1;
+    double m_cropValue = 0;
     QPointF m_lastPos;            // (view) the mouse when last moved
     int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
     render::ShapeBox m_dragShape; // the shape so far

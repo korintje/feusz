@@ -504,10 +504,12 @@ int PageView::handleAt(QPointF pos, int* item) const {
             if (at(s.corner(c)))
                 h = 6 + c;
         static const int edges[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};
-        for (const auto& e : edges)
-            if (h < 0 &&
-                distanceToSegment(pos, viewPos(s.corner(e[0])), viewPos(s.corner(e[1]))) <= 3)
+        for (int e = 0; e < 4; ++e)
+            if (h < 0 && distanceToSegment(pos, viewPos(s.corner(edges[e][0])),
+                                           viewPos(s.corner(edges[e][1]))) <= 3) {
                 h = 10;
+                m_hitEdge = e;
+            }
         if (h >= 0) {
             if (item)
                 *item = int(i);
@@ -587,6 +589,17 @@ void PageView::mousePressEvent(QMouseEvent* event) {
             m_dragShape = m_shapes[size_t(item)];
         else
             m_dragBox = h == 5 ? m_labels[size_t(item)].bounds : selectedBox()->bounds;
+        // (plan §8.2) a picture's edge with Ctrl: cropped there
+        m_cropEdge = -1;
+        if (h == 10 && (event->modifiers() & Qt::ControlModifier)) {
+            try {
+                const Widget* w = m_doc->resolveWidget(nullptr, m_dragShape.path);
+                if (w->typeName() == QLatin1String("imagefile") ||
+                    w->typeName() == QLatin1String("svgfile"))
+                    m_cropEdge = m_hitEdge;
+            } catch (const Error&) {
+            }
+        }
         return;
     }
     // Veusz: the widget chosen when the button is let go, or the page
@@ -715,7 +728,9 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     if (m_drag >= 6) {
         const QPointF p = pagePos(event->position());
         m_dragShape = m_shapes[size_t(m_dragItem)];
-        if (m_drag == 10) { // Veusz updateFromLine(): moved
+        if (m_drag == 10 && m_cropEdge >= 0) {
+            cropDrag(p);
+        } else if (m_drag == 10) { // Veusz updateFromLine(): moved
             m_dragShape.center += p - m_dragStart;
             const QPolygonF corners{m_dragShape.corner(0), m_dragShape.corner(1),
                                     m_dragShape.corner(3), m_dragShape.corner(2)};
@@ -870,9 +885,24 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
             applyKey(k, m_dragBox);
     } else if (drag >= 6) {
         const render::ShapeBox& s = m_shapes[size_t(m_dragItem)];
-        if (m_dragShape.center != s.center || m_dragShape.size != s.size ||
-            m_dragShape.angle != s.angle)
+        if (m_cropEdge >= 0 && m_dragShape.size != s.size) {
+            // the box and the crop as one step
+            static const char* names[4] = {"cropTop", "cropRight", "cropBottom", "cropLeft"};
+            const render::ShapeBox moved = m_dragShape;
+            const QString path = moved.path + QLatin1Char('/') + QLatin1String(names[m_cropEdge]);
+            const double value = m_cropValue;
+            m_doc->beginBatch(tr("crop picture"));
+            applyShape(moved);
+            try {
+                m_doc->applyOperation(OperationSettingSet::value(path, value));
+            } catch (const Error&) {
+            }
+            m_doc->endBatch();
+        } else if (m_cropEdge < 0 && (m_dragShape.center != s.center ||
+                                      m_dragShape.size != s.size || m_dragShape.angle != s.angle)) {
             applyShape(m_dragShape);
+        }
+        m_cropEdge = -1;
     } else if (drag == 5) {
         const render::LabelBox& l = m_labels[size_t(m_dragItem)];
         if (m_dragBox != l.bounds)
@@ -1109,6 +1139,50 @@ void PageView::moveWidget(const QString& path, QPointF d) {
         applyKey(*key, key->bounds.translated(d));
     if (shapes.empty() && lines.empty() && labels.empty() && !key && margins)
         applyMargins(*margins, margins->bounds.translated(d));
+}
+
+void PageView::cropDrag(QPointF p) {
+    // the edge moved in by the mouse's move across it (in the box's own
+    // turned frame), the far edge staying; the picture cut by as much of
+    // what was shown (plan §8.2)
+    const render::ShapeBox& s = m_shapes[size_t(m_dragItem)];
+    QTransform toBox;
+    toBox.rotate(-s.angle);
+    const QPointF local = toBox.map(p - m_dragStart);
+    const bool across = m_cropEdge == 1 || m_cropEdge == 3;
+    const double extent = across ? s.size.width() : s.size.height();
+    double in = m_cropEdge == 3   ? local.x()
+                : m_cropEdge == 1 ? -local.x()
+                : m_cropEdge == 0 ? local.y()
+                                  : -local.y();
+    static const char* names[4] = {"cropTop", "cropRight", "cropBottom", "cropLeft"};
+    const auto crop = [&](int edge) {
+        try {
+            return m_doc
+                ->resolveSetting(nullptr, s.path + QLatin1Char('/') + QLatin1String(names[edge]))
+                ->value()
+                .toDouble();
+        } catch (const Error&) {
+            return 0.0;
+        }
+    };
+    const double here = crop(m_cropEdge), there = crop((m_cropEdge + 2) % 4);
+    const double shown = 1 - here - there;
+    if (extent <= 0 || shown <= 0)
+        return;
+    // (not past the picture's own edge, nor all of it)
+    in = std::clamp(in, -here / shown * extent, extent * (1 - 0.01 / shown));
+    m_cropValue = std::clamp(here + in / extent * shown, 0.0, 0.99 - there);
+    m_dragShape = s;
+    QTransform fromBox;
+    fromBox.rotate(s.angle);
+    const QPointF shift = across ? QPointF(m_cropEdge == 3 ? in / 2 : -in / 2, 0)
+                                 : QPointF(0, m_cropEdge == 0 ? in / 2 : -in / 2);
+    m_dragShape.center += fromBox.map(shift);
+    if (across)
+        m_dragShape.size.rwidth() = extent - in;
+    else
+        m_dragShape.size.rheight() = extent - in;
 }
 
 bool PageView::nudgeSelected(QPointF d) {

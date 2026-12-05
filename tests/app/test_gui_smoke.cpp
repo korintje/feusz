@@ -562,6 +562,60 @@ private slots:
         QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
     }
 
+    // plan §8.2: a picture's edge dragged with Ctrl crops it there, its box
+    // following, as one step
+    void cropPicture() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QImage img(4, 2, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        QVERIFY(img.save(&buf, "PNG"));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Remove(QStringLiteral("graph1"));
+        ci.Set(QStringLiteral("width"), QStringLiteral("10cm"));
+        ci.Set(QStringLiteral("height"), QStringLiteral("10cm"));
+        ci.Add(QStringLiteral("imagefile"));
+        ci.To(QStringLiteral("imagefile1"));
+        ci.Set(QStringLiteral("filename"), QStringLiteral("{embedded}"));
+        ci.Set(QStringLiteral("embeddedImageData"), QString::fromLatin1(png.toBase64()));
+        ci.Set(QStringLiteral("width"), QVariantList{0.4});
+        ci.Set(QStringLiteral("height"), QVariantList{0.2});
+        w.selectWidget(QStringLiteral("/page1/imagefile1"), QStringLiteral("new"));
+        auto* view = w.findChild<PageView*>();
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(1));
+        const feusz::render::ShapeBox box = view->shapeBoxes()[0];
+        const double cm = 72 / 2.54;
+        const auto get = [&](const char* name) {
+            const QVariant v = ci.Get(QLatin1String(name));
+            return v.typeId() == QMetaType::QVariantList ? v.toList()[0].toDouble() : v.toDouble();
+        };
+        // the left edge 1cm in: a quarter of the picture cut, the box 3cm
+        // wide, its right edge staying
+        const QPointF from = (box.corner(0) + box.corner(2)) / 2;
+        const QPointF to = from + QPointF(cm, 0);
+        QTest::mousePress(view, Qt::LeftButton, Qt::ControlModifier, view->viewPos(from).toPoint());
+        QMouseEvent move(QEvent::MouseMove, view->viewPos(to), view->mapToGlobal(view->viewPos(to)),
+                         Qt::NoButton, Qt::LeftButton, Qt::ControlModifier);
+        QApplication::sendEvent(view, &move);
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::ControlModifier, view->viewPos(to).toPoint());
+        QTRY_VERIFY(get("cropLeft") > 0);
+        const double pixel = 10 * cm / view->pageRect().width(); // (points)
+        const double tol = 2 * pixel / (10 * cm);
+        QVERIFY2(std::abs(get("cropLeft") - 0.25) < tol,
+                 qPrintable(QString::number(get("cropLeft"))));
+        QVERIFY(std::abs(get("width") - 0.3) < tol);
+        QVERIFY(std::abs(get("xPos") - 0.55) < tol);
+        w.document()->undo();
+        QCOMPARE(get("cropLeft"), 0.0);
+        QCOMPARE(get("width"), 0.4);
+    }
+
     // plan §8.2: a widget dragged near the page's or another widget's edge
     // or centre snaps to it, showing guides; not with Alt
     void dragSnapping() {
@@ -698,17 +752,11 @@ private slots:
         const feusz::render::ShapeBox box = view->shapeBoxes()[0];
         const double cm = 720.0 / 25.4;
 
+        // (the document's, as the editor shows it)
         auto value = [&](const QString& name) {
-            QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
-                for (QTreeWidgetItemIterator it(p); *it; ++it)
-                    if ((*it)->data(0, Qt::UserRole + 1).toString() ==
-                        QStringLiteral("/page1/rect1/") + name)
-                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
-            if (auto* l = qobject_cast<QLineEdit*>(e))
-                return l->text();
-            auto* c = qobject_cast<QComboBox*>(e);
-            return c ? c->currentText() : QString();
+            return w.document()
+                ->resolveSetting(nullptr, QStringLiteral("/page1/rect1/") + name)
+                ->toUIText();
         };
         auto near = [&](const char* name, double expected) {
             bool ok = false;
