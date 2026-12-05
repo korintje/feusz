@@ -2023,6 +2023,17 @@ QMenu* MainWindow::createPageMenu() {
     menu->addAction(m_prevPage);
     menu->addAction(m_nextPage);
     menu->addSeparator();
+    if (m_pageView->sceneBox()) {
+        // plan §8.2: the selected 3D scene seen from a given side
+        QMenu* views = menu->addMenu(tr("3D view"));
+        views->setObjectName(QStringLiteral("SceneViews"));
+        for (const PageView::SceneView& v : PageView::sceneViews())
+            views
+                ->addAction(PageView::tr(v.name), this,
+                            [this, v] { m_pageView->setSceneRotation(v.angles, tr("3D view")); })
+                ->setObjectName(QStringLiteral("SceneView.") + QLatin1String(v.name));
+        menu->addSeparator();
+    }
     // Veusz actionForceUpdate(): drawn again
     menu->addAction(tr("Force update"), this, [this] { m_pageView->refresh(); });
     menu->addAction(findChild<QAction*>(QStringLiteral("ViewFullScreen")));

@@ -991,6 +991,94 @@ private slots:
         QVERIFY(undoReset);
     }
 
+    // plan §8.2: a selected 3D scene is rotated by dragging inside it (a
+    // click there still chooses), zoomed by the wheel over it, and seen
+    // from a side chosen in the page's menu
+    void sceneMouse() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Remove(QStringLiteral("graph1"));
+        ci.Add(QStringLiteral("scene3d"));
+        ci.To(QStringLiteral("scene3d1"));
+        ci.Add(QStringLiteral("graph3d"));
+        auto* view = w.findChild<PageView*>();
+        w.selectWidget(QStringLiteral("/page1/scene3d1"), QStringLiteral("new"));
+        QTRY_VERIFY(view->sceneBox().has_value());
+        const auto get = [&](const char* name) {
+            return ci.Get(QStringLiteral("/page1/scene3d1/") + QLatin1String(name));
+        };
+        // the views: the side named nearest the viewer (its face drawn
+        // larger than the opposite one)
+        const auto face = [&](int axis, bool high) {
+            const auto c = view->sceneBox()->corners();
+            QRectF r;
+            for (int i = 0; i < 8; ++i)
+                if (bool(i & (1 << axis)) == high)
+                    r |= QRectF(c[size_t(i)], QSizeF(1e-9, 1e-9));
+            return r.width() * r.height();
+        };
+        const auto nearer = [&](int axis, bool high) {
+            return face(axis, high) > face(axis, !high);
+        };
+        QMenu* menu = w.createPageMenu();
+        auto* views = menu->findChild<QMenu*>(QStringLiteral("SceneViews"));
+        QVERIFY(views);
+        const struct {
+            const char* name;
+            int axis;
+            bool high;
+        } sides[] = {{"Front", 2, false}, {"Back", 2, true}, {"Left", 0, false},
+                     {"Right", 0, true},  {"Top", 1, true},  {"Bottom", 1, false}};
+        for (const auto& side : sides) {
+            views->findChild<QAction*>(QStringLiteral("SceneView.") + QLatin1String(side.name))
+                ->trigger();
+            QTRY_VERIFY(view->sceneBox().has_value());
+            QVERIFY2(nearer(side.axis, side.high), side.name);
+        }
+        menu->findChild<QAction*>(QStringLiteral("SceneView.Isometric"))->trigger();
+        QVERIFY(nearer(0, true) && nearer(1, true) && nearer(2, false));
+        delete menu;
+        w.document()->undo(); // (each one step)
+        QCOMPARE(get("xRotation").toDouble(), 90.0);
+
+        // the wheel: the size from Auto, then larger
+        QCOMPARE(get("size").toString(), QStringLiteral("Auto"));
+        const QRectF b = view->sceneBox()->bounds;
+        const QPointF mid = view->viewPos(b.center());
+        const auto wheel = [&](int delta) {
+            QWheelEvent e(mid, view->mapToGlobal(mid), QPoint(), QPoint(0, delta), Qt::NoButton, {},
+                          Qt::NoScrollPhase, false);
+            QApplication::sendEvent(view, &e);
+        };
+        wheel(120);
+        QTRY_VERIFY(get("size").toString() != QStringLiteral("Auto"));
+        const double size = get("size").toDouble();
+        QVERIFY(size > 0);
+        wheel(120);
+        QTRY_VERIFY(get("size").toDouble() > size * 1.05);
+
+        // dragging inside: rotated
+        const double y0 = get("yRotation").toDouble();
+        QTest::mousePress(view, Qt::LeftButton, {}, mid.toPoint());
+        QTest::mouseMove(view, (mid + QPointF(20, 0)).toPoint());
+        QTest::mouseRelease(view, Qt::LeftButton, {}, (mid + QPointF(20, 0)).toPoint());
+        QTRY_VERIFY(get("yRotation").toDouble() != y0);
+        // a click inside: not rotated, the scene chosen (Feusz' 3D drawing
+        // is the scene's); from the page too
+        const double y1 = get("yRotation").toDouble();
+        const QPointF corner = view->viewPos(view->sceneBox()->corners()[3]);
+        w.selectWidget(QStringLiteral("/page1"), QStringLiteral("new"));
+        QTest::mouseClick(view, Qt::LeftButton, {}, corner.toPoint());
+        QTRY_COMPARE(view->selectedPath(), QStringLiteral("/page1/scene3d1"));
+        QTest::mouseClick(view, Qt::LeftButton, {}, mid.toPoint());
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1/scene3d1"));
+        QCOMPARE(get("yRotation").toDouble(), y1);
+    }
+
     // Veusz ControlSceneRotation: dragging a scene's controls rotates it
     void rotateScene() {
         QTemporaryDir tmp;

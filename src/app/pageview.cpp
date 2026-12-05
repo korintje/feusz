@@ -115,6 +115,19 @@ void PageView::resizeEvent(QResizeEvent* event) {
 }
 
 void PageView::wheelEvent(QWheelEvent* event) {
+    // plan §8.2: over the selected scene, the wheel zooms it
+    if (const render::SceneBox* s = selectedScene();
+        s && !(event->modifiers() & Qt::ControlModifier) && m_clickMode == ClickMode::Select &&
+        QRectF(viewPos(s->bounds.topLeft()), viewPos(s->bounds.bottomRight()))
+            .normalized()
+            .contains(event->position())) {
+        const QPoint d = event->angleDelta();
+        const int delta = d.y() != 0 ? d.y() : d.x();
+        if (delta != 0)
+            zoomScene(std::pow(1.1, delta / 120.0));
+        event->accept();
+        return;
+    }
     // Veusz PlotWindow.wheelEvent(): Ctrl zooms, by a step every 120
     if (!(event->modifiers() & Qt::ControlModifier))
         return QWidget::wheelEvent(event); // (the scroll area scrolls)
@@ -330,6 +343,55 @@ const render::SceneBox* PageView::selectedScene() const {
     return nullptr;
 }
 
+void PageView::setSceneRotation(const std::array<double, 3>& angles, const QString& description) {
+    const render::SceneBox* s = selectedScene();
+    if (!s)
+        return;
+    try {
+        auto op = std::make_unique<OperationMultiple>(description);
+        const char* names[3] = {"xRotation", "yRotation", "zRotation"};
+        for (int i = 0; i < 3; ++i)
+            op->add(OperationSettingSet::value(s->path + QLatin1Char('/') + QLatin1String(names[i]),
+                                               angles[size_t(i)]));
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error&) {
+    }
+}
+
+const std::vector<PageView::SceneView>& PageView::sceneViews() {
+    // (the scene's x, y and z: right, up and away from the viewer before
+    // rotating; Veusz' default first)
+    static const std::vector<SceneView> views = {
+        {QT_TR_NOOP("Default"), {0, 35, 0}},
+        {QT_TR_NOOP("Front"), {0, 0, 0}},
+        {QT_TR_NOOP("Back"), {0, 180, 0}},
+        {QT_TR_NOOP("Left"), {0, -90, 0}},
+        {QT_TR_NOOP("Right"), {0, 90, 0}},
+        {QT_TR_NOOP("Top"), {-90, 0, 0}},
+        {QT_TR_NOOP("Bottom"), {90, 0, 0}},
+        // (from the front, right and top: the angles act in another order
+        // than alone, hence x's sign)
+        {QT_TR_NOOP("Isometric"), {35.3, 45, 0}},
+    };
+    return views;
+}
+
+void PageView::zoomScene(double factor) {
+    const render::SceneBox* s = selectedScene();
+    if (!s)
+        return;
+    // (from Auto: the size drawn, Veusz makeScreenMFixed() backwards)
+    const double half = 0.5 * std::min(s->bounds.width(), s->bounds.height());
+    if (half <= 0 || s->screenM[0] <= 0)
+        return;
+    const double size = s->screenM[0] / half * factor;
+    try {
+        m_doc->applyOperation(OperationSettingSet::value(s->path + QStringLiteral("/size"),
+                                                         render::roundNear(size, size * 1.001)));
+    } catch (const Error&) {
+    }
+}
+
 std::optional<render::SceneBox> PageView::sceneBox() const {
     if (m_drag >= 21)
         return m_dragScene;
@@ -477,6 +539,12 @@ int PageView::handleAt(QPointF pos, int* item) const {
         if (!b->page && distanceToSegment(pos, viewPos(corner(b->bounds, e[0])),
                                           viewPos(corner(b->bounds, e[1]))) <= 3)
             return 4;
+    // (plan §8.2) inside a scene: rotated freely, as by its first control
+    if (const render::SceneBox* s = selectedScene();
+        s && QRectF(viewPos(s->bounds.topLeft()), viewPos(s->bounds.bottomRight()))
+                 .normalized()
+                 .contains(pos))
+        return 21;
     return -1;
 }
 
@@ -504,6 +572,8 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_dragItem = item;
         m_dragStart = pagePos(event->position());
         m_lastPos = event->position();
+        m_sceneInterior = h == 21 && !sceneControl(0).contains(event->position());
+        m_clickModifiers = event->modifiers();
         if (h >= 21)
             m_dragScene = *selectedScene();
         else if (h >= 16)
@@ -763,7 +833,17 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     const int drag = std::exchange(m_drag, -1);
     m_guides.clear();
     if (drag >= 21) {
-        if (m_dragScene.rotM != selectedScene()->rotM) {
+        if (m_dragScene.rotM == selectedScene()->rotM) {
+            // not rotated: a click inside the scene chooses as elsewhere
+            if (m_sceneInterior) {
+                // (where nothing is drawn, the scene stays chosen)
+                QString path = widgetAtPos(event->position());
+                if (path == m_pagePath)
+                    path = m_selected;
+                if (!path.isEmpty())
+                    emit widgetClicked(path, m_clickModifiers & ~Qt::AltModifier);
+            }
+        } else {
             // Veusz _SceneRotationItem.updateWidget()
             const std::array<double, 3> a = m_dragScene.angles();
             try {
