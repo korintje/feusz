@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "icons.h"
 #include "mainwindow.h"
+#include "uicolors.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -22,6 +23,7 @@ int main(int argc, char** argv) {
                                  QStringLiteral("[file]"));
     parser.process(app);
 
+    feusz::app::applyColorScheme();
     feusz::app::MainWindow w;
     w.show();
     if (!parser.positionalArguments().isEmpty())

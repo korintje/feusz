@@ -5,13 +5,17 @@
 // data picker puts the points it reads, and the trusted folders.
 #pragma once
 
+#include <QColor>
 #include <QDialog>
+
+#include <map>
 
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSpinBox;
 
 namespace feusz::app {
@@ -41,6 +45,11 @@ private:
     QSpinBox* m_pickerSigFigs;
     QSpinBox* m_undoSteps;
     QSpinBox* m_undoMemory;
+    // Veusz' Colors tab: the scheme, and each colour chosen and whether
+    // the default is used instead
+    QComboBox* m_colorScheme;
+    std::map<QString, QColor> m_colors;
+    std::map<QString, QCheckBox*> m_colorDefault;
     QListWidget* m_secureDirs;
 };
 
