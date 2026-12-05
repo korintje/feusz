@@ -476,7 +476,7 @@ void PageView::mousePressEvent(QMouseEvent* event) {
     }
     const QString path = widgetAtPos(event->position());
     if (!path.isEmpty())
-        emit widgetClicked(path);
+        emit widgetClicked(path, event->modifiers());
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {

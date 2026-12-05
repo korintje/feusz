@@ -112,7 +112,9 @@ public:
     void pick(QPointF pos);
 
 signals:
-    void widgetClicked(const QString& path);
+    // (Veusz sigWidgetClicked: with Ctrl the selection toggles it, with
+    // Shift adds it)
+    void widgetClicked(const QString& path, Qt::KeyboardModifiers modifiers = {});
     void zoomChanged(double factor);
     // Veusz sigPointPicked: as text (Veusz slotUpdatePickerLabel())
     void pointPicked(const QString& text);

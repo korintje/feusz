@@ -82,12 +82,54 @@ PropertyEditor::PropertyEditor(Document* doc, Mode mode, QWidget* parent)
 PropertyEditor::~PropertyEditor() = default;
 
 void PropertyEditor::setWidgetPath(const QString& path) {
-    setGroup(path, {});
+    setWidgetPaths(path.isEmpty() ? QStringList() : QStringList{path});
+}
+
+void PropertyEditor::setWidgetPaths(const QStringList& paths) {
+    const QStringList others = paths.mid(1);
+    if (others == m_others && paths.value(0) == m_widgetPath && m_group.isEmpty())
+        return;
+    m_others = others;
+    m_widgetPath = paths.value(0);
+    m_group.clear();
+    rebuild();
+}
+
+namespace {
+// where a widget's settings start ("/" for the root's)
+QString settingPrefix(const QString& widgetPath) {
+    return widgetPath == QLatin1String("/") ? widgetPath : widgetPath + QLatin1Char('/');
+}
+} // namespace
+
+bool PropertyEditor::othersHave(const QString& relPath, const QString* cls) const {
+    for (const QString& other : m_others) {
+        try {
+            const ResolvedNode n = m_doc->resolve(nullptr, settingPrefix(other) + relPath);
+            if (cls ? !n.setting || n.setting->spec().cls != *cls : !n.group)
+                return false;
+        } catch (const Error&) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QStringList PropertyEditor::otherSettingPaths(const QString& settingPath) const {
+    QStringList out;
+    const QString prefix = settingPrefix(m_widgetPath);
+    if (!settingPath.startsWith(prefix))
+        return out;
+    const QString rel = settingPath.mid(prefix.size());
+    for (const QString& other : m_others)
+        out << settingPrefix(other) + rel;
+    return out;
 }
 
 void PropertyEditor::setGroup(const QString& path, const QString& group) {
-    if (path == m_widgetPath && group == m_group)
+    if (path == m_widgetPath && group == m_group && m_others.isEmpty())
         return;
+    m_others.clear();
     m_widgetPath = path;
     m_group = group;
     rebuild();
@@ -121,13 +163,16 @@ void PropertyEditor::rebuild() {
         if (node->isGroup()) {
             // StyleSheet is edited through its own dialog in Veusz
             if (m_mode == Mode::Formatting &&
-                !(w->isRoot() && m_group.isEmpty() && node->name() == QLatin1String("StyleSheet")))
+                !(w->isRoot() && m_group.isEmpty() &&
+                  node->name() == QLatin1String("StyleSheet")) &&
+                othersHave(static_cast<SettingsGroup*>(node.get())->relativePath(), nullptr))
                 addGroup(nullptr, *static_cast<SettingsGroup*>(node.get()));
         } else {
             auto* s = static_cast<Setting*>(node.get());
             if (s->spec().hidden)
                 continue;
-            if (s->spec().formatting == (m_mode == Mode::Formatting))
+            if (s->spec().formatting == (m_mode == Mode::Formatting) &&
+                othersHave(s->relativePath(), &s->spec().cls))
                 addSetting(nullptr, s);
         }
     }
@@ -144,10 +189,13 @@ void PropertyEditor::addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& 
     item->setFont(0, f);
     item->setFirstColumnSpanned(true);
     for (const auto& node : group.children()) {
-        if (node->isGroup())
-            addGroup(item, *static_cast<SettingsGroup*>(node.get()));
-        else if (!static_cast<Setting*>(node.get())->spec().hidden)
+        if (node->isGroup()) {
+            if (othersHave(static_cast<SettingsGroup*>(node.get())->relativePath(), nullptr))
+                addGroup(item, *static_cast<SettingsGroup*>(node.get()));
+        } else if (const auto* s = static_cast<Setting*>(node.get());
+                   !s->spec().hidden && othersHave(s->relativePath(), &s->spec().cls)) {
             addSetting(item, static_cast<Setting*>(node.get()));
+        }
     }
     item->setExpanded(m_expanded.contains(group.relativePath()));
 }
@@ -456,6 +504,35 @@ QStringList PropertyEditor::axisNames(const Setting& s) const {
 }
 
 void PropertyEditor::commit(const QString& settingPath, const QString& text) {
+    if (const QStringList others = otherSettingPaths(settingPath); !others.isEmpty()) {
+        // Veusz SettingsProxyMulti.onSettingChanged(): each widget's that
+        // differs, in one step
+        try {
+            auto op = std::make_unique<OperationMultiple>(tr("change settings"));
+            for (const QString& path : QStringList{settingPath} + others) {
+                Setting* s = m_doc->resolveSetting(nullptr, path);
+                if (s->toUIText() != text)
+                    op->add(OperationSettingSet::value(path, s->fromUIText(text)));
+            }
+            if (op->isEmpty())
+                return;
+            auto shared = std::make_shared<std::unique_ptr<OperationMultiple>>(std::move(op));
+            QMetaObject::invokeMethod(
+                this,
+                [this, shared] {
+                    try {
+                        m_doc->applyOperation(std::move(*shared));
+                    } catch (const Error& e) {
+                        emit errorMessage(e.message());
+                    }
+                },
+                Qt::QueuedConnection);
+        } catch (const Error& e) {
+            emit errorMessage(e.message());
+            rebuild();
+        }
+        return;
+    }
     try {
         Setting* s = m_doc->resolveSetting(nullptr, settingPath);
         if (s->toUIText() == text)
@@ -480,6 +557,13 @@ void PropertyEditor::commit(const QString& settingPath, const QString& text) {
 
 void PropertyEditor::resetToDefault(const QString& settingPath) {
     try {
+        if (const QStringList others = otherSettingPaths(settingPath); !others.isEmpty()) {
+            auto op = std::make_unique<OperationMultiple>(tr("change settings"));
+            for (const QString& path : QStringList{settingPath} + others)
+                op->add(OperationSettingSet::reset(path));
+            m_doc->applyOperation(std::move(op));
+            return;
+        }
         m_doc->applyOperation(OperationSettingSet::reset(settingPath));
     } catch (const Error& e) {
         emit errorMessage(e.message());

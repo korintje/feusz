@@ -66,6 +66,16 @@ public:
     Document* document() const { return m_doc.get(); }
     // path of the widget selected in the tree ("" for none)
     QString selectedWidgetPath() const;
+    // Veusz selwidgets: the widgets selected in the tree, the current one
+    // first, then the others in document order
+    std::vector<Widget*> selectedWidgets() const;
+    // Veusz selectWidget(): `mode` "new", "add" or "toggle"
+    void selectWidget(const QString& path, const QString& mode);
+    // Veusz updateSelectMenu(): Edit > Select's choices for the selection
+    void updateSelectMenu(QMenu* menu);
+    // select the widgets (below `root`, "" for all) of type `type` and/or
+    // named `name` ("" for any), added to the selection
+    void selectTypeAndName(const QString& type, const QString& name, const QString& root);
     // Plan §7.1: Save writes only .fsz files in place; for other files
     // (Veusz' .vsz and .vszh5) it asks, suggesting this .fsz name.
     static bool savesInPlace(const QString& filename);
@@ -170,6 +180,7 @@ private:
     // Veusz' toolbars (main, data, view, insert and edit)
     void createToolbars();
     QString m_selectedPath;
+    QStringList m_selectedPaths; // all selected (kept across model resets)
     QString m_filename;
     // Veusz MainWindow.dirname: where the open and save dialogs start
     QString m_dirname;
