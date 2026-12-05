@@ -13,6 +13,7 @@
 #include "render/colormap.h"
 #include "render/style.h"
 #include "settingicons.h"
+#include "textformat.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QCheckBox>
@@ -654,45 +655,76 @@ private:
 
 // Veusz controls _EditBox: a popup editor for long text; Return keeps the
 // text, Escape the original, a click outside closes it (keeping it)
-class TextPopup : public QTextEdit {
+// the text being edited in TextPopup: Escape puts it back, Return or
+// Enter closes it, Ctrl+B, I and U format it
+class TextPopupEdit : public QTextEdit {
 public:
-    TextPopup(const QString& text, bool readOnly, QWidget* parent,
-              std::function<void(const QString&)> closing)
-        : QTextEdit(parent), m_orig(text), m_closing(std::move(closing)) {
-        setObjectName(QStringLiteral("TextPopup"));
-        setWindowFlags(Qt::Popup);
-        setAttribute(Qt::WA_DeleteOnClose);
-        setPlainText(text);
-        moveCursor(QTextCursor::End);
-        setReadOnly(readOnly);
-        const int h = fontMetrics().height();
-        resize(h * 40, h * 3);
-        placeBelow(this, parent);
-    }
+    TextPopupEdit(QWidget* parent, std::function<void(bool)> done)
+        : QTextEdit(parent), m_done(std::move(done)) {}
 
 protected:
     void keyPressEvent(QKeyEvent* event) override {
         if (event->key() == Qt::Key_Escape) {
-            setPlainText(m_orig);
-            close();
+            m_done(false);
             return;
         }
         if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-            close();
+            m_done(true);
             return;
         }
+        if (TextFormatBar::formatKey(this, event))
+            return;
         QTextEdit::keyPressEvent(event);
     }
+
+private:
+    std::function<void(bool)> m_done;
+};
+
+// Veusz _EditBox, with PR #840's formatting buttons above the text
+class TextPopup : public QFrame {
+public:
+    TextPopup(const QString& text, bool readOnly, QWidget* parent,
+              std::function<void(const QString&)> closing)
+        : QFrame(parent), m_orig(text), m_closing(std::move(closing)) {
+        setObjectName(QStringLiteral("TextPopupFrame"));
+        setWindowFlags(Qt::Popup);
+        setAttribute(Qt::WA_DeleteOnClose);
+        setFrameShape(QFrame::StyledPanel);
+        m_edit = new TextPopupEdit(this, [this](bool keep) {
+            if (!keep)
+                m_edit->setPlainText(m_orig);
+            close();
+        });
+        m_edit->setObjectName(QStringLiteral("TextPopup"));
+        m_edit->setPlainText(text);
+        m_edit->moveCursor(QTextCursor::End);
+        m_edit->setReadOnly(readOnly);
+        auto* bar = new TextFormatBar(m_edit, this);
+        bar->setEnabled(!readOnly);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(1, 1, 1, 1);
+        layout->setSpacing(0);
+        layout->addWidget(bar);
+        layout->addWidget(m_edit, 1);
+        const int h = fontMetrics().height();
+        resize(h * 40, h * 3 + bar->sizeHint().height());
+        placeBelow(this, parent);
+        setFocusProxy(m_edit);
+    }
+
+protected:
     void closeEvent(QCloseEvent* event) override {
         // (Veusz: one line)
         if (m_closing)
-            m_closing(toPlainText().remove(QLatin1Char('\n')));
+            m_closing(m_edit->toPlainText().remove(QLatin1Char('\n')));
         m_closing = nullptr;
         event->accept();
     }
 
 private:
     QString m_orig;
+    TextPopupEdit* m_edit;
     std::function<void(const QString&)> m_closing;
 };
 
@@ -704,11 +736,33 @@ QWidget* PropertyEditor::stringEditor(const QString& path, const SettingSpec& sp
     auto* edit = new QLineEdit(text);
     edit->setFrame(false);
     edit->setReadOnly(sp.readonly);
+    // (PR #840: Ctrl+B, I and U format the text here too)
+    edit->installEventFilter(this);
+    edit->setProperty("formatKeys", true);
     connect(edit, &QLineEdit::editingFinished, this, [this, path, edit] {
         if (edit->isModified())
             commit(path, edit->text());
     });
     return withTextBox(path, edit, [edit] { return edit->text(); }, sp.readonly);
+}
+
+bool PropertyEditor::eventFilter(QObject* watched, QEvent* event) {
+    auto* edit = qobject_cast<QLineEdit*>(watched);
+    if (edit && edit->property("formatKeys").toBool() &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        const bool format =
+            key->modifiers() == Qt::ControlModifier &&
+            (key->key() == Qt::Key_B || key->key() == Qt::Key_I || key->key() == Qt::Key_U);
+        if (format && event->type() == QEvent::ShortcutOverride) {
+            // (taken here, not by the window's shortcuts)
+            event->accept();
+            return true;
+        }
+        if (format && TextFormatBar::formatKey(edit, key))
+            return true;
+    }
+    return QTreeWidget::eventFilter(watched, event);
 }
 
 QWidget* PropertyEditor::withTextBox(const QString& path, QWidget* editor,

@@ -37,9 +37,11 @@
 #include "propertyeditor.h"
 #include "reloaddialog.h"
 #include "render/style.h"
+#include "render/text.h"
 #include "settingicons.h"
 #include "shortcutsdialog.h"
 #include "stylesheetdialog.h"
+#include "textformat.h"
 #include "uicolors.h"
 #include "updatecheck.h"
 #include "widgettreemodel.h"
@@ -560,6 +562,85 @@ private slots:
         undo->trigger();
         QTRY_COMPARE(value(QStringLiteral("xPos")), QStringLiteral("0.25"));
         QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
+    }
+
+    // Veusz PR #840 (plan §8.2): the long-text editor's formatting buttons
+    // wrap the selection in Veusz' markup, undoably; Ctrl+B, I and U do so
+    // there and in the one-line text editors
+    void labelFormatting() {
+        // (every palette entry a symbol the text renderer knows)
+        for (const QStringList* names :
+             {&feusz::app::TextFormatBar::greekLetters(), &feusz::app::TextFormatBar::symbols()})
+            for (const QString& n : *names)
+                QVERIFY2(!feusz::render::textSymbol(n).isEmpty(), qPrintable(n));
+
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("label"));
+        w.selectWidget(QStringLiteral("/page1/graph1/label1"), QStringLiteral("new"));
+        const auto cellFor = [&](const QString& path) -> QWidget* {
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
+                        return p->itemWidget(*it, 1);
+            return nullptr;
+        };
+        QWidget* cell = nullptr;
+        QTRY_VERIFY((cell = cellFor(QStringLiteral("/page1/graph1/label1/label"))));
+        auto* more = cell->findChild<QToolButton*>(QStringLiteral("EditTextButton"));
+        more->click();
+        auto* edit = more->findChild<QTextEdit*>(QStringLiteral("TextPopup"));
+        auto* bar = more->findChild<QWidget*>(QStringLiteral("TextFormatBar"));
+        QVERIFY(edit && bar);
+        const auto button = [&](const char* name) {
+            return bar->findChild<QToolButton*>(QLatin1String(name));
+        };
+        edit->setPlainText(QStringLiteral("abc"));
+        edit->selectAll();
+        button("FormatBold")->click();
+        QCOMPARE(edit->toPlainText(), QStringLiteral("\\bold{abc}"));
+        edit->undo(); // (one step)
+        QCOMPARE(edit->toPlainText(), QStringLiteral("abc"));
+        // nothing selected: put in, the cursor inside
+        edit->moveCursor(QTextCursor::End);
+        button("FormatSuperscript")->click();
+        QTest::keyClicks(edit, QStringLiteral("2"));
+        QCOMPARE(edit->toPlainText(), QStringLiteral("abc^{2}"));
+        edit->selectAll();
+        QTest::keyClick(edit, Qt::Key_I, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), QStringLiteral("\\italic{abc^{2}}"));
+        edit->moveCursor(QTextCursor::End);
+        bar->findChild<QMenu*>(QStringLiteral("FormatSizeMenu"))->actions()[3]->trigger();
+        QTest::keyClicks(edit, QStringLiteral("x"));
+        QVERIFY(edit->toPlainText().endsWith(QStringLiteral("\\size{12pt}{x}")));
+        bar->findChild<QMenu*>(QStringLiteral("FormatColorMenu"))->actions()[1]->trigger();
+        QVERIFY(edit->toPlainText().endsWith(QStringLiteral("{x\\color{red}{}}")));
+        edit->setPlainText(QStringLiteral("T = "));
+        edit->moveCursor(QTextCursor::End);
+        bar->findChild<QToolButton*>(QStringLiteral("Symbol\\alpha"))->click();
+        QCOMPARE(edit->toPlainText(), QStringLiteral("T = \\alpha"));
+        QTest::keyClick(edit, Qt::Key_Return);
+        QTRY_COMPARE(w.document()
+                         ->resolveSetting(nullptr, QStringLiteral("/page1/graph1/label1/label"))
+                         ->toUIText(),
+                     QStringLiteral("T = \\alpha"));
+
+        // a one-line editor (an axis' label): Ctrl+B on the selection
+        w.selectWidget(QStringLiteral("/page1/graph1/x"), QStringLiteral("new"));
+        QTRY_VERIFY((cell = cellFor(QStringLiteral("/page1/graph1/x/label"))));
+        auto* line = qobject_cast<QLineEdit*>(PropertyEditor::valueEditor(cell));
+        QVERIFY(line);
+        line->setFocus();
+        line->setText(QStringLiteral("time"));
+        line->selectAll();
+        QTest::keyClick(line, Qt::Key_B, Qt::ControlModifier);
+        QCOMPARE(line->text(), QStringLiteral("\\bold{time}"));
+        line->undo();
+        QCOMPARE(line->text(), QStringLiteral("time"));
     }
 
     // plan §8.2: a picture's edge dragged with Ctrl crops it there, its box
