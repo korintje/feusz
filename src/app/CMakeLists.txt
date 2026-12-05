@@ -19,6 +19,7 @@ add_library(feusz_gui STATIC
     stylesheetdialog.h stylesheetdialog.cpp
     fullscreenview.h fullscreenview.cpp
     preferencesdialog.h preferencesdialog.cpp
+    uicolors.h uicolors.cpp
     dataeditdialog.h dataeditdialog.cpp
     importdialog.h importdialog.cpp
     importtreemodel.h importtreemodel.cpp

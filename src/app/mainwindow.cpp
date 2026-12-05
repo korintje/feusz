@@ -36,6 +36,7 @@
 #include "render/export.h"
 #include "render/style.h"
 #include "stylesheetdialog.h"
+#include "uicolors.h"
 #include "updatecheck.h"
 #include "widgettreemodel.h"
 #ifdef FEUSZ_WITH_PYTHON
@@ -652,7 +653,8 @@ void MainWindow::createActions() {
     // Veusz edit.prefs
     QAction* prefs = edit->addAction(tr("Preferences…"), this, [this] {
         PreferencesDialog d(this);
-        d.exec();
+        if (d.exec() == QDialog::Accepted)
+            applyColorScheme(); // (Veusz: on restarting)
         if (m_pageView)
             m_pageView->update(); // (antialiased or not)
         setToolbarIconSize(Preferences::instance().value(QStringLiteral("toolbar_size")).toInt());

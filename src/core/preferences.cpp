@@ -49,6 +49,15 @@ const std::vector<Key>& keys() {
         {"dirname_usecwd", QMetaType::Bool, false},
         // the page view
         {"plot_antialias", QMetaType::Bool, true},
+        // the user interface's colours (Veusz color_scheme, and color_*
+        // there a pair of whether the default and the colour; here the
+        // colour's name, empty for the default)
+        {"color_scheme", QMetaType::QString, QStringLiteral("default")},
+        {"color_page", QMetaType::QString, QString()},
+        {"color_error", QMetaType::QString, QString()},
+        {"color_command", QMetaType::QString, QString()},
+        {"color_cntrlline", QMetaType::QString, QString()},
+        {"color_cntrlcorner", QMetaType::QString, QString()},
         // the undo history (Feusz): how many steps it keeps, and how much
         // memory (MiB) the old datasets it holds may take
         {"undo_steps", QMetaType::Int, 1000, 0, 10, 100000},
