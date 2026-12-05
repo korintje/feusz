@@ -35,6 +35,7 @@
 #include "render/style.h"
 #include "settingicons.h"
 #include "stylesheetdialog.h"
+#include "updatecheck.h"
 
 #include <QAction>
 #include <QApplication>
@@ -1889,6 +1890,109 @@ private slots:
         QVERIFY(view->grab().toImage() != aliased);
 
         for (const char* k : {"dirname", "dirname_usecwd", "plot_antialias"})
+            prefs.reset(QLatin1String(k));
+    }
+
+    // Veusz VersionCheckThread: the latest release read from GitHub's
+    // reply (a local server here), at most once a day, kept, and offered in
+    // the Help menu when newer; off if the preference says so
+    void updateCheck() {
+        using feusz::app::UpdateCheck;
+        QCOMPARE(UpdateCheck::parseLatest(R"({"tag_name": "v1.2.3"})"), QStringLiteral("1.2.3"));
+        QCOMPARE(UpdateCheck::parseLatest(R"({"tag_name": "2.0"})"), QStringLiteral("2.0"));
+        QCOMPARE(UpdateCheck::parseLatest(R"({"tag_name": "v2.0", "prerelease": true})"),
+                 QString());
+        QCOMPARE(UpdateCheck::parseLatest(R"({"tag_name": "v2.0-rc1"})"), QString());
+        QCOMPARE(UpdateCheck::parseLatest(R"({"message": "Not Found"})"), QString());
+        QCOMPARE(UpdateCheck::parseLatest("<html>"), QString());
+        QVERIFY(UpdateCheck::isNewer(QStringLiteral("1.10"), QStringLiteral("1.9")));
+        QVERIFY(!UpdateCheck::isNewer(QStringLiteral("0.0.1"), QStringLiteral("0.0.1")));
+        QVERIFY(!UpdateCheck::isNewer(QString(), QStringLiteral("0.0.1")));
+        QVERIFY(UpdateCheck::defaultUrl().toString().endsWith(QLatin1String("/releases/latest")));
+
+        auto& prefs = feusz::Preferences::instance();
+        const QDate today = QDate::currentDate();
+        QVERIFY(UpdateCheck::shouldFetch(today));
+
+        // a server answering as GitHub does, counting the requests
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests = 0;
+        QByteArray body = R"({"tag_name": "v99.0", "draft": false})";
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket* socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                if (!socket->peek(4096).contains("\r\n\r\n"))
+                    return;
+                socket->readAll();
+                ++requests;
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                              "Connection: close\r\nContent-Length: " +
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        const QUrl url(QStringLiteral("http://127.0.0.1:%1/latest").arg(server.serverPort()));
+        QCoreApplication::setApplicationVersion(QStringLiteral("0.0.1"));
+
+        {
+            MainWindow w;
+            auto* update = w.findChild<QAction*>(QStringLiteral("HelpUpdate"));
+            QVERIFY(!update->isVisible());
+            w.startUpdateCheck(url);
+            QTRY_VERIFY(update->isVisible());
+            QCOMPARE(update->text(), QStringLiteral("Download new Feusz 99.0"));
+            QCOMPARE(requests, 1);
+            QCOMPARE(prefs.value(QStringLiteral("vercheck_latest")).toString(),
+                     QStringLiteral("99.0"));
+            QCOMPARE(prefs.value(QStringLiteral("vercheck_last_done")).toString(),
+                     today.toString(Qt::ISODate));
+            QVERIFY(!UpdateCheck::shouldFetch(today));
+            QVERIFY(UpdateCheck::shouldFetch(today.addDays(1)));
+        }
+        {
+            // the same day: offered from what was kept, without asking
+            MainWindow w;
+            auto* update = w.findChild<QAction*>(QStringLiteral("HelpUpdate"));
+            w.startUpdateCheck(url);
+            QTRY_VERIFY(update->isVisible());
+            QCOMPARE(requests, 1);
+        }
+        {
+            // a failed reply changes nothing; an older release offers none
+            prefs.reset(QStringLiteral("vercheck_last_done"));
+            prefs.reset(QStringLiteral("vercheck_latest"));
+            body = R"({"tag_name": "v0.0.1"})";
+            MainWindow w;
+            auto* update = w.findChild<QAction*>(QStringLiteral("HelpUpdate"));
+            w.startUpdateCheck(url);
+            QTRY_COMPARE(requests, 2);
+            QTest::qWait(100);
+            QVERIFY(!update->isVisible());
+            prefs.reset(QStringLiteral("vercheck_last_done"));
+            w.startUpdateCheck(QUrl(QStringLiteral("http://127.0.0.1:1/none")));
+            QTest::qWait(300);
+            QVERIFY(!update->isVisible());
+        }
+        {
+            // turned off in the preferences: not asked
+            feusz::app::PreferencesDialog d;
+            auto* off = d.findChild<QCheckBox*>(QStringLiteral("NoVersionCheck"));
+            QVERIFY(!off->isChecked());
+            off->setChecked(true);
+            d.accept();
+        }
+        QVERIFY(!UpdateCheck::shouldFetch(today.addDays(5)));
+        prefs.setValue(QStringLiteral("vercheck_latest"), QStringLiteral("99.0"));
+        prefs.reset(QStringLiteral("vercheck_last_done"));
+        MainWindow w;
+        w.startUpdateCheck(url);
+        QTest::qWait(300);
+        QCOMPARE(requests, 2);
+        QVERIFY(!w.findChild<QAction*>(QStringLiteral("HelpUpdate"))->isVisible());
+
+        QCoreApplication::setApplicationVersion(QString());
+        for (const char* k : {"vercheck_disabled", "vercheck_last_done", "vercheck_latest"})
             prefs.reset(QLatin1String(k));
     }
 

@@ -22,6 +22,7 @@ add_library(feusz_gui STATIC
     importtreemodel.h importtreemodel.cpp
     settingicons.h settingicons.cpp
     icons.h icons.cpp
+    updatecheck.h updatecheck.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -33,6 +34,17 @@ file(GLOB feusz_icons RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg")
 qt_add_resources(feusz_gui "feusz_icons" PREFIX "/" FILES ${feusz_icons})
 target_compile_definitions(feusz_gui PRIVATE FEUSZ_HOMEPAGE_URL="${PROJECT_HOMEPAGE_URL}")
+# Veusz' check for a newer version: the project's latest GitHub release;
+# packagers may turn it off (Veusz disableVersionChecks)
+string(REPLACE "https://github.com/" "https://api.github.com/repos/" feusz_update_default
+       "${PROJECT_HOMEPAGE_URL}/releases/latest")
+set(FEUSZ_UPDATE_URL "${feusz_update_default}" CACHE STRING
+    "Where Feusz looks for a newer release (GitHub's latest-release API)")
+option(FEUSZ_DISABLE_VERSION_CHECK "Never look online for a newer Feusz release" OFF)
+target_compile_definitions(feusz_gui PRIVATE FEUSZ_UPDATE_URL="${FEUSZ_UPDATE_URL}")
+if(FEUSZ_DISABLE_VERSION_CHECK)
+    target_compile_definitions(feusz_gui PRIVATE FEUSZ_DISABLE_VERSION_CHECK)
+endif()
 if(FEUSZ_WITH_PYTHON)
     target_link_libraries(feusz_gui PUBLIC Feusz::python)
     target_sources(feusz_gui PRIVATE consolewindow.h consolewindow.cpp)
