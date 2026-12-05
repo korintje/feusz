@@ -60,6 +60,14 @@ public:
     // as the stylesheet dialog uses); an empty group is the whole widget.
     void setGroup(const QString& path, const QString& group);
 
+    // The editor in a value cell (`cell`, as itemWidget() gives it): the
+    // cell itself, or the editor beside its Δ button
+    static QWidget* valueEditor(QWidget* cell);
+    // Owner decision D13 (deltainput.h): setting `settingPath` (of the
+    // first widget edited) changed by `delta`, in each widget edited by
+    // its own value, in one undo step; done after returning
+    void applyDeltaTo(const QString& settingPath, const QString& delta);
+
 signals:
     void errorMessage(const QString& msg);
 
@@ -68,6 +76,8 @@ private:
     void addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group);
     void addSetting(QTreeWidgetItem* parentItem, Setting* s);
     QWidget* makeEditor(Setting* s);
+    // the editor with a Δ button beside it, for settings that take a change
+    QWidget* withDelta(const QString& path, QWidget* editor);
     QWidget* sliderEditor(const QString& path, const SettingSpec& sp, const QString& text);
     QWidget* multiLineEditor(const QString& path, const QString& text, bool wrap);
     // Veusz setting/controls.py Color: a list of the document's colours
