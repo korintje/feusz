@@ -87,6 +87,8 @@ private:
     // larger popup
     QWidget* withTextBox(const QString& path, QWidget* editor, std::function<QString()> current,
                          bool readOnly);
+    // Veusz controls LineSet and FillSet: a row for each line or fill
+    QWidget* styleSetEditor(const QString& path, const Setting& s);
     // Veusz controls Datasets and Strings: a row for each item
     QWidget* listEditor(const QString& path, const SettingSpec& sp, const QStringList& values);
     // a new value for the setting, of each widget edited (one step)
