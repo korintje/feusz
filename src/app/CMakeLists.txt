@@ -35,6 +35,8 @@ feusz_set_warnings(feusz_gui)
 file(GLOB feusz_icons RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg")
 qt_add_resources(feusz_gui "feusz_icons" PREFIX "/" FILES ${feusz_icons})
+# Feusz' own application icon (provisional)
+qt_add_resources(feusz_gui "feusz_appicon" PREFIX "/" FILES appicon/feusz.svg)
 # the licence, shown by Help > About
 qt_add_resources(feusz_gui "feusz_license" PREFIX "/" BASE "${PROJECT_SOURCE_DIR}"
                  FILES "${PROJECT_SOURCE_DIR}/LICENSE")
