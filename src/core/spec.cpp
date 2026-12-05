@@ -216,11 +216,44 @@ std::shared_ptr<const Spec> Spec::veusz() {
     if (!cached) {
         initSpecResource();
         QFile f(QStringLiteral(":/feusz/spec/veusz-4.2.1.json"));
-        if (!f.open(QIODevice::ReadOnly))
+        QFile ext(QStringLiteral(":/feusz/spec/feusz-extensions.json"));
+        if (!f.open(QIODevice::ReadOnly) || !ext.open(QIODevice::ReadOnly))
             throw Error(QStringLiteral("Bundled Veusz spec resource is missing"));
-        cached = fromJson(f.readAll());
+        auto spec = std::const_pointer_cast<Spec>(fromJson(f.readAll()));
+        spec->addExtensions(ext.readAll());
+        cached = std::move(spec);
     }
     return cached;
+}
+
+void Spec::addExtensions(const QByteArray& json) {
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &err);
+    if (doc.isNull() || doc.object().value(QStringLiteral("format")).toString() !=
+                            QLatin1String("feusz-spec-extensions"))
+        throw Error(QStringLiteral("Invalid spec extensions: %1").arg(err.errorString()));
+    const QJsonObject widgets = doc.object().value(QStringLiteral("widgets")).toObject();
+    for (auto it = widgets.begin(); it != widgets.end(); ++it) {
+        auto w = m_widgets.find(it.key());
+        if (w == m_widgets.end())
+            throw Error(QStringLiteral("Spec extensions: no widget type '%1'").arg(it.key()));
+        std::vector<SpecNode>& items = w->settings.children;
+        for (const QJsonValue& place : it.value().toArray()) {
+            const QJsonObject p = place.toObject();
+            const QString after = p.value(QStringLiteral("after")).toString();
+            auto at = std::find_if(items.begin(), items.end(),
+                                   [&](const SpecNode& n) { return n.name() == after; });
+            if (at == items.end())
+                throw Error(QStringLiteral("Spec extensions: no setting '%1' in '%2'")
+                                .arg(after, it.key()));
+            ++at;
+            for (const QJsonValue& item : p.value(QStringLiteral("items")).toArray()) {
+                SpecNode n = parseNode(item.toObject());
+                n.setting.feuszOnly = true;
+                at = items.insert(at, std::move(n)) + 1;
+            }
+        }
+    }
 }
 
 const WidgetTypeSpec* Spec::widgetType(const QString& name) const {

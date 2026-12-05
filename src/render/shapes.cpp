@@ -6,11 +6,15 @@
 #include "render/axis.h"
 #include "render/clip.h"
 #include "render/markers.h"
+#include "render/picture.h"
 #include "render/plotters.h"
+#include "render/recorder.h"
 #include "render/style.h"
 
+#include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
+#include <QSvgRenderer>
 #include <QTransform>
 
 #include <algorithm>
@@ -93,6 +97,71 @@ double at(const std::vector<double>& v, size_t i) {
     return v.size() == 1 ? v[0] : v[i];
 }
 
+// Veusz ImageFile/SVGFile.drawShape(): the picture in `rect` (before the
+// transform `t`), its aspect kept if asked, less what is cropped (Feusz
+// cropLeft and so on: fractions of the picture, plan §8.2); Veusz draws
+// its toolbar icon where there is no picture, Feusz a grey cross
+void drawPicture(const Context& ctx, DisplayList& out, const Widget& w, const Picture& pic,
+                 QRectF rect, const QTransform& t) {
+    if (pic.isNull()) {
+        QPainterPath cross;
+        cross.moveTo(rect.topLeft());
+        cross.lineTo(rect.bottomRight());
+        cross.moveTo(rect.topRight());
+        cross.lineTo(rect.bottomLeft());
+        Stroke grey;
+        grey.color = QColor(Qt::gray);
+        grey.width = 0.5;
+        out.strokePath(t.map(cross), grey);
+        return;
+    }
+    const SettingsGroup& s = w.settings();
+    const QRectF full = pic.bounds();
+    const auto crop = [&](const char* name) {
+        return std::clamp(settingNumber(s, QLatin1String(name), 0), 0.0, 0.99);
+    };
+    const double cl = crop("cropLeft"), cr = crop("cropRight");
+    const double ct = crop("cropTop"), cb = crop("cropBottom");
+    if (cl + cr >= 1 || ct + cb >= 1)
+        return;
+    const QRectF irect = full.adjusted(cl * full.width(), ct * full.height(), -cr * full.width(),
+                                       -cb * full.height());
+    if (settingBool(s, QStringLiteral("aspect"), true)) {
+        const double xr = rect.width() / irect.width();
+        const double yr = rect.height() / irect.height();
+        if (xr > yr)
+            rect = QRectF(rect.left() + (rect.width() - irect.width() * yr) * 0.5, rect.top(),
+                          irect.width() * yr, rect.height());
+        else
+            rect = QRectF(rect.left(), rect.top() + (rect.height() - irect.height() * xr) * 0.5,
+                          rect.width(), irect.height() * xr);
+    }
+    if (pic.svg) {
+        // (as paths and text, the part outside the view box clipped)
+        QPainterPath clip;
+        clip.addRect(rect);
+        out.beginClip(t.map(clip));
+        {
+            DisplayListDevice device(out, ctx.pageSize());
+            QPainter painter(&device);
+            painter.setTransform(t);
+            const QRectF box = pic.svg->viewBoxF();
+            pic.svg->setViewBox(irect);
+            pic.svg->render(&painter, rect);
+            pic.svg->setViewBox(box);
+        }
+        out.endClip();
+        return;
+    }
+    // (the part shown; turned as the box is, into the box's bounds)
+    QImage part = pic.image.copy(irect.toAlignedRect());
+    if (t.isRotating())
+        part = part.convertToFormat(QImage::Format_ARGB32_Premultiplied)
+                   .transformed(QTransform(t.m11(), t.m12(), t.m21(), t.m22(), 0, 0),
+                                Qt::SmoothTransformation);
+    out.drawImage(part, t.mapRect(rect), true);
+}
+
 // Veusz BoxShape.draw(): a rect or ellipse of fractions of the bounds'
 // size at each position, rotated about its centre
 QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
@@ -130,6 +199,20 @@ QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const Q
     const std::optional<Stroke> border = ctx.stroke(group(w, QStringLiteral("Border")));
     const SettingsGroup& fill = group(w, QStringLiteral("Fill"));
     const bool ellipse = w.typeName() == QLatin1String("ellipse");
+    const bool picture =
+        w.typeName() == QLatin1String("imagefile") || w.typeName() == QLatin1String("svgfile");
+    const Picture pic = picture ? loadPicture(ctx.document(), w) : Picture();
+    // Feusz sizeMode axes (plan §8.2, Veusz #824): widths and heights are
+    // spans of the axes about each position's value
+    bool sizeAxes = settingString(w.settings(), QStringLiteral("sizeMode"),
+                                  QStringLiteral("relative")) == QLatin1String("axes");
+    if (sizeAxes) {
+        sizeAxes = xa && ya && axisInverse(*xa, posn.left(), posn.right(), box.sx) &&
+                   axisInverse(*ya, posn.bottom(), posn.top(), box.sy);
+        if (!sizeAxes)
+            return w.typeName() + QStringLiteral(" (sized by axes it cannot use)");
+        box.sizeAxes = true;
+    }
     // Veusz passes the rounding percentage as an absolute radius in
     // pixels (0.8pt at its 90 dpi)
     const double rounding =
@@ -143,9 +226,20 @@ QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const Q
     const size_t n =
         width.empty() || height.empty() || rotate.empty() ? 0 : std::min(xp.size(), yp.size());
     for (size_t i = 0; i < n; ++i) {
-        const double wp = posn.width() * width[i % width.size()];
-        const double hp = posn.height() * height[i % height.size()];
+        double wp = posn.width() * width[i % width.size()];
+        double hp = posn.height() * height[i % height.size()];
         const double r = rotate[i % rotate.size()];
+        if (sizeAxes && std::isfinite(xp[i]) && std::isfinite(yp[i])) {
+            // (the edges' page coordinates; centred between them)
+            const double xc = box.sx(xp[i]), yc = box.sy(yp[i]);
+            const double w2 = width[i % width.size()] / 2, h2 = height[i % height.size()] / 2;
+            const double x0 = box.sx.forward(xc - w2), x1 = box.sx.forward(xc + w2);
+            const double y0 = box.sy.forward(yc - h2), y1 = box.sy.forward(yc + h2);
+            wp = std::abs(x1 - x0);
+            hp = std::abs(y1 - y0);
+            xp[i] = (x0 + x1) / 2;
+            yp[i] = (y0 + y1) / 2;
+        }
         if (!std::isfinite(xp[i]) || !std::isfinite(yp[i]) || !std::isfinite(wp) ||
             !std::isfinite(hp) || !std::isfinite(r))
             continue;
@@ -157,11 +251,18 @@ QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const Q
         QPainterPath path;
         if (ellipse)
             path.addEllipse(rect);
-        else if (rounding == 0)
+        else if (rounding == 0 || picture)
             path.addRect(rect);
         else
             path.addRoundedRect(rect, rounding * 0.8, rounding * 0.8);
-        ctx.fillPath(out, fill, t.map(path), border);
+        if (picture) {
+            // (Veusz painter.drawRect(): the border, not filled)
+            if (border)
+                out.strokePath(t.map(path), *border);
+            drawPicture(ctx, out, w, pic, rect, t);
+        } else {
+            ctx.fillPath(out, fill, t.map(path), border);
+        }
         if (movable) {
             // (Veusz gives only the last position a box, changing the
             // first; Feusz gives each its own)
@@ -318,7 +419,8 @@ QString drawPolygon(const Context& ctx, DisplayList& out, const Widget& w, const
 
 bool isShapeType(const QString& type) {
     return type == QLatin1String("rect") || type == QLatin1String("ellipse") ||
-           type == QLatin1String("line") || type == QLatin1String("polygon");
+           type == QLatin1String("line") || type == QLatin1String("polygon") ||
+           type == QLatin1String("imagefile") || type == QLatin1String("svgfile");
 }
 
 QString drawShape(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,

@@ -27,6 +27,9 @@ struct SettingSpec {
     bool formatting = false;
     bool hidden = false;
     bool readonly = false; // never saved (Veusz Setting.readonly)
+    // added by Feusz (spec/feusz-extensions.json): Veusz has no such
+    // setting, so it is saved only when not at its default
+    bool feuszOnly = false;
     QVariant defaultValue; // invalid if the default is a reference
     QString defaultRef;    // path of referenced setting, if any
     QVariantList choices;  // Veusz vallist (Choice-like settings)
@@ -106,6 +109,10 @@ class Spec {
 public:
     // Parse a spec JSON document; throws feusz::Error on malformed input.
     static std::shared_ptr<const Spec> fromJson(const QByteArray& json);
+    // The settings Feusz adds (a "feusz-spec-extensions" document), each
+    // inserted after a named setting of a widget type; throws
+    // feusz::Error on malformed input
+    void addExtensions(const QByteArray& json);
 
     // The bundled Veusz 4.2.1 compatibility spec (loaded once).
     static std::shared_ptr<const Spec> veusz();

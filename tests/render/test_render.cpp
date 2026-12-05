@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The render module: distances, colours, line styles, the display list,
 // QPainter replay, the SVG writer and export.
+#include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/operations.h"
 #include "core/vszreader.h"
+#include "core/vszwriter.h"
 #include "render/axisticks.h"
 #include "render/clip.h"
 #include "render/colormap.h"
@@ -267,6 +269,142 @@ private slots:
         QCOMPARE(b.angle, 10.0);
         const QPointF pos = b.position(b.center);
         QVERIFY(std::abs(pos.x() - 0.5) < 1e-12 && std::abs(pos.y() - 0.5) < 1e-12);
+    }
+
+    // plan §8.2 (Veusz #824): sizeMode "axes" makes widths and heights
+    // spans of the axes, the edges at the position's value plus and minus
+    // half; dragging gives them back as such
+    void sizeModeAxes() {
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Add('graph', name='g', autoadd=False)\nTo('g')\n"
+                                        "Add('axis', name='x', autoadd=False)\n"
+                                        "Add('axis', name='y', autoadd=False)\n"
+                                        "Set('y/direction', 'vertical')\n"
+                                        "Set('x/min', 0.)\nSet('x/max', 10.)\n"
+                                        "Set('y/min', 0.)\nSet('y/max', 10.)\n"
+                                        "Add('rect', name='r', autoadd=False)\nTo('r')\n"
+                                        "Set('positioning', 'axes')\nSet('sizeMode', 'axes')\n"
+                                        "Set('xPos', [5])\nSet('yPos', [5])\n"
+                                        "Set('width', [4])\nSet('height', [2])\n"))
+                    .ok);
+        RenderResult res = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(res.shapeBoxes.size(), size_t(1));
+        ShapeBox b = res.shapeBoxes[0];
+        QVERIFY(b.sizeAxes);
+        QVERIFY(std::abs(b.size.width() - b.posn.width() * 0.4) < 1e-9);
+        QVERIFY(std::abs(b.size.height() - b.posn.height() * 0.2) < 1e-9);
+        QVERIFY(std::abs(b.center.x() - b.posn.center().x()) < 1e-9);
+        std::array<double, 4> v = b.values();
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(std::abs(v[size_t(i)] - std::array{5.0, 5.0, 4.0, 2.0}[size_t(i)]) < 1e-9);
+        // made wider by a fifth of the graph: 2 more
+        b.size.rwidth() += b.posn.width() * 0.2;
+        v = b.values();
+        QVERIFY(std::abs(v[2] - 6) < 1e-9 && std::abs(v[0] - 5) < 1e-9);
+
+        // a log axis: the edges at 1 and 19, the box between them
+        CommandInterface ci(doc);
+        ci.Set(QStringLiteral("/p/g/x/log"), true);
+        ci.Set(QStringLiteral("/p/g/x/min"), 1.0);
+        ci.Set(QStringLiteral("/p/g/x/max"), 100.0);
+        ci.Set(QStringLiteral("/p/g/r/xPos"), QVariantList{10});
+        ci.Set(QStringLiteral("/p/g/r/width"), QVariantList{18});
+        res = renderPage(doc, *pages(doc)[0]);
+        b = res.shapeBoxes[0];
+        const double left = b.posn.left(),
+                     right = b.posn.left() + b.posn.width() * std::log10(19) / 2;
+        QVERIFY(std::abs(b.center.x() - b.size.width() / 2 - left) < 1e-6);
+        QVERIFY(std::abs(b.center.x() + b.size.width() / 2 - right) < 1e-6);
+        v = b.values();
+        QVERIFY(std::abs(v[0] - 10) < 1e-6 && std::abs(v[2] - 18) < 1e-6);
+
+        // Feusz' own settings are saved only when not at their defaults
+        QVERIFY(documentSaveText(doc).contains(QStringLiteral("Set('sizeMode', 'axes')")));
+        ci.Set(QStringLiteral("/p/g/r/sizeMode"), QStringLiteral("relative"));
+        QVERIFY(!documentSaveText(doc).contains(QStringLiteral("sizeMode")));
+        QVERIFY(!styleSheetSaveText(doc).contains(QStringLiteral("sizeMode")));
+    }
+
+    // Veusz ImageFile and SVGFile: a picture from embedded data in its box,
+    // its aspect kept; Feusz crops it (plan §8.2) without changing it
+    void pictures() {
+        QImage img(4, 2, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QByteArray png;
+        {
+            QBuffer buf(&png);
+            buf.open(QIODevice::WriteOnly);
+            QVERIFY(img.save(&buf, "PNG"));
+        }
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10'>"
+                               "<rect width='20' height='10' fill='#0000ff'/></svg>";
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("Add('page', name='p', autoadd=False)\nTo('p')\n"
+                                        "Set('width', '10cm')\nSet('height', '10cm')\n"
+                                        "Add('imagefile', name='i', autoadd=False)\nTo('i')\n"
+                                        "Set('filename', '{embedded}')\n"
+                                        "Set('embeddedImageData', '%1')\n"
+                                        "Set('width', [0.4])\nSet('height', [0.4])\n"
+                                        "Set('Border/hide', True)\nTo('..')\n"
+                                        "Add('svgfile', name='s', autoadd=False)\nTo('s')\n"
+                                        "Set('filename', '{embedded}')\n"
+                                        "Set('embeddedSVGData', '%2')\n"
+                                        "Set('width', [0.4])\nSet('height', [0.4])\n"
+                                        "Set('Border/hide', True)\n")
+                             .arg(QString::fromLatin1(png.toBase64()),
+                                  QString::fromLatin1(svg.toBase64())))
+                    .ok);
+        const double cm = 720.0 / 25.4;
+        const auto image = [&] {
+            const RenderResult r = renderPage(doc, *pages(doc)[0]);
+            for (const Item& item : r.list.items())
+                if (const auto* i = std::get_if<ImageItem>(&item))
+                    return *i;
+            return ImageItem{};
+        };
+        const auto blue = [&] {
+            const RenderResult r = renderPage(doc, *pages(doc)[0]);
+            QRectF bounds;
+            for (const Item& item : r.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item))
+                    if (p->fill && p->fill->color == QColor(Qt::blue))
+                        bounds |= p->path.boundingRect();
+            return bounds;
+        };
+        ImageItem i = image();
+        QCOMPARE(i.image.size(), QSize(4, 2));
+        // (4cm across, half as high, in the middle)
+        QVERIFY(std::abs(i.target.width() - 4 * cm) < 1e-6);
+        QVERIFY(std::abs(i.target.height() - 2 * cm) < 1e-6);
+        QVERIFY(std::abs(i.target.center().y() - 5 * cm) < 1e-6);
+        QRectF b = blue();
+        QVERIFY(std::abs(b.width() - 4 * cm) < 0.01 && std::abs(b.height() - 2 * cm) < 0.01);
+
+        // the left half cropped: a square of 2 by 2 pixels, 4cm square
+        CommandInterface ci(doc);
+        ci.Set(QStringLiteral("/p/i/cropLeft"), 0.5);
+        ci.Set(QStringLiteral("/p/s/cropRight"), 0.5);
+        i = image();
+        QCOMPARE(i.image.size(), QSize(2, 2));
+        QVERIFY(std::abs(i.target.width() - 4 * cm) < 1e-6);
+        QVERIFY(std::abs(i.target.height() - 4 * cm) < 1e-6);
+        // (the SVG drawn twice as large, clipped to the part kept: 4cm square)
+        b = blue();
+        QVERIFY(std::abs(b.width() - 8 * cm) < 0.01 && std::abs(b.height() - 4 * cm) < 0.01);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        bool clipped = false;
+        for (const Item& item : r.list.items())
+            if (const auto* c = std::get_if<ClipBegin>(&item)) {
+                const QRectF cb = c->path.boundingRect();
+                clipped = clipped || (std::abs(cb.width() - 4 * cm) < 0.01 &&
+                                      std::abs(cb.height() - 4 * cm) < 0.01 &&
+                                      std::abs(cb.left() - b.left()) < 0.01);
+            }
+        QVERIFY(clipped);
+        QVERIFY(documentSaveText(doc).contains(QStringLiteral("Set('cropLeft', 0.5)")));
     }
 
     // Veusz ControlKey: the places a key snaps to, its settings when

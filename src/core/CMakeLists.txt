@@ -36,6 +36,7 @@ qt_add_resources(feusz_core "feusz_spec"
     PREFIX "/feusz/spec"
     BASE "${PROJECT_SOURCE_DIR}/spec"
     FILES "${PROJECT_SOURCE_DIR}/spec/veusz-4.2.1.json"
+          "${PROJECT_SOURCE_DIR}/spec/feusz-extensions.json"
 )
 
 target_include_directories(feusz_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

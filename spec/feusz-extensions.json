@@ -1,0 +1,253 @@
+{
+ "format": "feusz-spec-extensions",
+ "format_version": 1,
+ "comment": "Settings Feusz adds to Veusz' widget types (plan 8.2). Saved only when not at their defaults, so documents not using them stay readable by Veusz.",
+ "widgets": {
+  "rect": [
+   {
+    "after": "positioning",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "sizeMode",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "relative",
+      "usertext": "Size mode",
+      "descr": "Use axes or fractional widths and heights (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "axes",
+       "relative"
+      ]
+     }
+    ]
+   }
+  ],
+  "ellipse": [
+   {
+    "after": "positioning",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "sizeMode",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "relative",
+      "usertext": "Size mode",
+      "descr": "Use axes or fractional widths and heights (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "axes",
+       "relative"
+      ]
+     }
+    ]
+   }
+  ],
+  "imagefile": [
+   {
+    "after": "positioning",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "sizeMode",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "relative",
+      "usertext": "Size mode",
+      "descr": "Use axes or fractional widths and heights (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "axes",
+       "relative"
+      ]
+     }
+    ]
+   },
+   {
+    "after": "aspect",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "cropLeft",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop left",
+      "descr": "Fraction of the image cut off at the left, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     },
+     {
+      "kind": "setting",
+      "name": "cropRight",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop right",
+      "descr": "Fraction of the image cut off at the right, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     },
+     {
+      "kind": "setting",
+      "name": "cropTop",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop top",
+      "descr": "Fraction of the image cut off at the top, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     },
+     {
+      "kind": "setting",
+      "name": "cropBottom",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop bottom",
+      "descr": "Fraction of the image cut off at the bottom, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     }
+    ]
+   }
+  ],
+  "svgfile": [
+   {
+    "after": "positioning",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "sizeMode",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "relative",
+      "usertext": "Size mode",
+      "descr": "Use axes or fractional widths and heights (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "axes",
+       "relative"
+      ]
+     }
+    ]
+   },
+   {
+    "after": "aspect",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "cropLeft",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop left",
+      "descr": "Fraction of the image cut off at the left, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     },
+     {
+      "kind": "setting",
+      "name": "cropRight",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop right",
+      "descr": "Fraction of the image cut off at the right, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     },
+     {
+      "kind": "setting",
+      "name": "cropTop",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop top",
+      "descr": "Fraction of the image cut off at the top, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     },
+     {
+      "kind": "setting",
+      "name": "cropBottom",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Crop bottom",
+      "descr": "Fraction of the image cut off at the bottom, not changing the file (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": 0.99
+     }
+    ]
+   }
+  ]
+ }
+}

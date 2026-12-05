@@ -72,16 +72,38 @@ double AxisInverse::operator()(double p) const {
     return v0 + f * (v1 - v0);
 }
 
+double AxisInverse::forward(double v) const {
+    const double f =
+        log ? (std::log(v) - std::log(v0)) / (std::log(v1) - std::log(v0)) : (v - v0) / (v1 - v0);
+    return p0 + f * (p1 - p0);
+}
+
+bool axisInverse(const Axis& a, double p0, double p1, AxisInverse& inv) {
+    if (a.isFunction() || a.isBroken() || !a.unsupported().isEmpty() || p0 == p1)
+        return false;
+    const std::vector<double> v = a.plotterToData({p0, p1});
+    inv = {a.log(), p0, p1, v[0], v[1]};
+    return std::isfinite(v[0]) && std::isfinite(v[1]) && v[0] != v[1] &&
+           (!inv.log || (v[0] > 0 && v[1] > 0));
+}
+
 bool Placement::setAxes(const Axis& xa, const Axis& ya) {
     axes = true;
-    const auto inverse = [](const Axis& a, double p0, double p1, AxisInverse& inv) {
-        if (a.isFunction() || a.isBroken() || !a.unsupported().isEmpty() || p0 == p1)
-            return false;
-        const std::vector<double> v = a.plotterToData({p0, p1});
-        inv = {a.log(), p0, p1, v[0], v[1]};
-        return std::isfinite(v[0]) && std::isfinite(v[1]) && (!inv.log || (v[0] > 0 && v[1] > 0));
-    };
-    return inverse(xa, posn.left(), posn.right(), x) && inverse(ya, posn.bottom(), posn.top(), y);
+    return axisInverse(xa, posn.left(), posn.right(), x) &&
+           axisInverse(ya, posn.bottom(), posn.top(), y);
+}
+
+std::array<double, 4> ShapeBox::values() const {
+    if (!sizeAxes) {
+        const QPointF pos = position(center);
+        return {pos.x(), pos.y(), std::abs(size.width() / posn.width()),
+                std::abs(size.height() / posn.height())};
+    }
+    // (the edges' values; the centre between them)
+    const double x0 = sx(center.x() - size.width() / 2), x1 = sx(center.x() + size.width() / 2);
+    const double y0 = sy(center.y() + size.height() / 2), y1 = sy(center.y() - size.height() / 2);
+    const QPointF pos = position(QPointF(sx.forward((x0 + x1) / 2), sy.forward((y0 + y1) / 2)));
+    return {pos.x(), pos.y(), std::abs(x1 - x0), std::abs(y1 - y0)};
 }
 
 namespace {
