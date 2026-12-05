@@ -117,7 +117,16 @@ public:
     // Veusz doPick(): the point nearest `pos` (view coordinates)
     void pick(QPointF pos);
 
+    // Veusz axesForPoint(): the values of the axes whose graph holds the
+    // view point `pos`, by axis name (sorted), and as Veusz shows them
+    // ("x=1.000, y=12.35"; empty if none)
+    std::vector<std::pair<QString, double>> axisValuesAt(QPointF pos) const;
+    static QString axisValuesText(const std::vector<std::pair<QString, double>>& values);
+
 signals:
+    // Veusz sigAxisValuesFromMouse: the mouse moved (axisValuesText(), or
+    // empty when outside every graph or the view)
+    void axisValuesChanged(const QString& text);
     // (Veusz sigWidgetClicked: with Ctrl the selection toggles it, with
     // Shift adds it)
     void widgetClicked(const QString& path, Qt::KeyboardModifiers modifiers = {});
@@ -135,6 +144,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
+    void leaveEvent(QEvent* event) override;
 
 private:
     void rebuild();
