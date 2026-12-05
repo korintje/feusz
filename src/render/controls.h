@@ -4,6 +4,7 @@
 // turns a new place back into settings.
 #pragma once
 
+#include <QLineF>
 #include <QPointF>
 #include <QRectF>
 #include <QSizeF>
@@ -195,5 +196,16 @@ struct KeyBox {
     };
     Settings settings(const QRectF& moved, double tolerance) const;
 };
+
+// Snapping a widget being dragged (plan §8.2): how far to move `moving` so
+// that its left, centre or right (and top, middle or bottom) meet those of
+// the nearest of `targets` within `tolerance`, each direction on its own;
+// and the guides to show where they meet (all in points). A point snaps as
+// an empty rectangle.
+struct Snap {
+    QPointF offset;
+    std::vector<QLineF> guides;
+};
+Snap snapRect(const QRectF& moving, const std::vector<QRectF>& targets, double tolerance);
 
 } // namespace feusz::render

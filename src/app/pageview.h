@@ -29,6 +29,8 @@ public:
     // Veusz scrolltimer.start(400): how long (ms) a click is held before
     // it scrolls the page instead of selecting
     static constexpr int kScrollHoldMs = 400;
+    // how near (pixels) a dragged widget snaps to others (plan §8.2)
+    static constexpr double kSnapPixels = 6;
     ~PageView() override;
 
     explicit PageView(Document* doc, QWidget* parent = nullptr);
@@ -54,6 +56,8 @@ public:
     // Where the page is drawn (view coordinates)
     QRectF pageRect() const;
     QString widgetAtPos(QPointF pos) const;
+    // (points) the guides shown where a widget being dragged snapped
+    const std::vector<QLineF>& snapGuides() const { return m_guides; }
     // Every widget drawn at `pos`, the one on top first (inside shapes
     // too: plan §8.2)
     QStringList widgetsAtPos(QPointF pos) const;
@@ -178,6 +182,12 @@ private:
     // plan §8.2: the arrow keys move what is selected by `d` (points) as
     // its handles would, in one step; false if it cannot be moved
     bool nudgeSelected(QPointF d);
+    // Snapping (plan §8.2) what is being dragged to the page and the other
+    // widgets (their edges and centres), within kSnapPixels; not with Alt.
+    // The move to make, and the guides shown meanwhile (m_guides)
+    QPointF snapOffset(const QRectF& moving, Qt::KeyboardModifiers modifiers);
+    QPointF snapPoint(QPointF point, Qt::KeyboardModifiers modifiers);
+    std::vector<QRectF> snapTargets() const;
     // Veusz _GraphControlKey.mouseReleaseEvent()
     void applyKey(const render::KeyBox& key, const QRectF& moved);
     // Veusz Line.updateControlItem()
@@ -236,6 +246,7 @@ private:
     QPointF m_pressPos;  // (view) where the button went down
     // (view) a rectangle being dragged to select the widgets in it
     std::optional<QRectF> m_band;
+    std::vector<QLineF> m_guides; // (points) where a dragged widget snapped
     void endScrolling();
     ClickMode m_clickMode = ClickMode::Select;
     std::optional<QPointF> m_zoomStart; // (view) the zoom rectangle drawn
