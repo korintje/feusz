@@ -603,6 +603,41 @@ void MainWindow::createActions() {
     m_hide = edit->addAction(tr("Hide"), QKeySequence(tr("Ctrl+[")), this,
                              [this] { setSelectedHidden(true); });
     m_hide->setStatusTip(tr("Hide selected widgets"));
+    // plan §8.2: lining up and spacing the widgets selected on the page
+    QMenu* arrange = edit->addMenu(tr("&Arrange"));
+    arrange->setObjectName(QStringLiteral("EditArrange"));
+    {
+        using A = PageView::Arrange;
+        const struct {
+            A how;
+            QString text;
+            const char* name;
+        } items[] = {{A::Left, tr("Align &left edges"), "AlignLeft"},
+                     {A::Center, tr("Align &centres across"), "AlignCenter"},
+                     {A::Right, tr("Align &right edges"), "AlignRight"},
+                     {A::Top, tr("Align &top edges"), "AlignTop"},
+                     {A::Middle, tr("Align &middles down"), "AlignMiddle"},
+                     {A::Bottom, tr("Align &bottom edges"), "AlignBottom"},
+                     {A::DistributeAcross, tr("Distribute &across"), "DistributeAcross"},
+                     {A::DistributeDown, tr("Distribute &down"), "DistributeDown"}};
+        for (const auto& item : items) {
+            if (item.how == A::Top || item.how == A::DistributeAcross)
+                arrange->addSeparator();
+            QAction* a = arrange->addAction(item.text, this, [this, how = item.how] {
+                if (m_pageView)
+                    m_pageView->arrange(m_selectedPaths, how);
+            });
+            a->setObjectName(QStringLiteral("EditArrange.") + QLatin1String(item.name));
+            a->setProperty("distribute",
+                           item.how == A::DistributeAcross || item.how == A::DistributeDown);
+        }
+    }
+    connect(arrange, &QMenu::aboutToShow, this, [this, arrange] {
+        // (two to line up, three to space)
+        const int n = m_pageView ? m_pageView->movableCount(m_selectedPaths) : 0;
+        for (QAction* a : arrange->actions())
+            a->setEnabled(n >= (a->property("distribute").toBool() ? 3 : 2));
+    });
     edit->addSeparator();
     // Veusz edit.select: filled for the selection when shown
     QMenu* select = edit->addMenu(tr("&Select"));
