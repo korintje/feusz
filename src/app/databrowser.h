@@ -7,10 +7,14 @@
 #include <QStringList>
 #include <QWidget>
 
+class QLineEdit;
 class QMenu;
+class QPushButton;
 class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace feusz {
+class Dataset;
 class Document;
 } // namespace feusz
 
@@ -27,6 +31,18 @@ public:
     explicit DataBrowser(Document* doc, QWidget* parent = nullptr, bool checkable = false);
 
     QTreeWidget* view() const { return m_view; }
+    // the rows that are datasets (not the groups), in order; a dataset
+    // with several tags is in each of their groups
+    QList<QTreeWidgetItem*> datasetItems() const;
+    // Veusz DatasetBrowser grpnames: "none", "filename", "type", "size" or
+    // "tags" (kept in the preference navtree_grouping)
+    QString grouping() const { return m_grouping; }
+    void setGrouping(const QString& grouping);
+    // Veusz changeFilter(): only datasets whose name, type, file or tags
+    // contain `text`
+    void setFilterText(const QString& text);
+    // Veusz' type of a dataset, e.g. "1D", "Expression" or "2D f(x,y)"
+    static QString typeName(const Dataset& ds);
     // the names of the selected datasets, sorted
     QStringList selectedNames() const;
     void select(const QStringList& names);
@@ -51,6 +67,9 @@ signals:
     // dialog that made it, or to edit in the data editor
     void editRequested(const QString& name);
     void editDataRequested(const QString& name);
+    // Veusz filenameContextMenu() _reload(): the datasets linked to these
+    // files to read again
+    void reloadRequested(const QStringList& filenames);
 
 private:
     void rebuild();
@@ -60,6 +79,11 @@ private:
 
     Document* m_doc;
     QTreeWidget* m_view;
+    QPushButton* m_groupButton;
+    QLineEdit* m_filter;
+    QString m_grouping;
+    // Veusz filenameContextMenu(): for the files selected
+    void fileMenu(QMenu* menu, const QStringList& files);
     QStringList m_selected; // as last emitted
     bool m_checkable;
     QStringList m_checked;
