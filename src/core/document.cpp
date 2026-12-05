@@ -192,6 +192,20 @@ QString Document::undoDescription() const {
     return m_undo.empty() ? QString() : m_undo.back()->description();
 }
 
+QStringList Document::undoDescriptions() const {
+    QStringList out;
+    for (const auto& op : m_undo)
+        out << op->description();
+    return out;
+}
+
+QStringList Document::redoDescriptions() const {
+    QStringList out;
+    for (auto it = m_redo.rbegin(); it != m_redo.rend(); ++it)
+        out << (*it)->description();
+    return out;
+}
+
 QString Document::redoDescription() const {
     return m_redo.empty() ? QString() : m_redo.back()->description();
 }

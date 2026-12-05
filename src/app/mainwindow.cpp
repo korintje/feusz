@@ -11,6 +11,7 @@
 #include "core/vszwriter.h"
 #include "core/widget.h"
 #include "databrowser.h"
+#include "historyview.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
@@ -458,6 +459,14 @@ void MainWindow::createDocks() {
     });
     connect(m_data, &DataBrowser::editDataRequested, this,
             [this](const QString& name) { showDataEditDialog(name); });
+
+    // the undo history (plan §8.2): hidden at first, by the data
+    auto* historyDock = new QDockWidget(tr("History"), this);
+    historyDock->setObjectName(QStringLiteral("HistoryDock"));
+    historyDock->setWidget(new HistoryView(m_doc.get()));
+    addDockWidget(Qt::RightDockWidgetArea, historyDock);
+    tabifyDockWidget(dataDock, historyDock);
+    historyDock->hide();
 
 #ifdef FEUSZ_WITH_PYTHON
     // Veusz' console window: hidden at first
