@@ -29,6 +29,8 @@ public:
     void setValue(const QString& key, const QVariant& value);
     // Back to the default
     void reset(const QString& key);
+    // Every key back to its default
+    void resetAll();
 
     // Veusz addRecentFile(): `filename` (made absolute) first in
     // main_recentfiles, at most 10 kept

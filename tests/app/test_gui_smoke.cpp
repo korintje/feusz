@@ -23,6 +23,7 @@
 #include "filterdialog.h"
 #include "fullscreenview.h"
 #include "histodatadialog.h"
+#include "icons.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
 #include "mainwindow.h"
@@ -75,6 +76,7 @@
 #include <QTest>
 #include <QTextEdit>
 #include <QTimer>
+#include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -129,7 +131,8 @@ private slots:
     void initTestCase() {
         // (the preferences of a test user, not the real ones)
         QStandardPaths::setTestModeEnabled(true);
-        QFile::remove(feusz::Preferences::instance().fileName());
+        // (a run that failed may have left some set)
+        feusz::Preferences::instance().resetAll();
     }
 
     void newDocumentAndInsert() {
@@ -619,9 +622,13 @@ private slots:
         QTRY_COMPARE(value(QStringLiteral("xPos")), QStringLiteral("0.5"));
 
         // the rotator, to the right of the centre: a quarter turn
+        // (the angle is not rounded: within the half pixel of the mouse's
+        // position, whatever the view's scale)
         drag(box.rotator(), box.center + QPointF(2 * cm, 0));
-        QTRY_COMPARE(value(QStringLiteral("rotate")), QStringLiteral("90"));
-        QTRY_COMPARE(view->shapeBoxes()[0].angle, 90.0);
+        QTRY_VERIFY(value(QStringLiteral("rotate")) != QStringLiteral("0"));
+        QVERIFY2(std::abs(value(QStringLiteral("rotate")).toDouble() - 90) < 0.5,
+                 qPrintable(value(QStringLiteral("rotate"))));
+        QTRY_VERIFY(std::abs(view->shapeBoxes()[0].angle - 90) < 0.5);
     }
 
     // Veusz ControlKey: a key is dragged anywhere in it; dropped near a
@@ -1882,6 +1889,83 @@ private slots:
         QVERIFY(view->grab().toImage() != aliased);
 
         for (const char* k : {"dirname", "dirname_usecwd", "plot_antialias"})
+            prefs.reset(QLatin1String(k));
+    }
+
+    // Veusz' toolbars and icons: the main, data, view, insert and edit
+    // toolbars; the New and Zoom buttons run what was last chosen from
+    // their menus; the icon size and the window's state kept
+    void toolbars() {
+        auto& prefs = feusz::Preferences::instance();
+        QVERIFY(!feusz::app::icon(QStringLiteral("kde-document-open")).isNull());
+        QVERIFY(feusz::app::icon(QStringLiteral("no-such-icon")).isNull());
+        // (drawn from the SVG)
+        const QImage drawn =
+            feusz::app::icon(QStringLiteral("button_graph")).pixmap(32, 32).toImage();
+        QCOMPARE(drawn.size(), QSize(32, 32));
+        int painted = 0;
+        for (int y = 0; y < drawn.height(); ++y)
+            for (int x = 0; x < drawn.width(); ++x)
+                painted += drawn.pixelColor(x, y).alpha() > 0;
+        QVERIFY2(painted > 50, qPrintable(QString::number(painted)));
+
+        QStringList saved;
+        {
+            MainWindow w;
+            QStringList names;
+            for (QToolBar* t : w.findChildren<QToolBar*>(Qt::FindDirectChildrenOnly)) {
+                names << t->objectName();
+                QCOMPARE(t->iconSize(), QSize(24, 24));
+            }
+            for (const char* n :
+                 {"MainToolbar", "DataToolbar", "ViewToolbar", "InsertToolbar", "EditToolbar"})
+                QVERIFY2(names.contains(QLatin1String(n)), n);
+            auto* insert = w.findChild<QToolBar*>(QStringLiteral("InsertToolbar"));
+            QCOMPARE(insert->actions().size(), 29);
+            for (QAction* a : insert->actions())
+                QVERIFY2(!a->icon().isNull(), qPrintable(a->text()));
+            QVERIFY(!w.findChild<QAction*>(QStringLiteral("FileOpen"))->icon().isNull());
+
+            // the Zoom button: zoom to page at first, then 1:1 once chosen
+            auto* zoom = w.findChild<QAction*>(QStringLiteral("ViewZoomMenu"));
+            QCOMPARE(zoom->menu()->actions().size(), 6);
+            auto* view = w.findChild<PageView*>();
+            w.findChild<QAction*>(QStringLiteral("ViewZoom2"))->trigger(); // 1:1
+            QCOMPARE(prefs.value(QStringLiteral("menugrp_ViewZoomMenu")).toString(),
+                     QStringLiteral("ViewZoom2"));
+            view->setZoomFactor(2);
+            zoom->trigger();
+            QCOMPARE(view->zoomFactor(), 1.0);
+
+            // the axis button adds an axis when clicked
+            w.findChild<QAction*>(QStringLiteral("InsertAxisMenu"))->trigger();
+            QVERIFY2(w.selectedWidgetPath().endsWith(QLatin1String("/axis1")),
+                     qPrintable(w.selectedWidgetPath()));
+
+            // smaller icons, and a toolbar hidden, kept for the next window
+            {
+                feusz::app::PreferencesDialog d;
+                auto* size = d.findChild<QComboBox*>(QStringLiteral("ToolbarIconSize"));
+                QCOMPARE(size->currentText(), QStringLiteral("24"));
+                size->setCurrentIndex(size->findText(QStringLiteral("16")));
+                d.accept();
+            }
+            w.setToolbarIconSize(prefs.value(QStringLiteral("toolbar_size")).toInt());
+            QCOMPARE(insert->iconSize(), QSize(16, 16));
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.findChild<QToolBar*>(QStringLiteral("DataToolbar"))->hide();
+            // (what closing does, once the changes are saved or not)
+            w.saveWindowState();
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.findChild<QToolBar*>(QStringLiteral("DataToolbar"))->isHidden());
+        QVERIFY(!w.findChild<QToolBar*>(QStringLiteral("MainToolbar"))->isHidden());
+        QCOMPARE(w.findChild<QToolBar*>(QStringLiteral("MainToolbar"))->iconSize(), QSize(16, 16));
+        for (const char* k : {"toolbar_size", "geometry_mainwindow", "geometry_mainwindowstate",
+                              "menugrp_ViewZoomMenu"})
             prefs.reset(QLatin1String(k));
     }
 
