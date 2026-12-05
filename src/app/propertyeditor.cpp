@@ -5,6 +5,7 @@
 #include "core/document.h"
 #include "core/error.h"
 #include "core/operations.h"
+#include "core/pyrepr.h"
 #include "core/setting.h"
 #include "core/spec.h"
 #include "core/widget.h"
@@ -21,6 +22,7 @@
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QFontDatabase>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
@@ -365,6 +367,15 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
     if (sp.cls == QLatin1String("Str"))
         return stringEditor(path, sp, text);
 
+    if (sp.cls == QLatin1String("Datasets") || sp.cls == QLatin1String("Strings")) {
+        QVariantList items;
+        pySequence(s->value(), &items);
+        QStringList values;
+        for (const QVariant& v : items)
+            values << v.toString();
+        return listEditor(path, sp, values);
+    }
+
     if (sp.cls == QLatin1String("ImageFilename") || sp.cls == QLatin1String("SVGFilename") ||
         sp.cls == QLatin1String("Filename"))
         return filenameEditor(path, sp, text);
@@ -611,6 +622,115 @@ QWidget* PropertyEditor::withTextBox(const QString& path, QWidget* editor,
     layout->addWidget(more);
     cell->setProperty("valueEditor", QVariant::fromValue<QWidget*>(editor));
     return cell;
+}
+
+QWidget* PropertyEditor::listEditor(const QString& path, const SettingSpec& sp,
+                                    const QStringList& values) {
+    // Veusz controls MultiSettingWidget (Datasets and Strings): a row for
+    // each item, a dataset list or text, with + (a new item after it) and -
+    auto* cell = new QWidget;
+    auto* grid = new QGridLayout(cell);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(0);
+    grid->setVerticalSpacing(1);
+    // (an empty list shown as one empty item, to type into)
+    const QStringList shown = values.isEmpty() ? QStringList{QString()} : values;
+    const bool datasets = sp.cls == QLatin1String("Datasets");
+    auto set = [this, path](const QStringList& list) {
+        QVariantList items;
+        for (const QString& v : list)
+            items << v;
+        commitValue(path, QVariant::fromValue(PyTuple{items}));
+    };
+    for (int row = 0; row < shown.size(); ++row) {
+        QWidget* control;
+        if (datasets) {
+            auto* combo = new QComboBox;
+            combo->setEditable(true);
+            combo->addItems(datasetNames(sp));
+            combo->setEditText(shown[row]);
+            connect(combo->lineEdit(), &QLineEdit::editingFinished, this, [set, shown, row, combo] {
+                if (combo->currentText() == shown[row])
+                    return;
+                QStringList list = shown;
+                list[row] = combo->currentText();
+                set(list);
+            });
+            connect(combo, &QComboBox::activated, this, [set, shown, row, combo](int) {
+                QStringList list = shown;
+                list[row] = combo->currentText();
+                if (list != shown)
+                    set(list);
+            });
+            control = combo;
+        } else {
+            auto* edit = new QLineEdit(shown[row]);
+            edit->setFrame(false);
+            connect(edit, &QLineEdit::editingFinished, this, [set, shown, row, edit] {
+                if (!edit->isModified())
+                    return;
+                QStringList list = shown;
+                list[row] = edit->text();
+                set(list);
+            });
+            control = edit;
+        }
+        control->setObjectName(QStringLiteral("ListItem"));
+        auto* add = new QToolButton;
+        add->setObjectName(QStringLiteral("ListAdd"));
+        add->setText(QStringLiteral("+"));
+        add->setToolTip(tr("Add another item"));
+        add->setAutoRaise(true);
+        connect(add, &QToolButton::clicked, this, [set, shown, row] {
+            QStringList list = shown;
+            list.insert(row + 1, QString());
+            set(list);
+        });
+        auto* sub = new QToolButton;
+        sub->setObjectName(QStringLiteral("ListRemove"));
+        sub->setText(QStringLiteral("−"));
+        sub->setToolTip(tr("Remove item"));
+        sub->setAutoRaise(true);
+        sub->setEnabled(shown.size() > 1);
+        connect(sub, &QToolButton::clicked, this, [set, shown, row] {
+            QStringList list = shown;
+            list.removeAt(row);
+            set(list);
+        });
+        grid->addWidget(control, row, 0);
+        grid->addWidget(add, row, 1);
+        grid->addWidget(sub, row, 2);
+    }
+    grid->setColumnStretch(0, 1);
+    return cell;
+}
+
+void PropertyEditor::commitValue(const QString& settingPath, const QVariant& value) {
+    // (as commit(), for a value rather than text)
+    try {
+        std::unique_ptr<Operation> op;
+        if (const QStringList others = otherSettingPaths(settingPath); others.isEmpty()) {
+            op = OperationSettingSet::value(settingPath, value);
+        } else {
+            auto multi = std::make_unique<OperationMultiple>(tr("change settings"));
+            for (const QString& path : QStringList{settingPath} + others)
+                multi->add(OperationSettingSet::value(path, value));
+            op = std::move(multi);
+        }
+        auto shared = std::make_shared<std::unique_ptr<Operation>>(std::move(op));
+        QMetaObject::invokeMethod(
+            this,
+            [this, shared] {
+                try {
+                    m_doc->applyOperation(std::move(*shared));
+                } catch (const Error& e) {
+                    emit errorMessage(e.message());
+                }
+            },
+            Qt::QueuedConnection);
+    } catch (const Error& e) {
+        emit errorMessage(e.message());
+    }
 }
 
 QWidget* PropertyEditor::filenameEditor(const QString& path, const SettingSpec& sp,
