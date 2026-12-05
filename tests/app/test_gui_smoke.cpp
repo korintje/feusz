@@ -2534,6 +2534,33 @@ private slots:
         // (the page's widgets, not their parts)
         QCOMPARE(inPage,
                  (QStringList{QStringLiteral("/page1/graph1"), QStringLiteral("/page1/rect1")}));
+
+        // arrow keys move what is selected: a pixel, or ten with Shift; one
+        // step each
+        w.selectWidget(QStringLiteral("/page1/rect1"), QStringLiteral("new"));
+        view->setFocus();
+        const auto pos = [&](const char* name) {
+            return ci.Get(QStringLiteral("/page1/rect1/") + QLatin1String(name))
+                .toList()[0]
+                .toDouble();
+        };
+        const double x0 = pos("xPos"), y0 = pos("yPos");
+        QTest::keyClick(view, Qt::Key_Right);
+        QTRY_VERIFY(pos("xPos") > x0);
+        const double x1 = pos("xPos");
+        QCOMPARE(pos("yPos"), y0);
+        QTest::keyClick(view, Qt::Key_Down, Qt::ShiftModifier);
+        QTRY_VERIFY(pos("yPos") < y0);
+        // (ten pixels: about ten times as far)
+        QVERIFY(std::abs((y0 - pos("yPos")) / (x1 - x0) - 10) < 2);
+        w.document()->undo();
+        QCOMPARE(pos("yPos"), y0);
+        QCOMPARE(pos("xPos"), x1);
+        // the page cannot be moved: the key is left to others
+        w.selectWidget(QStringLiteral("/page1"), QStringLiteral("new"));
+        const quint64 before = w.document()->changeset();
+        QTest::keyClick(view, Qt::Key_Left);
+        QCOMPARE(w.document()->changeset(), before);
     }
 
     // Veusz WidgetTreeModel / WidgetTreeView: widgets dragged in the tree

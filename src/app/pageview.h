@@ -175,6 +175,9 @@ private:
     int handleAt(QPointF pos, int* item = nullptr) const;
     // Veusz BoxShape.updateControlItem(): the shape as `moved`
     void applyShape(const render::ShapeBox& moved);
+    // plan §8.2: the arrow keys move what is selected by `d` (points) as
+    // its handles would, in one step; false if it cannot be moved
+    bool nudgeSelected(QPointF d);
     // Veusz _GraphControlKey.mouseReleaseEvent()
     void applyKey(const render::KeyBox& key, const QRectF& moved);
     // Veusz Line.updateControlItem()
