@@ -33,6 +33,8 @@ struct Key {
 const std::vector<Key>& keys() {
     static const std::vector<Key> k = {
         {"main_recentfiles", QMetaType::QStringList, QStringList(), 10},
+        // folders whose documents are trusted (Veusz secure_dirs)
+        {"secure_dirs", QMetaType::QStringList, QStringList(), 100},
         // files loaded into new documents, and their color theme
         {"stylesheet_default", QMetaType::QString, QString()},
         {"custom_default", QMetaType::QString, QString()},

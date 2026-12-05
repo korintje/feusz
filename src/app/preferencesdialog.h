@@ -2,7 +2,7 @@
 // The preferences dialog (Veusz dialogs/preferences.py), for the
 // preferences Feusz has so far: antialiasing the page, where files are
 // looked for and exports go, what new documents start with, and where the
-// data picker puts the points it reads.
+// data picker puts the points it reads, and the trusted folders.
 #pragma once
 
 #include <QDialog>
@@ -11,6 +11,7 @@ class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
+class QListWidget;
 class QSpinBox;
 
 namespace feusz::app {
@@ -38,6 +39,7 @@ private:
     QCheckBox* m_pickerConsole;
     QCheckBox* m_pickerClipboard;
     QSpinBox* m_pickerSigFigs;
+    QListWidget* m_secureDirs;
 };
 
 } // namespace feusz::app

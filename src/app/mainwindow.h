@@ -14,6 +14,7 @@ class QLabel;
 class QMenu;
 class QMimeData;
 class QScrollArea;
+class QToolButton;
 class QTreeView;
 
 class QPagedPaintDevice;
@@ -47,6 +48,16 @@ public:
     // Veusz dirname: where the open and save dialogs start (the folder last
     // used, or with the preference dirname_usecwd the working directory)
     QString dialogDirectory() const { return m_dirname; }
+    // Veusz Evaluate.updateSecurityFromPath(): whether `filename` is in
+    // one of the trusted folders (the preference secure_dirs)
+    static bool isTrustedLocation(const QString& filename);
+    // Veusz checkUnsafe() isbadloc: whether folder `dir` may not be made
+    // trusted (none, the home folder, or in Downloads or the temporary
+    // folder)
+    static bool isUnsuitableTrustLocation(const QString& dir);
+    // Veusz slotFileTrust() once confirmed: the document trusted, so its
+    // expressions may use any Python, and drawn again
+    void trustDocument();
     // Veusz _getVeuszDropFiles(): the documents among dropped files
     static QStringList droppedDocuments(const QMimeData* mime);
     // Veusz PlotWindow.contextMenuEvent(): the page view's menu (zoom,
@@ -194,6 +205,14 @@ private:
 
     QAction* m_undo = nullptr;
     QAction* m_fileReload = nullptr;
+    // Veusz file.trust and securitylabel: shown while untrusted
+    QAction* m_fileTrust = nullptr;
+    QToolButton* m_securityLabel = nullptr;
+    void updateSecurity();
+    void askTrustDocument();
+    // Veusz checkUnsafe(): may the Python program `filename` run? (maybe
+    // adding its folder to the trusted ones)
+    bool askRunPython(const QString& filename, const QString& why);
     // (kept for the page views of later documents)
     PageView::ClickMode m_clickMode = PageView::ClickMode::Select;
     QAction* m_redo = nullptr;

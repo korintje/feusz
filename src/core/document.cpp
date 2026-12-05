@@ -295,8 +295,11 @@ void Document::replaceCustoms(CustomKind kind, CustomList list) {
 }
 
 void Document::setTrusted(bool trusted) {
+    const bool was = m_trusted;
     m_trusted = trusted;
     clearEvaluations();
+    if (was != trusted)
+        emit trustChanged(trusted);
 }
 
 void Document::setCompatLevel(int level) {
