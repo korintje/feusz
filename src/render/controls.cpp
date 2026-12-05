@@ -343,4 +343,39 @@ QPointF Placement::position(QPointF point) const {
             (point.y() - posn.bottom()) / (posn.top() - posn.bottom())};
 }
 
+Snap snapRect(const QRectF& moving, const std::vector<QRectF>& targets, double tolerance) {
+    using Lines = std::array<double, 3>;
+    const auto xs = [](const QRectF& r) { return Lines{r.left(), r.center().x(), r.right()}; };
+    const auto ys = [](const QRectF& r) { return Lines{r.top(), r.center().y(), r.bottom()}; };
+    // the smallest move bringing one of `from` onto one of a target's
+    const auto nearest = [&](const auto& lines) {
+        std::optional<double> best;
+        for (const QRectF& t : targets)
+            for (double a : lines(moving))
+                for (double b : lines(t))
+                    if (std::abs(b - a) <= tolerance &&
+                        (!best || std::abs(b - a) < std::abs(*best)))
+                        best = b - a;
+        return best;
+    };
+    const std::optional<double> dx = nearest(xs), dy = nearest(ys);
+    Snap s;
+    s.offset = QPointF(dx.value_or(0), dy.value_or(0));
+    const QRectF moved = moving.translated(s.offset);
+    constexpr double same = 1e-9;
+    for (const QRectF& t : targets) {
+        for (double b : xs(t))
+            for (double a : xs(moved))
+                if (dx && std::abs(a - b) < same)
+                    s.guides.emplace_back(b, std::min(moved.top(), t.top()), b,
+                                          std::max(moved.bottom(), t.bottom()));
+        for (double b : ys(t))
+            for (double a : ys(moved))
+                if (dy && std::abs(a - b) < same)
+                    s.guides.emplace_back(std::min(moved.left(), t.left()), b,
+                                          std::max(moved.right(), t.right()), b);
+    }
+    return s;
+}
+
 } // namespace feusz::render

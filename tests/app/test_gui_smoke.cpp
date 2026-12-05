@@ -558,6 +558,57 @@ private slots:
         QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
     }
 
+    // plan §8.2: a widget dragged near the page's or another widget's edge
+    // or centre snaps to it, showing guides; not with Alt
+    void dragSnapping() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Remove(QStringLiteral("graph1"));
+        ci.Set(QStringLiteral("width"), QStringLiteral("10cm"));
+        ci.Set(QStringLiteral("height"), QStringLiteral("5cm"));
+        ci.Add(QStringLiteral("rect"));
+        ci.Set(QStringLiteral("rect1/xPos"), QVariantList{0.5});
+        ci.Set(QStringLiteral("rect1/yPos"), QVariantList{0.5});
+        ci.Set(QStringLiteral("rect1/width"), QVariantList{0.2});
+        ci.Set(QStringLiteral("rect1/height"), QVariantList{0.4});
+        w.selectWidget(QStringLiteral("/page1/rect1"), QStringLiteral("new"));
+        auto* view = w.findChild<PageView*>();
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(1));
+        const feusz::render::ShapeBox box = view->shapeBoxes()[0];
+        const double cm = 72 / 2.54;
+        const double pixel = 10 * cm / view->pageRect().width(); // (points)
+        const auto xPos = [&] {
+            return ci.Get(QStringLiteral("/page1/rect1/xPos")).toList()[0].toDouble();
+        };
+        // the left edge (moving it) 1cm and 3 pixels right: its left edge
+        // snaps to the page's middle, a guide shown meanwhile
+        const auto drag = [&](Qt::KeyboardModifiers mods) {
+            const QPointF from = (box.corner(0) + box.corner(2)) / 2;
+            const QPointF to = from + QPointF(cm + 3 * pixel, 0);
+            QTest::mousePress(view, Qt::LeftButton, mods, view->viewPos(from).toPoint());
+            QMouseEvent move(QEvent::MouseMove, view->viewPos(to),
+                             view->mapToGlobal(view->viewPos(to)), Qt::NoButton, Qt::LeftButton,
+                             mods);
+            QApplication::sendEvent(view, &move);
+            const bool guides = !view->snapGuides().empty();
+            QTest::mouseRelease(view, Qt::LeftButton, mods, view->viewPos(to).toPoint());
+            return guides;
+        };
+        QVERIFY(drag({}));
+        QVERIFY(view->snapGuides().empty()); // (gone when let go)
+        QTRY_VERIFY(xPos() != 0.5);
+        QVERIFY2(std::abs(xPos() - 0.6) < 0.001, qPrintable(QString::number(xPos())));
+        w.document()->undo();
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(1));
+        QVERIFY(!drag(Qt::AltModifier));
+        QTRY_VERIFY(xPos() != 0.5);
+        QVERIFY2(xPos() - 0.6 > 2 * pixel / (10 * cm), qPrintable(QString::number(xPos())));
+    }
+
     // Veusz ControlResizableBox: a rect is resized by its corners, moved by
     // its edges and rotated by the handle on its top edge
     void dragShape() {
