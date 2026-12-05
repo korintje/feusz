@@ -316,8 +316,37 @@ nb::str resourceText(nb::str filename) {
     return toPyStr(QString::fromUtf8(f.readAll()));
 }
 
+ColorFunctions& colorFunctions() {
+    static ColorFunctions f;
+    return f;
+}
+
+// _feusz.color(text): (r, g, b, a, h, s, v) of Qt's QColor(text), or None
+nb::object colorValues(nb::str text) {
+    const ColorFunctions& f = colorFunctions();
+    if (!f.parse)
+        raiseValueError(QStringLiteral("colours are not available"));
+    const auto c = f.parse(toQString(text));
+    if (!c)
+        return nb::none();
+    nb::list out;
+    for (int v : *c)
+        out.append(nb::int_(v));
+    return nb::steal(PySequence_Tuple(out.ptr()));
+}
+
+// _feusz.color_from_hsv(h, s, v): Qt's QColor::fromHsv(h, s, v).name()
+nb::str colorFromHsv(int h, int s, int v) {
+    const ColorFunctions& f = colorFunctions();
+    if (!f.fromHsv)
+        raiseValueError(QStringLiteral("colours are not available"));
+    return toPyStr(f.fromHsv(h, s, v));
+}
+
 NB_MODULE(_feusz, m) {
     m.def("call", &callCommand);
+    m.def("color", &colorValues);
+    m.def("color_from_hsv", &colorFromHsv);
     m.def("dataset", &datasetValues);
     m.def("datasets", &datasetList);
     m.def("resource", &resourceText);
@@ -619,13 +648,51 @@ public:
     }
 
     std::vector<PluginInfo> datasetPlugins() override {
+        return pluginList("dataset_plugin_list");
+    }
+
+    std::vector<PluginInfo> toolsPlugins() override { return pluginList("tools_plugin_list"); }
+
+    void toolsPlugin(Document& doc, const QString& name, const QVariantMap& fields) override {
+        QString error;
+        if (!initialize(&error))
+            throw Error(QStringLiteral("Python is not available: %1").arg(error));
+        nb::gil_scoped_acquire gil;
+        // the plugin's commands act on the document, as typed in the console
+        ScriptRunner runner(doc, ScriptRunner::Live{});
+        ScriptRunner* const saved = g_runner;
+        g_runner = &runner;
+        struct Reset {
+            ScriptRunner* saved;
+            ~Reset() { g_runner = saved; }
+        } reset{saved};
+        nb::list commands;
+        for (const QString& c : ScriptRunner::knownCommands())
+            commands.append(toPyStr(c));
+        doc.beginBatch(name);
+        nb::object problem;
+        try {
+            problem = driverFunction("tools_plugin")(toPyStr(name), fromVariant(fields), commands);
+        } catch (const nb::python_error& e) {
+            doc.abortBatch();
+            throw Error(QString::fromUtf8(e.what()));
+        }
+        if (!problem.is_none()) {
+            doc.abortBatch();
+            throw Error(toQString(problem));
+        }
+        doc.endBatch();
+    }
+
+private:
+    std::vector<PluginInfo> pluginList(const char* function) {
         QString error;
         if (!initialize(&error))
             throw Error(QStringLiteral("Python is not available: %1").arg(error));
         nb::gil_scoped_acquire gil;
         QVariantList list;
         try {
-            list = toVariant(driverFunction("dataset_plugin_list")()).toList();
+            list = toVariant(driverFunction(function)()).toList();
         } catch (const nb::python_error& e) {
             throw Error(QString::fromUtf8(e.what()));
         }
@@ -663,6 +730,7 @@ public:
         return out;
     }
 
+public:
     PluginResult datasetPlugin(const Document& doc, const QString& name,
                                const QVariantMap& fields, bool compute,
                                QStringList& log) override {
@@ -783,6 +851,8 @@ bool initialize(QString* error) {
         *error = s.error;
     return s.ok;
 }
+
+void setColorFunctions(ColorFunctions functions) { colorFunctions() = std::move(functions); }
 
 QString diagnostics() {
     QString error;

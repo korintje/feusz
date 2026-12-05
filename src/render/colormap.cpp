@@ -3,6 +3,7 @@
 
 #include "render/style.h"
 
+#include "core/commandinterface.h"
 #include "core/document.h"
 
 #include <QRegularExpression>
@@ -244,6 +245,23 @@ ColorMap orderedColorMap(ColorMap cmap, double& minval, double& maxval) {
             std::reverse(cmap.begin() + 1, cmap.end());
     }
     return cmap;
+}
+
+QVariantList colormapArray(const Document& doc, const QString& name, bool invert, int nvals) {
+    const ColorMap cmap = colorMap(doc, name, invert);
+    QVariantList out;
+    for (int i = 0; i < nvals; ++i) {
+        // (Veusz makeColorbarImage(); a single value is the start of the
+        // map, where Veusz divides by zero)
+        const double f = nvals > 1 ? double(i) / double(nvals - 1) : 0.0;
+        const QColor c = colorOfFraction(f, cmap);
+        out << QVariant(QVariantList{c.red(), c.green(), c.blue(), c.alpha()});
+    }
+    return out;
+}
+
+void installColormapProvider() {
+    CommandInterface::setColormapProvider(&colormapArray);
 }
 
 } // namespace feusz::render

@@ -34,6 +34,39 @@ def _command(name):
     command.__name__ = command.__qualname__ = name
     return command
 
+def _get_colormap(name, invert=False, nvals=256):
+    """Veusz GetColormap(): an array of (red, green, blue, alpha) rows."""
+    vals = _feusz.call('GetColormap', (name, invert, nvals), {},
+                       sys._getframe(1).f_lineno)
+    try:
+        import numpy
+    except ImportError:
+        return vals
+    return numpy.array(vals, dtype=numpy.intc).reshape((-1, 4))
+
+class _Interface:
+    """The document commands as attributes (Veusz CommandInterface), with
+    the document's widgets and settings as Root."""
+
+    def __init__(self, commands):
+        for name in commands:
+            setattr(self, name, _command(name))
+        self.GetColormap = _get_colormap
+        self.Root = _nodes().WidgetNode(self, 'widget', '/')
+
+def _nodes():
+    mod = sys.modules.get('feusz_nodes')
+    if mod is None:
+        mod = _load_module('feusz_nodes', 'nodes.py')
+    return mod
+
+def _add_commands(env, commands):
+    """The commands, and Root (Veusz CommandInterpreter globals)."""
+    for name in commands:
+        env[name] = _command(name)
+    env['GetColormap'] = _get_colormap
+    env['Root'] = _Interface(commands).Root
+
 def run(text, filename, commands):
     env = {}
     try:
@@ -50,8 +83,7 @@ def run(text, filename, commands):
     env['os_path_dirname'] = os.path.dirname
     env['veusz_markercodes'] = _MARKER_CODES
     env['ENVIRON'] = dict(os.environ)
-    for name in commands:
-        env[name] = _command(name)
+    _add_commands(env, commands)
     env['__file__'] = filename
     try:
         exec(compile(text, filename, 'exec'), env)
@@ -735,8 +767,11 @@ def dataset_plugin_list():
     (name, menu, description_short, description_full, author,
     has_parameters, fields), each field (class, name, descr, default,
     options, row, column)."""
+    return _plugin_list(_plugins().datasetpluginregistry)
+
+def _plugin_list(registry):
     out = []
-    for kls in _plugins().datasetpluginregistry:
+    for kls in registry:
         plugin = kls()
         fields = []
         for row, entry in enumerate(plugin.fields):
@@ -748,6 +783,44 @@ def dataset_plugin_list():
                     kls.description_full, kls.author, bool(kls.has_parameters),
                     fields))
     return out
+
+# Tools plugins (Veusz plugins/toolsplugin.py, adapted in toolsplugin.py)
+
+def _tools():
+    mod = sys.modules.get('feusz_toolsplugin')
+    if mod is None:
+        _plugins()
+        mod = _load_module('feusz_toolsplugin', 'toolsplugin.py')
+    return mod
+
+def tools_plugin_list():
+    """The tools plugins, as dataset_plugin_list() gives them."""
+    return _plugin_list(_tools().toolspluginregistry)
+
+def tools_plugin(name, fields, commands):
+    """Veusz OperationToolsPlugin.do(): runs the plugin on the document
+    through its commands. Returns None, or the problem (the text of a
+    ToolsPluginException, or the error)."""
+    tp = _tools()
+    for kls in tp.toolspluginregistry:
+        if kls.name == name:
+            plugin = kls()
+            break
+    else:
+        return "Cannot find tools plugin '%s'" % name
+    fields = dict(fields)
+    for entry in plugin.fields:
+        for f in (entry if isinstance(entry, (list, tuple)) else [entry]):
+            if f.name not in fields:
+                fields[f.name] = f.default
+    fields.setdefault('currentwidget', '/')
+    try:
+        plugin.apply(_Interface(commands), fields)
+    except tp.ToolsPluginException as e:
+        return str(e)
+    except Exception as e:
+        return ''.join(traceback.format_exception_only(type(e), e)).strip()
+    return None
 
 def has_dataset_plugin(name):
     return any(k.name == name for k in _plugins().datasetpluginregistry)
@@ -816,8 +889,7 @@ def console_new(commands):
         exec('from numpy import *', env)
     except ImportError:
         pass
-    for name in commands:
-        env[name] = _command(name)
+    _add_commands(env, commands)
     return env
 
 def console_complete(text):

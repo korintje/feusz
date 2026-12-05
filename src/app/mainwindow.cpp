@@ -31,6 +31,7 @@
 #include "preferencesdialog.h"
 #include "propertyeditor.h"
 #include "reloaddialog.h"
+#include "render/colormap.h"
 #include "render/export.h"
 #include "render/style.h"
 #include "stylesheetdialog.h"
@@ -121,7 +122,18 @@ QString joinPath(const QString& parent, const QString& name) {
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 #ifdef FEUSZ_WITH_PYTHON
     python::installExpressionEvaluator();
+    // (Qt's QColor for the tools plugins)
+    python::setColorFunctions(
+        {[](const QString& text) -> std::optional<std::array<int, 7>> {
+             const QColor c = QColor::fromString(text);
+             if (!c.isValid())
+                 return std::nullopt;
+             return std::array<int, 7>{c.red(),    c.green(),         c.blue(), c.alpha(),
+                                       c.hsvHue(), c.hsvSaturation(), c.value()};
+         },
+         [](int h, int s, int v) { return QColor::fromHsv(h, s, v).name(); }});
 #endif
+    render::installColormapProvider();
     // Veusz: the folder last used, or the working directory
     const Preferences& prefs = Preferences::instance();
     m_dirname = prefs.value(QStringLiteral("dirname_usecwd")).toBool()
@@ -767,33 +779,8 @@ void MainWindow::createActions() {
     // paths (read when first shown: this starts Python)
     QMenu* opsMenu = dataMenu->addMenu(tr("&Operations"));
     opsMenu->setObjectName(QStringLiteral("DataOps"));
-    connect(opsMenu, &QMenu::aboutToShow, this, [this, opsMenu] {
-        if (!opsMenu->isEmpty())
-            return;
-        QString error;
-        const auto& plugins = PluginDialog::plugins(&error);
-        if (plugins.empty()) {
-            opsMenu->addAction(error.isEmpty() ? tr("(none)") : error)->setEnabled(false);
-            return;
-        }
-        for (const auto& plugin : plugins) {
-            QMenu* menu = opsMenu;
-            for (qsizetype i = 0; i + 1 < plugin.menu.size(); ++i) {
-                QMenu* sub = nullptr;
-                for (QAction* a : menu->actions())
-                    if (a->menu() && a->text() == plugin.menu[i])
-                        sub = a->menu();
-                menu = sub ? sub : menu->addMenu(plugin.menu[i]);
-            }
-            QString text = plugin.menu.value(plugin.menu.size() - 1, plugin.name);
-            if (plugin.hasParameters)
-                text += QStringLiteral("…");
-            QAction* a =
-                menu->addAction(text, this, [this, name = plugin.name] { showPluginDialog(name); });
-            a->setObjectName(QStringLiteral("DataOps.") + plugin.menu.join(QLatin1Char('.')));
-            a->setStatusTip(plugin.descriptionShort);
-        }
-    });
+    connect(opsMenu, &QMenu::aboutToShow, this,
+            [this, opsMenu] { fillPluginMenu(opsMenu, PluginDialog::Kind::Dataset); });
     QAction* importAction = dataMenu->addAction(tr("&Import…"), QKeySequence(tr("Ctrl+I")), this,
                                                 &MainWindow::showImportDialog);
     importAction->setObjectName(QStringLiteral("DataImport"));
@@ -837,6 +824,12 @@ void MainWindow::createActions() {
                                                 [this] { showReloadDialog(); });
     reloadAction->setObjectName(QStringLiteral("DataReload"));
     reloadAction->setStatusTip(tr("Reload linked datasets"));
+
+    // Veusz tools menu: the tools plugins (read when first shown)
+    QMenu* toolsMenu = menuBar()->addMenu(tr("&Tools"));
+    toolsMenu->setObjectName(QStringLiteral("ToolsMenu"));
+    connect(toolsMenu, &QMenu::aboutToShow, this,
+            [this, toolsMenu] { fillPluginMenu(toolsMenu, PluginDialog::Kind::Tools); });
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     // Veusz help.home and help.bug (the project's pages)
@@ -1319,31 +1312,70 @@ void MainWindow::showReloadDialog() {
     d->activateWindow();
 }
 
-void MainWindow::showPluginDialog(const QString& plugin, const QString& dataset) {
-    // Veusz handlePlugin(): a dialog, or run at once if the plugin has no
-    // fields
-    const PluginDialog::Info* info = PluginDialog::plugin(plugin);
-    if (!info) {
-        QString error;
-        PluginDialog::plugins(&error);
-        QMessageBox::warning(this, tr("Error in %1").arg(plugin),
-                             error.isEmpty() ? tr("Cannot find dataset plugin '%1'").arg(plugin)
-                                             : error);
+void MainWindow::fillPluginMenu(QMenu* menu, PluginDialog::Kind kind) {
+    // Veusz definePlugins(): the plugins in submenus by their menu paths
+    // (read when first shown: this starts Python)
+    if (!menu->isEmpty())
+        return;
+    QString error;
+    const auto& plugins = PluginDialog::plugins(&error, kind);
+    if (plugins.empty()) {
+        menu->addAction(error.isEmpty() ? tr("(none)") : error)->setEnabled(false);
         return;
     }
+    const QString prefix =
+        kind == PluginDialog::Kind::Tools ? QStringLiteral("Tools.") : QStringLiteral("DataOps.");
+    for (const auto& plugin : plugins) {
+        QMenu* m = menu;
+        for (qsizetype i = 0; i + 1 < plugin.menu.size(); ++i) {
+            QMenu* sub = nullptr;
+            for (QAction* a : m->actions())
+                if (a->menu() && a->text() == plugin.menu[i])
+                    sub = a->menu();
+            m = sub ? sub : m->addMenu(plugin.menu[i]);
+        }
+        QString text = plugin.menu.value(plugin.menu.size() - 1, plugin.name);
+        if (plugin.hasParameters)
+            text += QStringLiteral("…");
+        QAction* a = m->addAction(
+            text, this, [this, kind, name = plugin.name] { showPluginDialog(name, {}, kind); });
+        a->setObjectName(prefix + plugin.menu.join(QLatin1Char('.')));
+        a->setStatusTip(plugin.descriptionShort);
+    }
+}
+
+void MainWindow::showPluginDialog(const QString& plugin, const QString& dataset,
+                                  PluginDialog::Kind kind) {
+    // Veusz handlePlugin(): a dialog, or run at once if the plugin has no
+    // fields
+    const PluginDialog::Info* info = PluginDialog::plugin(plugin, kind);
+    if (!info) {
+        QString error;
+        PluginDialog::plugins(&error, kind);
+        QMessageBox::warning(this, tr("Error in %1").arg(plugin),
+                             error.isEmpty() ? tr("Cannot find plugin '%1'").arg(plugin) : error);
+        return;
+    }
+    auto currentWidget = [this] {
+        const std::vector<Widget*> sel = selectedWidgets();
+        return sel.empty() ? QStringLiteral("/") : sel.front()->path();
+    };
     if (!info->hasParameters && dataset.isEmpty()) {
-        const QString status = PluginDialog::run(this, *m_doc, plugin, {});
+        QVariantMap fields;
+        if (kind == PluginDialog::Kind::Tools)
+            fields.insert(QStringLiteral("currentwidget"), currentWidget());
+        const QString status = PluginDialog::run(this, *m_doc, plugin, fields, kind);
         if (!status.isEmpty())
             statusBar()->showMessage(status, 3000);
         return;
     }
     auto* d = findChild<PluginDialog*>();
-    if (d && d->pluginName() != plugin) {
+    if (d && (d->pluginName() != plugin || d->kind() != kind)) {
         delete d;
         d = nullptr;
     }
     if (!d) {
-        d = new PluginDialog(m_doc.get(), *info, this);
+        d = new PluginDialog(m_doc.get(), *info, this, kind, currentWidget);
         d->setAttribute(Qt::WA_DeleteOnClose);
     }
     if (!dataset.isEmpty())

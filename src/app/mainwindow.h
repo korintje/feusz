@@ -2,6 +2,7 @@
 #pragma once
 
 #include "pageview.h"
+#include "plugindialog.h"
 
 #include <QMainWindow>
 #include <QUrl>
@@ -116,7 +117,9 @@ public:
     void showFilterDialog(const QString& dataset = {});
     // Veusz handlePlugin(): the dialog of dataset plugin `plugin`,
     // showing how `dataset` was made if given
-    void showPluginDialog(const QString& plugin, const QString& dataset = {});
+    void showPluginDialog(const QString& plugin, const QString& dataset = {},
+                          PluginDialog::Kind kind = PluginDialog::Kind::Dataset);
+    void fillPluginMenu(QMenu* menu, PluginDialog::Kind kind);
     // Veusz slotDataReload(): reload linked datasets, showing the result
     void showReloadDialog();
 

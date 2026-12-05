@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "core/clipboard.h"
 #include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -127,6 +128,8 @@ QString CommandInterface::NodeType(const QString& path) const {
 QStringList CommandInterface::NodeChildren(const QString& path, const QString& types) const {
     const ResolvedNode n = m_doc.resolve(currentWidget(), path);
     const bool all = types == QLatin1String("all");
+    const bool groups =
+        types == QLatin1String("settinggroup") || types == QLatin1String("settings");
     QStringList out;
     if (n.widget) {
         if (all || types == QLatin1String("widget"))
@@ -134,18 +137,73 @@ QStringList CommandInterface::NodeChildren(const QString& path, const QString& t
         for (const auto& c : n.widget->settings().children()) {
             if ((all || types == QLatin1String("setting")) && !c->isGroup())
                 out << c->name();
-            if ((all || types == QLatin1String("settings")) && c->isGroup())
+            if ((all || groups) && c->isGroup())
                 out << c->name();
         }
     } else if (n.group) {
         for (const auto& c : n.group->children()) {
             if ((all || types == QLatin1String("setting")) && !c->isGroup())
                 out << c->name();
-            if ((all || types == QLatin1String("settings")) && c->isGroup())
+            if ((all || groups) && c->isGroup())
                 out << c->name();
         }
     }
     return out;
+}
+
+QString CommandInterface::SettingType(const QString& settingPath) const {
+    return m_doc.resolveSetting(currentWidget(), settingPath)->spec().typeName;
+}
+
+QVariant CommandInterface::ResolveReference(const QString& settingPath) const {
+    // (Veusz Setting.isReference(): an explicit reference, or the default
+    // linked to the stylesheet, followed to the setting with a value)
+    const Setting* s = m_doc.resolveSetting(currentWidget(), settingPath);
+    const Setting* real = s;
+    for (int depth = 0; depth < 100 && real; ++depth) {
+        const Setting* next = nullptr;
+        if (real->state().reference)
+            next = real->followReference(*real->state().reference);
+        else if (!real->state().value)
+            next = real->stylesheetSetting();
+        if (!next)
+            break;
+        real = next;
+    }
+    if (!real || real == s)
+        return {};
+    return real->path();
+}
+
+QString CommandInterface::CloneWidget(const QString& path, const QString& newParent,
+                                      const QString& newName) {
+    // Veusz OperationWidgetClone: a paste of a copy
+    const Widget* w = m_doc.resolveWidget(currentWidget(), path);
+    const Widget* p = m_doc.resolveWidget(currentWidget(), newParent);
+    const QStringList made = pasteWidgets(m_doc, p->path(), widgetsMimeText({w}), -1,
+                                          newName.isEmpty() ? QStringList{} : QStringList{newName});
+    if (made.isEmpty())
+        throw Error(QStringLiteral("Could not clone widget"));
+    return made.front();
+}
+
+namespace {
+CommandInterface::ColormapProvider& colormapProvider() {
+    static CommandInterface::ColormapProvider p;
+    return p;
+}
+} // namespace
+
+void CommandInterface::setColormapProvider(ColormapProvider provider) {
+    colormapProvider() = std::move(provider);
+}
+
+QVariant CommandInterface::GetColormap(const QString& name, bool invert, int nvals) const {
+    if (!colormapProvider())
+        throw Error(QStringLiteral("Colour maps are not available"));
+    if (nvals < 1)
+        throw Error(QStringLiteral("GetColormap() needs at least one value"));
+    return colormapProvider()(m_doc, name, invert, nvals);
 }
 
 QStringList CommandInterface::GetChildren(const QString& where) const {

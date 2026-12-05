@@ -1439,6 +1439,107 @@ private slots:
     // Veusz PluginDialog: the Operations menu; a plugin run from its
     // dialog; bad fields and plugin errors reported; list fields; plugin
     // datasets re-edited
+    // Veusz Tools menu: the tools plugins (plugins/toolsplugin.py)
+    void toolsPlugins() {
+        MainWindow w;
+        auto* tools = w.findChild<QMenu*>(QStringLiteral("ToolsMenu"));
+        QVERIFY(tools);
+        emit tools->aboutToShow();
+        if (!feusz::expressionEvaluator()) {
+            QCOMPARE(tools->actions().size(), 1);
+            QVERIFY(tools->actions().first()->text().contains(QLatin1String("Python")));
+            return;
+        }
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("Tools.Colors.Sequence")));
+        auto* replaceText = w.findChild<QAction*>(QStringLiteral("Tools.General.Replace text"));
+        QVERIFY(replaceText);
+        QCOMPARE(replaceText->text(), QStringLiteral("Replace text…"));
+
+        feusz::Document& doc = *w.document();
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1.0, 2.0});
+        ci.SetData(QStringLiteral("y"), QVariantList{3.0, 4.0});
+        ci.SetData(QStringLiteral("y2"), QVariantList{5.0, 6.0});
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Set(QStringLiteral("x/label"), QStringLiteral("time (s)"));
+        const auto get = [&](const QString& path) { return ci.Get(path).toString(); };
+        using feusz::app::PluginDialog;
+        const auto run = [&](const QString& plugin, const QVariantMap& fields) {
+            QVariantMap f = fields;
+            f.insert(QStringLiteral("currentwidget"), QStringLiteral("/"));
+            return PluginDialog::run(&w, doc, plugin, f, PluginDialog::Kind::Tools);
+        };
+
+        // colours in sequence (in HSV from the first to the second); one
+        // undoable step
+        const QString before = get(QStringLiteral("/page1/graph1/xy1/color"));
+        QCOMPARE(run(QStringLiteral("Create color sequence"),
+                     {{QStringLiteral("color1"), QStringLiteral("#ff0000")},
+                      {QStringLiteral("color2"), QStringLiteral("#4000ff")}}),
+                 QStringLiteral("Done"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy1/color")), QStringLiteral("#ff0000"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy2/color")), QStringLiteral("#4000ff"));
+        doc.undo();
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy1/color")), before);
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy2/color")), before);
+        ci.Set(QStringLiteral("/page1/graph1/xy1/color"), QStringLiteral("#ff0000"));
+
+        // replacing a colour, as Qt reads it
+        QCOMPARE(run(QStringLiteral("Replace colors"),
+                     {{QStringLiteral("color1"), QStringLiteral("red")},
+                      {QStringLiteral("color2"), QStringLiteral("blue")}}),
+                 QStringLiteral("Done"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy1/color")), QStringLiteral("blue"));
+
+        // text
+        QCOMPARE(run(QStringLiteral("Replace text"),
+                     {{QStringLiteral("text1"), QStringLiteral("(s)")},
+                      {QStringLiteral("text2"), QStringLiteral("(ms)")}}),
+                 QStringLiteral("Done"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/x/label")), QStringLiteral("time (ms)"));
+
+        // font sizes, following the stylesheet
+        const double size = get(QStringLiteral("/page1/graph1/x/Label/size")).chopped(2).toDouble();
+        QCOMPARE(run(QStringLiteral("Increase font sizes"), {{QStringLiteral("delta"), 2.0}}),
+                 QStringLiteral("Done"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/x/Label/size")),
+                 QStringLiteral("%1pt").arg(size + 2));
+
+        // a clone for each other dataset
+        QCOMPARE(run(QStringLiteral("Clone widgets for datasets"),
+                     {{QStringLiteral("widget"), QStringLiteral("/page1/graph1/xy1")},
+                      {QStringLiteral("ds1"), QStringLiteral("y")},
+                      {QStringLiteral("ds1repl"), QVariantList{QStringLiteral("y2")}}}),
+                 QStringLiteral("Done"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy1 y2/yData")), QStringLiteral("y2"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy1/yData")), QStringLiteral("y"));
+
+        // colours along a colour map
+        QCOMPARE(run(QStringLiteral("Create color sequence using color map"),
+                     {{QStringLiteral("colormap"), QStringLiteral("grey")},
+                      {QStringLiteral("match"), QString()}}),
+                 QStringLiteral("Done"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy1/color")), QStringLiteral("#000000"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/xy1 y2/color")), QStringLiteral("#ffffff"));
+
+        // the dialog: the widget field lists the widgets, and Apply runs it
+        replaceText->trigger();
+        auto* d = w.findChild<PluginDialog*>();
+        QVERIFY(d);
+        QCOMPARE(d->kind(), PluginDialog::Kind::Tools);
+        auto* widget = d->findChild<QComboBox*>(QStringLiteral("widget"));
+        QVERIFY(widget);
+        QCOMPARE(widget->currentData().toString(), QStringLiteral("/"));
+        QVERIFY(widget->findData(QStringLiteral("/page1/graph1/xy1 y2")) >= 0);
+        d->findChild<QLineEdit*>(QStringLiteral("text1"))->setText(QStringLiteral("time"));
+        d->findChild<QLineEdit*>(QStringLiteral("text2"))->setText(QStringLiteral("t"));
+        d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        QCOMPARE(d->findChild<QLabel*>(QStringLiteral("Status"))->text(), QStringLiteral("Done"));
+        QCOMPARE(get(QStringLiteral("/page1/graph1/x/label")), QStringLiteral("t (ms)"));
+    }
+
     void pluginDialog() {
         // the text of the next message box, which is closed
         QString boxText;

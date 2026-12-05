@@ -554,6 +554,7 @@ CommandClass classify(const QString& f) {
         QStringLiteral("SetCompatLevel"), QStringLiteral("Add"),    QStringLiteral("To"),
         QStringLiteral("Set"),            QStringLiteral("SetToReference"),
         QStringLiteral("Remove"),         QStringLiteral("Rename"),
+        QStringLiteral("CloneWidget"),
         QStringLiteral("SetData"),        QStringLiteral("SetDataText"),
         QStringLiteral("SetDataRange"),   QStringLiteral("ImportString"),
         QStringLiteral("SetData2D"),      QStringLiteral("ImportString2D"),
@@ -583,7 +584,6 @@ CommandClass classify(const QString& f) {
         QStringLiteral("ResolveReference"), QStringLiteral("SettingType"),
         QStringLiteral("WidgetType"),    QStringLiteral("ReloadData")};
     static const QStringList skip = {
-        QStringLiteral("CloneWidget"),
         // Veusz CommandInterface.unsafe_commands
         QStringLiteral("Export"), QStringLiteral("Print"), QStringLiteral("Save")};
     if (apply.contains(f))
@@ -728,6 +728,13 @@ QVariant apply(Document& doc, CommandInterface& ci, const ScriptStatement& st) {
         Args a(st, {QStringLiteral("name")});
         strict(a);
         ci.Remove(a.requiredString(QStringLiteral("name")));
+    } else if (f == QLatin1String("CloneWidget")) {
+        Args a(st, {QStringLiteral("widget"), QStringLiteral("newparent"),
+                    QStringLiteral("newname")});
+        strict(a);
+        return ci.CloneWidget(a.requiredString(QStringLiteral("widget")),
+                              a.requiredString(QStringLiteral("newparent")),
+                              a.optionalString(QStringLiteral("newname")));
     } else if (f == QLatin1String("Rename")) {
         Args a(st, {QStringLiteral("widget"), QStringLiteral("newname")});
         strict(a);
@@ -1080,6 +1087,20 @@ QVariant query(Document& doc, CommandInterface& ci, const ScriptStatement& st, b
     }
     if (f == QLatin1String("GetDatasets"))
         return ci.GetDatasets();
+    if (f == QLatin1String("SettingType")) {
+        Args a(st, {QStringLiteral("setting_path")});
+        return ci.SettingType(a.requiredString(QStringLiteral("setting_path")));
+    }
+    if (f == QLatin1String("ResolveReference")) {
+        Args a(st, {QStringLiteral("setn")});
+        return ci.ResolveReference(a.requiredString(QStringLiteral("setn")));
+    }
+    if (f == QLatin1String("GetColormap")) {
+        Args a(st, {QStringLiteral("name"), QStringLiteral("invert"), QStringLiteral("nvals")});
+        return ci.GetColormap(a.requiredString(QStringLiteral("name")),
+                              a.optionalBool(QStringLiteral("invert"), false),
+                              a.optionalInt(QStringLiteral("nvals"), 256));
+    }
     if (f == QLatin1String("CurrentPath"))
         return ci.CurrentPath();
     if (f == QLatin1String("WidgetType")) {
