@@ -71,6 +71,21 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     vl->addStretch();
     tabs->addTab(view, tr("View"));
 
+    // Veusz "External" tab (of its settings, those Feusz has)
+    auto* external = new QWidget(tabs);
+    m_noVersionCheck = new QCheckBox(tr("Disable new version checks"), external);
+    m_noVersionCheck->setObjectName(QStringLiteral("NoVersionCheck"));
+    m_noVersionCheck->setToolTip(
+        tr("Do not look online for a newer Feusz release when the program starts"));
+    m_noVersionCheck->setChecked(prefs.value(QStringLiteral("vercheck_disabled")).toBool());
+#ifdef FEUSZ_DISABLE_VERSION_CHECK
+    m_noVersionCheck->setChecked(true);
+    m_noVersionCheck->setEnabled(false);
+#endif
+    auto* xl = new QVBoxLayout(external);
+    xl->addWidget(m_noVersionCheck);
+    xl->addStretch();
+
     // Veusz "File" tab: where the open and save dialogs start, how exports
     // are named, and where they go
     auto* file = new QWidget(tabs);
@@ -193,6 +208,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     pl->addLayout(figs);
     pl->addStretch();
     tabs->addTab(picker, tr("Picker"));
+    tabs->addTab(external, tr("External"));
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -205,6 +221,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 void PreferencesDialog::accept() {
     Preferences& prefs = Preferences::instance();
     prefs.setValue(QStringLiteral("plot_antialias"), m_antialias->isChecked());
+    if (m_noVersionCheck->isEnabled())
+        prefs.setValue(QStringLiteral("vercheck_disabled"), m_noVersionCheck->isChecked());
     if (m_iconSize->currentIndex() >= 0)
         prefs.setValue(QStringLiteral("toolbar_size"), m_iconSize->currentData().toInt());
     prefs.setValue(QStringLiteral("dirname_usecwd"), m_docDir->checkedId() == 1);

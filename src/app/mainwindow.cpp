@@ -33,6 +33,7 @@
 #include "render/export.h"
 #include "render/style.h"
 #include "stylesheetdialog.h"
+#include "updatecheck.h"
 #include "widgettreemodel.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "python/runtime.h"
@@ -127,6 +128,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         prefs.value(QStringLiteral("geometry_mainwindow")).toString().toLatin1()));
     restoreState(QByteArray::fromBase64(
         prefs.value(QStringLiteral("geometry_mainwindowstate")).toString().toLatin1()));
+}
+
+void MainWindow::startUpdateCheck(const QUrl& url) {
+    // Veusz doVersionCheck()
+    auto* check = new UpdateCheck(this);
+    connect(check, &UpdateCheck::newVersion, this, &MainWindow::newVersionFound);
+    connect(check, &UpdateCheck::finished, check, &QObject::deleteLater);
+    check->start(QApplication::applicationVersion(),
+                 url.isEmpty() ? UpdateCheck::defaultUrl() : url);
+}
+
+void MainWindow::newVersionFound(const QString& version) {
+    // Veusz slotNewVersion()
+    statusBar()->showMessage(tr("Feusz %1 is available for download - see Help menu").arg(version),
+                             5000);
+    QAction* update = findChild<QAction*>(QStringLiteral("HelpUpdate"));
+    update->setText(tr("Download new Feusz %1").arg(version));
+    update->setVisible(true);
 }
 
 void MainWindow::saveWindowState() {
@@ -765,6 +784,13 @@ void MainWindow::createActions() {
     });
     bug->setObjectName(QStringLiteral("HelpBug"));
     bug->setStatusTip(tr("Report a bug on the internet"));
+    // Veusz help.update: shown once a newer release is known
+    QAction* update = help->addAction(tr("Download latest version"), this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral(FEUSZ_HOMEPAGE_URL "/releases/latest")));
+    });
+    update->setObjectName(QStringLiteral("HelpUpdate"));
+    update->setStatusTip(tr("Download latest version"));
+    update->setVisible(false);
     help->addSeparator();
 #ifdef FEUSZ_WITH_PYTHON
     help->addAction(tr("&Python Diagnostics"), this, [this] {
