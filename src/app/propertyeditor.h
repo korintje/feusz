@@ -72,6 +72,10 @@ public:
 signals:
     void errorMessage(const QString& msg);
 
+protected:
+    // (PR #840) Ctrl+B, I and U in the text editors
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void rebuild();
     void addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group);

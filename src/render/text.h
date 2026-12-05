@@ -89,6 +89,9 @@ bool canExpandTextExpressions();
 // Veusz mml_re: is the text a MathML document (<math>...</math>)? Such
 // text is not drawn yet (Veusz draws it with its qtmml library).
 bool isMathML(const QString& text);
+// Veusz textrender symbols: the character(s) markup `name` (as "\\alpha")
+// stands for; empty if it is none
+QString textSymbol(const QString& name);
 
 // Veusz utils.Renderer (_StdRenderer): text at (x, y) aligned by
 // alignH/alignV (-1 left/bottom, 0 centre, 1 right/top) and rotated by
