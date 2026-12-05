@@ -5,6 +5,7 @@
 #include "core/dataset.h"
 #include "core/derived.h"
 #include "core/document.h"
+#include "core/error.h"
 #include "core/expression.h"
 #include "core/operations.h"
 #include "core/preferences.h"
@@ -20,6 +21,7 @@
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
 #include "dataeditdialog.h"
+#include "deltainput.h"
 #include "exportdialog.h"
 #include "filterdialog.h"
 #include "fullscreenview.h"
@@ -189,7 +191,7 @@ private slots:
         for (PropertyEditor* e : w.findChildren<PropertyEditor*>())
             for (QTreeWidgetItemIterator it(e); *it; ++it)
                 if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
-                    return e->itemWidget(*it, 1);
+                    return feusz::app::PropertyEditor::valueEditor(e->itemWidget(*it, 1));
         return nullptr;
     }
 
@@ -353,7 +355,7 @@ private slots:
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/graph1/") + name)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             auto* c = qobject_cast<QComboBox*>(e);
             return c ? c->currentText() : QString();
         };
@@ -438,7 +440,7 @@ private slots:
             for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             if (auto* l = qobject_cast<QLineEdit*>(e))
                 return l->text();
             auto* c = qobject_cast<QComboBox*>(e);
@@ -521,7 +523,7 @@ private slots:
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/label1/") + name)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             if (auto* l = qobject_cast<QLineEdit*>(e))
                 return l->text();
             auto* c = qobject_cast<QComboBox*>(e);
@@ -590,7 +592,7 @@ private slots:
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/rect1/") + name)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             if (auto* l = qobject_cast<QLineEdit*>(e))
                 return l->text();
             auto* c = qobject_cast<QComboBox*>(e);
@@ -677,7 +679,7 @@ private slots:
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/graph1/key1/") + name)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             if (auto* l = qobject_cast<QLineEdit*>(e))
                 return l->text();
             auto* c = qobject_cast<QComboBox*>(e);
@@ -759,7 +761,7 @@ private slots:
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/line1/") + name)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             if (auto* l = qobject_cast<QLineEdit*>(e))
                 return l->text();
             auto* c = qobject_cast<QComboBox*>(e);
@@ -831,7 +833,7 @@ private slots:
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/graph1/x/") + name)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             if (auto* l = qobject_cast<QLineEdit*>(e))
                 return l->text();
             if (auto* s = qobject_cast<QSlider*>(e))
@@ -917,7 +919,7 @@ private slots:
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/scene1/") + name)
-                        e = p->itemWidget(*it, 1);
+                        e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             if (auto* l = qobject_cast<QLineEdit*>(e))
                 return l->text();
             // (a slider and its number: Veusz FloatSlider)
@@ -1996,6 +1998,101 @@ private slots:
         QApplication::clipboard()->clear();
     }
 
+    // Owner decision D13: the Δ field changes a number by an amount; for
+    // several widgets selected, each by its own value, in one undo step
+    void deltaInput() {
+        using feusz::app::applyDelta;
+        auto ok = [](const char* cls, const char* value, const char* delta) {
+            return applyDelta(QLatin1String(cls), QLatin1String(value), QLatin1String(delta));
+        };
+        auto fails = [](const char* cls, const char* value, const char* delta) {
+            try {
+                applyDelta(QLatin1String(cls), QLatin1String(value), QLatin1String(delta));
+            } catch (const feusz::Error&) {
+                return true;
+            }
+            return false;
+        };
+        // numbers
+        QCOMPARE(ok("Float", "1.5", "+1"), QStringLiteral("2.5"));
+        QCOMPARE(ok("Float", "1.5", "2"), QStringLiteral("3.5"));
+        QCOMPARE(ok("Float", "0.1", "+0.2"), QStringLiteral("0.3"));
+        QCOMPARE(ok("Float", "3", "-5"), QStringLiteral("-2"));
+        QCOMPARE(ok("Float", "3", "*2"), QStringLiteral("6"));
+        QCOMPARE(ok("Float", "3", "/4"), QStringLiteral("0.75"));
+        QCOMPARE(ok("Int", "3", "*1.6"), QStringLiteral("5"));
+        QCOMPARE(ok("AxisBound", "10", "+-2"), QStringLiteral("8"));
+        QCOMPARE(ok("RotateInterval", "30", "+15"), QStringLiteral("45"));
+        QVERIFY(fails("FloatOrAuto", "Auto", "+1"));
+        QVERIFY(fails("Float", "1", "/0"));
+        QVERIFY(fails("Float", "1", "+x"));
+        QVERIFY(fails("Float", "1", ""));
+        QVERIFY(fails("Str", "1", "+1"));
+        // lists: each number
+        QCOMPARE(ok("DatasetExtended", "0.5, 0.25", "+0.1"), QStringLiteral("0.6, 0.35"));
+        QCOMPARE(ok("FloatList", "1, 2", "*3"), QStringLiteral("3, 6"));
+        QVERIFY(fails("DatasetExtended", "x", "+1")); // (a dataset)
+        // distances: in the value's unit; the same kind of unit
+        QCOMPARE(ok("Distance", "1cm", "+2mm"), QStringLiteral("1.2cm"));
+        QCOMPARE(ok("DistancePt", "1pt", "+1in"), QStringLiteral("73pt"));
+        QCOMPARE(ok("Distance", "1.7cm", "*2"), QStringLiteral("3.4cm"));
+        QCOMPARE(ok("Distance", "10%", "+5%"), QStringLiteral("15%"));
+        QCOMPARE(ok("Distance", "0.5", "+0.25"), QStringLiteral("0.75"));
+        QCOMPARE(ok("Distance", "0.5", "+75%"), QStringLiteral("125%"));
+        QCOMPARE(ok("Distance", "1/10", "*3"), QStringLiteral("3/10"));
+        QCOMPARE(ok("Distance", "1/10", "+10%"), QStringLiteral("20%"));
+        QCOMPARE(ok("Distance", "5", "+2pt"), QStringLiteral("7pt")); // (5 is points)
+        QCOMPARE(ok("DisplacementPt", "1pt", "-3pt"), QStringLiteral("-2pt"));
+        QVERIFY(fails("Distance", "1cm", "+5%"));
+        QVERIFY(fails("Distance", "10%", "+1cm"));
+        QVERIFY(fails("DistancePt", "1pt", "-2pt")); // (negative)
+        QVERIFY(fails("DistanceOrAuto", "Auto", "+1cm"));
+
+        // in the property editor
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r1")},
+                                        {QStringLiteral("xPos"), QVariantList{0.2}}});
+        ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r2")},
+                                        {QStringLiteral("xPos"), QVariantList{0.5, 0.6}}});
+        w.selectWidget(QStringLiteral("/page1/r1"), QStringLiteral("new"));
+        w.selectWidget(QStringLiteral("/page1/r2"), QStringLiteral("add"));
+        QWidget* cell = nullptr;
+        for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (QTreeWidgetItemIterator it(p); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole + 1).toString() == QLatin1String("/page1/r1/xPos"))
+                    cell = p->itemWidget(*it, 1);
+        QVERIFY(cell);
+        QVERIFY(qobject_cast<QComboBox*>(PropertyEditor::valueEditor(cell)));
+        auto* button = cell->findChild<QToolButton*>(QStringLiteral("DeltaButton"));
+        auto* field = cell->findChild<QLineEdit*>(QStringLiteral("DeltaEdit"));
+        QVERIFY(button && field);
+        QVERIFY(field->isHidden());
+        button->click();
+        QVERIFY(!field->isHidden());
+        field->setText(QStringLiteral("+0.1"));
+        QTest::keyClick(field, Qt::Key_Return);
+        auto pos = [&](const QString& name) {
+            return w.document()
+                ->resolveSetting(nullptr, QStringLiteral("/page1/%1/xPos").arg(name))
+                ->toUIText();
+        };
+        QTRY_COMPARE(pos(QStringLiteral("r1")), QStringLiteral("0.3"));
+        QCOMPARE(pos(QStringLiteral("r2")), QStringLiteral("0.6, 0.7"));
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("change settings"));
+        w.document()->undo();
+        QCOMPARE(pos(QStringLiteral("r1")), QStringLiteral("0.2"));
+        QCOMPARE(pos(QStringLiteral("r2")), QStringLiteral("0.5, 0.6"));
+        // a change that cannot be made: told, nothing changed
+        PropertyEditor* first = w.findChildren<PropertyEditor*>().front();
+        QSignalSpy error(first, &PropertyEditor::errorMessage);
+        first->applyDeltaTo(QStringLiteral("/page1/r1/xPos"), QStringLiteral("*x"));
+        QCOMPARE(error.size(), 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(pos(QStringLiteral("r1")), QStringLiteral("0.2"));
+    }
+
     // Veusz' trust: new documents trusted, opened ones not unless in a
     // trusted folder (Preferences > Security); File > Trust… and the
     // "Untrusted mode" label while not
@@ -2252,7 +2349,7 @@ private slots:
             for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() == settingPath)
-                        return p->itemWidget(*it, 1);
+                        return feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
             return nullptr;
         };
         auto hidden = [&](const char* path) {

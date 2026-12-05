@@ -8,6 +8,7 @@
 #include "core/setting.h"
 #include "core/spec.h"
 #include "core/widget.h"
+#include "deltainput.h"
 #include "render/style.h"
 #include "settingicons.h"
 
@@ -211,7 +212,89 @@ void PropertyEditor::addSetting(QTreeWidgetItem* parentItem, Setting* s) {
         f.setItalic(true);
         item->setFont(0, f);
     }
-    setItemWidget(item, 1, makeEditor(s));
+    QWidget* editor = makeEditor(s);
+    if (canApplyDelta(sp.cls))
+        editor = withDelta(s->path(), editor);
+    setItemWidget(item, 1, editor);
+}
+
+QWidget* PropertyEditor::valueEditor(QWidget* cell) {
+    if (cell)
+        if (auto* inner = cell->property("valueEditor").value<QWidget*>())
+            return inner;
+    return cell;
+}
+
+QWidget* PropertyEditor::withDelta(const QString& path, QWidget* editor) {
+    // D13: a Δ button; pressed, a small field for the change appears to
+    // the right of the value, and goes once the change is made (Return)
+    // or the field is left
+    auto* cell = new QWidget;
+    cell->setProperty("valueEditor", QVariant::fromValue(editor));
+    auto* layout = new QHBoxLayout(cell);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(editor, 1);
+    auto* field = new QLineEdit;
+    field->setObjectName(QStringLiteral("DeltaEdit"));
+    field->setPlaceholderText(QStringLiteral("+1"));
+    field->setToolTip(tr("Change by: +x, -x, *x or /x (a distance may have a unit: +2mm)"));
+    field->setMaximumWidth(fontMetrics().horizontalAdvance(QLatin1Char('0')) * 8);
+    field->hide();
+    layout->addWidget(field);
+    auto* button = new QToolButton;
+    button->setObjectName(QStringLiteral("DeltaButton"));
+    button->setText(QStringLiteral("Δ"));
+    button->setToolTip(tr("Change the value by an amount"));
+    button->setAutoRaise(true);
+    button->setFocusPolicy(Qt::NoFocus);
+    layout->addWidget(button);
+    connect(button, &QToolButton::clicked, field, [field] {
+        field->show();
+        field->setFocus();
+    });
+    connect(field, &QLineEdit::returnPressed, this, [this, path, field] {
+        const QString delta = field->text();
+        field->clear();
+        field->hide();
+        if (!delta.trimmed().isEmpty())
+            applyDeltaTo(path, delta);
+    });
+    connect(field, &QLineEdit::editingFinished, field, [field] {
+        // (left without Return: nothing changed)
+        field->clear();
+        field->hide();
+    });
+    return cell;
+}
+
+void PropertyEditor::applyDeltaTo(const QString& settingPath, const QString& delta) {
+    try {
+        auto op = std::make_unique<OperationMultiple>(tr("change settings"));
+        for (const QString& path : QStringList{settingPath} + otherSettingPaths(settingPath)) {
+            Setting* s = m_doc->resolveSetting(nullptr, path);
+            const QString text = s->toUIText();
+            const QString changed = applyDelta(s->spec().cls, text, delta);
+            if (changed != text)
+                op->add(OperationSettingSet::value(path, s->fromUIText(changed)));
+        }
+        if (op->isEmpty())
+            return;
+        auto shared = std::make_shared<std::unique_ptr<OperationMultiple>>(std::move(op));
+        // (deferred: the field is in an editor that rebuild() deletes)
+        QMetaObject::invokeMethod(
+            this,
+            [this, shared] {
+                try {
+                    m_doc->applyOperation(std::move(*shared));
+                } catch (const Error& e) {
+                    emit errorMessage(e.message());
+                }
+            },
+            Qt::QueuedConnection);
+    } catch (const Error& e) {
+        emit errorMessage(e.message());
+    }
 }
 
 QWidget* PropertyEditor::makeEditor(Setting* s) {
