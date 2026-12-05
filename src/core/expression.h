@@ -146,6 +146,14 @@ public:
     };
     // The dataset plugins in their registry order. Throws feusz::Error.
     virtual std::vector<PluginInfo> datasetPlugins() { return {}; }
+
+    // Tools plugins (Veusz ToolsPlugin): the plugins in registry order,
+    // and (Veusz OperationToolsPlugin) running one on `doc` with `fields`
+    // (and "currentwidget", the path of the widget selected) as one
+    // undoable step named after it. Throws feusz::Error with the problem
+    // (the document is then unchanged). Both throw feusz::Error.
+    virtual std::vector<PluginInfo> toolsPlugins() { return {}; }
+    virtual void toolsPlugin(Document& doc, const QString& name, const QVariantMap& fields);
 };
 
 void setExpressionEvaluator(ExpressionEvaluator* evaluator);

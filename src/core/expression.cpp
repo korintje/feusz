@@ -17,6 +17,10 @@ ExpressionEvaluator* g_evaluator = nullptr;
 }
 
 void setExpressionEvaluator(ExpressionEvaluator* evaluator) { g_evaluator = evaluator; }
+
+void ExpressionEvaluator::toolsPlugin(Document&, const QString& name, const QVariantMap&) {
+    throw Error(QStringLiteral("Cannot find tools plugin '%1'").arg(name));
+}
 ExpressionEvaluator* expressionEvaluator() { return g_evaluator; }
 
 bool isIdentifier(const QString& s) {

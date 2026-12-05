@@ -7,8 +7,10 @@
 
 #include <QString>
 
+#include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace feusz {
 class Document;
@@ -62,6 +64,16 @@ private:
     struct Impl;
     std::unique_ptr<Impl> d;
 };
+
+// Qt's QColor for plugins (Feusz' Python has no PyQt): `parse` reads a
+// colour name as QColor(name) does, giving (red, green, blue, alpha, hue,
+// saturation, value), or nothing if not a colour; `fromHsv` is
+// QColor::fromHsv(h, s, v).name(). Set by the program, which has Qt GUI.
+struct ColorFunctions {
+    std::function<std::optional<std::array<int, 7>>(const QString&)> parse;
+    std::function<QString(int, int, int)> fromHsv;
+};
+void setColorFunctions(ColorFunctions functions);
 
 // The runner for LoadOptions::runPython.
 inline LoadOptions loadOptions() {

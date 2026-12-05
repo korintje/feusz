@@ -61,10 +61,12 @@ std::unique_ptr<Operation> dropMoveOperation(const Document& doc, const QStringL
 // Veusz OperationWidgetPaste: the widgets of `text` added under `parent`
 // (or the nearest ancestor that can hold each), named as copied unless
 // that name is taken, at `index` if not -1 (later ones after it). One
-// undoable step ("paste widget"). Returns the paths of the new widgets.
-// Throws feusz::Error (the document is then unchanged).
+// undoable step ("paste widget"), or part of the batch being made.
+// `newNames` (Veusz newnames) name the widgets instead, where given and
+// free. Returns the paths of the new widgets. Throws feusz::Error (the
+// document is then unchanged, unless in a batch).
 QStringList pasteWidgets(Document& doc, const QString& parentPath, const QString& text,
-                         int index = -1);
+                         int index = -1, const QStringList& newNames = {});
 
 // Veusz datamime: datasets copied (as their unlinked values)
 inline constexpr char kDataMimeType[] = "text/x-vnd.veusz-data-1";

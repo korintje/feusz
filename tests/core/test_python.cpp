@@ -112,6 +112,43 @@ private slots:
         QVERIFY(widgetSaveText(*doc.root()).contains(QLatin1String("Set('leftMargin', '1cm')")));
     }
 
+    // Veusz embed.py nodes, as Root: the widgets and settings as a tree
+    void nodes() {
+        Document doc;
+        const LoadResult r = run(doc, QStringLiteral(
+            "page = Root.Add('page')\n"
+            "g = page.Add('graph', name='g')\n"
+            "assert g.path == '/page1/g' and g.widgettype == 'graph', g\n"
+            "assert g.type == 'widget' and g.name == 'g'\n"
+            "assert g.parent == page and Root['page1'] == page\n"
+            "assert sorted(g.childnames_widgets) == ['x', 'y']\n"
+            "assert 'Border' in g.childnames_settinggroups\n"
+            "assert g.Border.type == 'settinggroup'\n"
+            "assert g.leftMargin.settingtype == 'distance', g.leftMargin.settingtype\n"
+            "g.leftMargin.val = '2cm'\n"
+            "assert Get('/page1/g/leftMargin') == '2cm'\n"
+            "assert not hasattr(g, 'nothing') and not hasattr(g.leftMargin, 'x')\n"
+            "assert [w.path for w in Root.WalkWidgets(widgettype='axis')] == "
+            "['/page1/g/x', '/page1/g/y']\n"
+            "# a setting linked to the stylesheet is a reference to it\n"
+            "lc = g.x.Line.color\n"
+            "assert lc.isreference and lc.resolveReference().path == "
+            "'/StyleSheet/axis/Line/color', lc.resolveReference()\n"
+            "lc.val = 'red'\n"
+            "assert not lc.isreference and lc.resolveReference() is None\n"
+            "g.y.Line.color.setToReference(lc)\n"
+            "assert g.y.Line.color.resolveReference() == lc\n"
+            "c = g.Clone(page, newname='copy')\n"
+            "assert c.path == '/page1/copy' and c.leftMargin.val == '2cm'\n"
+            "c2 = g.Clone(page)\n"
+            "assert c2.path != c.path and c2.widgettype == 'graph'\n"
+            "c.Rename('other')\n"
+            "assert c.path == '/page1/other'\n"
+            "c.Remove()\n"
+            "assert sorted(page.childnames_widgets) == sorted(['g', c2.name])\n"));
+        QVERIFY2(r.ok, qPrintable(r.error + QLatin1Char('\n') + r.details));
+    }
+
     // data commands Feusz cannot run (here a plugin it does not have) are
     // kept as their call
     void preserved() {
@@ -144,10 +181,12 @@ private slots:
         QVERIFY2(r.ok, qPrintable(r.error));
         QCOMPARE(doc.root()->children().front()->name(), QStringLiteral("Unknown"));
 
+        // (colour maps are drawing code, which this test does not have)
         r = run(doc, QStringLiteral("GetColormap('heat')\n"));
         QVERIFY(!r.ok);
         QCOMPARE(r.errorLine, 1);
-        QVERIFY2(r.error.contains(QLatin1String("not supported")), qPrintable(r.error));
+        QVERIFY2(r.error.contains(QLatin1String("Colour maps are not available")),
+                 qPrintable(r.error));
 
         r = run(doc, QStringLiteral("SetData('x', object())\n"));
         QVERIFY(!r.ok);

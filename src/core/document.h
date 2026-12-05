@@ -24,7 +24,7 @@ struct ResolvedNode {
     Setting* setting = nullptr;
     QString nodeType() const {
         return widget ? QStringLiteral("widget")
-             : group  ? QStringLiteral("settings")
+             : group  ? QStringLiteral("settinggroup")
                       : QStringLiteral("setting");
     }
 };
@@ -69,6 +69,7 @@ public:
     void beginBatch(const QString& descr);
     void endBatch();
     void abortBatch();
+    bool isBatching() const { return m_batch != nullptr; }
 
     bool canUndo() const { return !m_undo.empty(); }
     bool canRedo() const { return !m_redo.empty(); }
