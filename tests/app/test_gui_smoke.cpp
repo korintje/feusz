@@ -8,6 +8,7 @@
 #include "core/error.h"
 #include "core/expression.h"
 #include "core/operations.h"
+#include "core/pngembed.h"
 #include "core/preferences.h"
 #include "core/pyrepr.h"
 #include "core/readhdf5.h"
@@ -3174,6 +3175,22 @@ private slots:
         }
         QVERIFY(w.openFile(program, false));
         QCOMPARE(w.document()->root()->children().size(), size_t(2));
+        // (plan §6) ... but not from an image, even there
+        const auto pngWith = [&](const char* name, const QString& document) {
+            QByteArray png;
+            QBuffer buffer(&png);
+            buffer.open(QIODevice::WriteOnly);
+            QImage(4, 4, QImage::Format_RGB32).save(&buffer, "PNG");
+            const QString path = tmp.filePath(QLatin1String(name));
+            QFile f(path);
+            f.open(QIODevice::WriteOnly);
+            f.write(feusz::embedDocumentInPng(png, document));
+            return path;
+        };
+        QVERIFY(!w.openFile(
+            pngWith("p.png", QStringLiteral("for i in range(2):\n    Add('page')\n")), false));
+        QVERIFY(w.openFile(pngWith("c.png", QStringLiteral("Add('page')\n")), false));
+        QVERIFY(!w.document()->isTrusted());
         prefs.setValue(QStringLiteral("secure_dirs"), QStringList());
         QVERIFY(!w.openFile(program, false));
 #endif
