@@ -1245,6 +1245,29 @@ private slots:
         wheel(120);
         QTRY_VERIFY(get("size").toDouble() > size * 1.05);
 
+        // (plan §8.2) dragging inside with Shift: panned, the box drawn
+        // with it meanwhile, as one step
+        const double pixel = view->displayList().pageSize().width() / view->pageRect().width();
+        const QPointF corner0 = view->sceneBox()->corners()[0];
+        const double rotX = get("xRotation").toDouble();
+        QTest::mousePress(view, Qt::LeftButton, Qt::ShiftModifier, mid.toPoint());
+        QTest::mouseMove(view, (mid + QPointF(40, -20)).toPoint());
+        const QPointF moved = view->sceneBox()->corners()[0] - corner0;
+        QVERIFY2(std::abs(moved.x() - 40 * pixel) < 1e-6 && std::abs(moved.y() + 20 * pixel) < 1e-6,
+                 qPrintable(QStringLiteral("%1 %2").arg(moved.x()).arg(moved.y())));
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::ShiftModifier,
+                            (mid + QPointF(40, -20)).toPoint());
+        QTRY_VERIFY(get("xOffset").toDouble() != 0);
+        QVERIFY(std::abs(get("xOffset").toDouble() - 40 * pixel / b.width()) < 0.002);
+        QVERIFY(std::abs(get("yOffset").toDouble() + 20 * pixel / b.height()) < 0.002);
+        QCOMPARE(get("xRotation").toDouble(), rotX);
+        // (drawn there: the box's corner moved as far)
+        QTRY_VERIFY((view->sceneBox()->corners()[0] - corner0 - moved).manhattanLength() <
+                    2 * pixel);
+        w.document()->undo();
+        QTRY_COMPARE(get("xOffset").toDouble(), 0.0);
+        QCOMPARE(get("yOffset").toDouble(), 0.0);
+
         // dragging inside: rotated
         const double y0 = get("yRotation").toDouble();
         QTest::mousePress(view, Qt::LeftButton, {}, mid.toPoint());
