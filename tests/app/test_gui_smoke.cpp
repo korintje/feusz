@@ -28,6 +28,7 @@
 #include "histodatadialog.h"
 #include "historyview.h"
 #include "icons.h"
+#include "imageclipboard.h"
 #include "importdialog.h"
 #include "importtreemodel.h"
 #include "mainwindow.h"
@@ -3558,8 +3559,8 @@ private slots:
             prefs.reset(QLatin1String(k));
     }
 
-    // Veusz edit.copy_as_image: the page as SVG, PNG and BMP on the
-    // clipboard, the bitmaps at the export DPI
+    // Veusz edit.copy_as_image (with PR #842): the page as SVG, PNG, a
+    // bitmap and EMF on the clipboard, the bitmaps at the export DPI
     void copyAsImage() {
         auto& prefs = feusz::Preferences::instance();
         prefs.setValue(QStringLiteral("export_DPI"), 50);
@@ -3571,9 +3572,23 @@ private slots:
         QImage png;
         QVERIFY(png.loadFromData(mime->data(QStringLiteral("image/png")), "PNG"));
         QCOMPARE(png.width(), 295); // (15 cm at 50 dpi)
-        QImage bmp;
-        QVERIFY(bmp.loadFromData(mime->data(QStringLiteral("image/x-bmp")), "BMP"));
-        QCOMPARE(bmp.size(), png.size());
+        // (PR #842) a bitmap, CF_DIB on Windows, and EMF
+        QCOMPARE(qvariant_cast<QImage>(mime->imageData()).size(), png.size());
+        const QByteArray emf = mime->data(QStringLiteral("image/x-emf"));
+        QVERIFY(emf.size() > 108);
+        QCOMPARE(emf.mid(40, 4), QByteArray(" EMF"));
+        QCOMPARE(w.findChild<QAction*>(QStringLiteral("EditCopyAsImage"))->shortcut(),
+                 QKeySequence(QStringLiteral("Ctrl+Shift+C")));
+        // a huge resolution: bitmaps limited to 64 million pixels
+        prefs.setValue(QStringLiteral("export_DPI"), 10000);
+        w.findChild<QAction*>(QStringLiteral("EditCopyAsImage"))->trigger();
+        const auto* page =
+            qobject_cast<const feusz::app::PageImageMime*>(QApplication::clipboard()->mimeData());
+        QVERIFY(page);
+        const double dpi = page->bitmapDpi();
+        QVERIFY(dpi < 10000);
+        const QSizeF inches = w.findChild<PageView*>()->displayList().pageSize() / 72.0;
+        QVERIFY(qAbs(inches.width() * inches.height() * dpi * dpi - 64e6) < 1e3);
         prefs.reset(QStringLiteral("export_DPI"));
     }
 

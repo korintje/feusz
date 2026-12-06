@@ -13,6 +13,7 @@
 #include "render/contourtrace.h"
 #include "render/controls.h"
 #include "render/displaylist.h"
+#include "render/emfwriter.h"
 #include "render/export.h"
 #include "render/histo.h"
 #include "render/markers.h"
@@ -49,6 +50,14 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <set>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+// (windows.h macros that are names here)
+#undef far
+#undef near
+#endif
 
 using namespace feusz;
 using namespace feusz::render;
@@ -920,6 +929,119 @@ private slots:
         list.endClip();
         QCOMPARE(list.openClips(), 0);
         QCOMPARE(list.items().size(), size_t(3));
+    }
+
+    // plan §7.2 (Veusz emf_export.py): EMF records each sized, counted in
+    // the header, ending with EMR_EOF; on Windows, GDI's playback of the
+    // file draws what the display list does
+    void emfWriter() {
+        DisplayList list(QSizeF(200, 100));
+        QPainterPath page;
+        page.addRect(0, 0, 200, 100);
+        list.fillPath(page, Qt::white);
+        QPainterPath box;
+        box.addRect(10, 10, 60, 40);
+        list.fillPath(box, Qt::red);
+        Stroke thick;
+        thick.color = Qt::blue;
+        thick.width = 6;
+        thick.dashes = {12, 6};
+        thick.cap = Cap::Flat;
+        QPainterPath line;
+        line.moveTo(10, 80);
+        line.lineTo(190, 80);
+        list.strokePath(line, thick);
+        // a clip: only its left part of the green box shows
+        QPainterPath clip;
+        clip.addRect(100, 0, 40, 100);
+        list.beginClip(clip);
+        QPainterPath green;
+        green.addEllipse(QRectF(100, 10, 80, 40));
+        list.fillPath(green, Qt::green);
+        list.endClip();
+        TextItem text;
+        text.text = QStringLiteral("Feusz");
+        text.family = QStringLiteral("Arial");
+        text.size = 20;
+        text.origin = QPointF(150, 70);
+        list.drawText(text);
+        QImage pixels(2, 1, QImage::Format_ARGB32);
+        pixels.setPixel(0, 0, qRgba(255, 255, 0, 255));
+        pixels.setPixel(1, 0, qRgba(0, 0, 0, 0));
+        list.drawImage(pixels, QRectF(10, 55, 40, 10), false);
+
+        const QByteArray emf = writeEmf(list, EmfOptions{QStringLiteral("test")});
+        const auto u32 = [&](qsizetype at) {
+            return quint32(quint8(emf[at])) | quint32(quint8(emf[at + 1])) << 8 |
+                   quint32(quint8(emf[at + 2])) << 16 | quint32(quint8(emf[at + 3])) << 24;
+        };
+        QCOMPARE(u32(0), 1u); // EMR_HEADER
+        QCOMPARE(emf.mid(40, 4), QByteArray(" EMF"));
+        QCOMPARE(u32(48), quint32(emf.size()));
+        quint32 records = 0;
+        qsizetype at = 0;
+        std::set<quint32> types;
+        for (; at < emf.size(); ++records) {
+            const quint32 size = u32(at + 4);
+            QVERIFY(size >= 8 && size % 4 == 0);
+            types.insert(u32(at));
+            at += size;
+        }
+        QCOMPARE(at, emf.size());
+        QCOMPARE(records, u32(52));
+        QCOMPARE(u32(emf.size() - 20), 14u); // EMR_EOF
+        // a dashed pen, a clip path, a bitmap with transparency
+        for (quint32 t : {95u, 67u, 114u})
+            QVERIFY2(types.count(t), qPrintable(QString::number(t)));
+        QTemporaryDir tmp;
+        QVERIFY(exportList(list, tmp.filePath(QStringLiteral("x.emf"))).isEmpty());
+        QVERIFY(exportFormats().contains(QStringLiteral("emf")));
+
+#ifdef Q_OS_WIN
+        // played by GDI at 2 px per pt
+        HENHMETAFILE h =
+            SetEnhMetaFileBits(UINT(emf.size()), reinterpret_cast<const BYTE*>(emf.constData()));
+        QVERIFY(h);
+        ENHMETAHEADER header{};
+        GetEnhMetaFileHeader(h, sizeof(header), &header);
+        QCOMPARE(int(header.rclFrame.right), 7055); // (200 pt in 1/100 mm, less 1)
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = 400;
+        bmi.bmiHeader.biHeight = -200;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        HDC dc = CreateCompatibleDC(nullptr);
+        HBITMAP dib = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        HGDIOBJ old = SelectObject(dc, dib);
+        RECT r{0, 0, 400, 200};
+        FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
+        QVERIFY(PlayEnhMetaFile(dc, h, &r));
+        GdiFlush();
+        const QImage played =
+            QImage(static_cast<const uchar*>(bits), 400, 200, QImage::Format_RGB32).copy();
+        SelectObject(dc, old);
+        DeleteObject(dib);
+        DeleteDC(dc);
+        DeleteEnhMetaFile(h);
+        const auto at2 = [&](double x, double y) {
+            return QColor(played.pixel(int(x * 2), int(y * 2))).name();
+        };
+        QCOMPARE(at2(5, 5), QStringLiteral("#ffffff"));
+        QCOMPARE(at2(40, 30), QStringLiteral("#ff0000"));
+        QCOMPARE(at2(13, 80), QStringLiteral("#0000ff"));  // a dash
+        QCOMPARE(at2(25, 80), QStringLiteral("#ffffff"));  // a gap
+        QCOMPARE(at2(130, 30), QStringLiteral("#00ff00")); // in the clip
+        QCOMPARE(at2(160, 30), QStringLiteral("#ffffff")); // clipped
+        QCOMPARE(at2(20, 60), QStringLiteral("#ffff00"));  // the image
+        QCOMPARE(at2(40, 60), QStringLiteral("#ffffff"));  // its transparent pixel
+        int dark = 0;                                      // the text
+        for (int y = 100; y < 140; ++y)
+            for (int x = 300; x < 400; ++x)
+                dark += qGray(played.pixel(x, y)) < 100;
+        QVERIFY(dark > 200);
+#endif
     }
 
     void svgNumbers() {

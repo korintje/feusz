@@ -26,6 +26,7 @@
 #include "fullscreenview.h"
 #include "histodatadialog.h"
 #include "icons.h"
+#include "imageclipboard.h"
 #include "importdialog.h"
 #include "pageview.h"
 #include "plugindialog.h"
@@ -583,9 +584,10 @@ void MainWindow::createActions() {
     m_copy = edit->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::copySelected);
     m_copy->setStatusTip(tr("Copy the selected widget"));
     // Veusz edit.copy_as_image
-    QAction* copyImage = edit->addAction(tr("&Copy as Image"), QKeySequence(tr("Ctrl+Alt+C")), this,
-                                         [this] { copyPageAsImage(); });
-    copyImage->setStatusTip(tr("Copy the current page as svg image"));
+    // (PR #842: Ctrl+Shift+C)
+    QAction* copyImage = edit->addAction(tr("&Copy as Image"), QKeySequence(tr("Ctrl+Shift+C")),
+                                         this, [this] { copyPageAsImage(); });
+    copyImage->setStatusTip(tr("Copy the current page as an image (SVG, PNG, bitmap, EMF)"));
     copyImage->setObjectName(QStringLiteral("EditCopyAsImage"));
     m_paste = edit->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::pasteWidgets);
     m_paste->setStatusTip(tr("Paste widget from the clipboard"));
@@ -1922,8 +1924,9 @@ QString MainWindow::exportPage(const QString& filename) {
 }
 
 QString MainWindow::copyPageAsImage() {
-    // Veusz slotWidgetCopyAsImage(): the page shown as SVG, PNG and BMP
-    // files on the clipboard, with the export dialog's bitmap options
+    // Veusz slotWidgetCopyAsImage(), with PR #842: the page shown as SVG,
+    // PNG, a bitmap and EMF on the clipboard, with the export dialog's
+    // bitmap options, each made when pasted
     const render::DisplayList& list = m_pageView->displayList();
     if (list.pageSize().isEmpty())
         return tr("There is no page to copy");
@@ -1932,33 +1935,10 @@ QString MainWindow::copyPageAsImage() {
     options.title = QFileInfo(m_filename).completeBaseName();
     options.dpi = prefs.value(QStringLiteral("export_DPI")).toInt();
     options.antialias = prefs.value(QStringLiteral("export_antialias")).toBool();
-    options.quality = prefs.value(QStringLiteral("export_quality")).toInt();
     options.background =
         render::DocColors(*m_doc).get(prefs.value(QStringLiteral("export_background")).toString());
-    QTemporaryDir tmp;
-    if (!tmp.isValid())
-        return tr("Unable to make a temporary folder");
-    const std::pair<const char*, QStringList> formats[] = {
-        {"svg", {QStringLiteral("image/svg+xml")}},
-        {"png", {QStringLiteral("image/png"), QStringLiteral("PNG")}},
-        {"bmp", {QStringLiteral("image/x-bmp")}},
-    };
-    auto* mime = new QMimeData;
-    for (const auto& [ext, types] : formats) {
-        const QString file = tmp.filePath(QStringLiteral("tmp.") + QLatin1String(ext));
-        if (const QString error = render::exportList(list, file, options); !error.isEmpty()) {
-            delete mime;
-            QMessageBox::critical(this, tr("Error - Feusz"), tr("Error while exporting images"));
-            return error;
-        }
-        QFile f(file);
-        if (!f.open(QIODevice::ReadOnly))
-            continue;
-        const QByteArray bytes = f.readAll();
-        for (const QString& type : types)
-            mime->setData(type, bytes);
-    }
-    QGuiApplication::clipboard()->setMimeData(mime);
+    registerEmfClipboardFormat();
+    QGuiApplication::clipboard()->setMimeData(new PageImageMime(list, options));
     return QString();
 }
 
