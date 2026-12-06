@@ -84,8 +84,13 @@ doc.Export('plot.pdf')      # or .svg, .emf, .png, ...
 
 A development build puts the package in `build/python` (add it to
 `PYTHONPATH`). `pip wheel .` builds a wheel with scikit-build-core (pass
-the Qt and vcpkg paths in `CMAKE_ARGS`). Wheels do not bundle Qt yet: on
-Windows, list Qt's `bin` folder (and HDF5's) in `FEUSZ_DLL_DIRS`.
+the Qt and vcpkg paths in `CMAKE_ARGS`); on Windows it holds the Qt,
+HDF5 and C++ runtime libraries the package needs and Qt's plugins.
+Build the Qt it bundles with `tools/wheel/build_qt.py`: its libraries
+carry an infix (`Qt6Core_feusz.dll`), so `import feusz` works beside PyQt
+or PySide in one Python; pass `-DFEUSZ_WHEEL_REQUIRE_QT_INFIX=ON` to
+refuse any other Qt. Linux and macOS wheels (auditwheel, delocate) are
+still to come.
 
 ## Repository layout
 

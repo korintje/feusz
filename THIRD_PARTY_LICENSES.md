@@ -37,6 +37,14 @@ Veusz: Copyright © 2003-2025 Jeremy Sanders and contributors,
 | NumPy (run time, in the embedded Python) | Names available to documents, as in Veusz | BSD-3-Clause |
 | HDF5 (via vcpkg, `vcpkg.json`) | Reading HDF5 files (Veusz `ImportFileHDF5`) | BSD-3-Clause |
 | zlib, libaec (HDF5's compression filters, via vcpkg) | Compressed HDF5 data | Zlib, BSD-2-Clause |
+| scikit-build-core (build time, `pyproject.toml`) | Building the `feusz` wheel | Apache-2.0 |
+| Microsoft Visual C++ runtime (`msvcp140*.dll`, Windows wheels) | C++ standard library of the extension | Microsoft Visual C++ redistributable terms |
+
+The `feusz` Python wheel bundles Qt Core, Gui and Svg (built with a
+library infix by `tools/wheel/build_qt.py`, from Qt's unmodified sources
+at download.qt.io) with its platform and image-format plugins, HDF5,
+zlib, libaec and, on Windows, the C++ runtime; Qt is used under the
+LGPL-3.0 as shared libraries that can be replaced.
 
 The marker-name tuple `_MARKER_CODES` in `src/python/driver.py` is
 copied from Veusz `utils/points.py` (GPL-2.0-or-later).
