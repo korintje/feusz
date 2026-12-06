@@ -4,6 +4,7 @@ add_library(feusz_render STATIC
     displaylist.h displaylist.cpp
     painter.h painter.cpp
     svgwriter.h svgwriter.cpp
+    emfwriter.h emfwriter.cpp
     style.h style.cpp
     text.h text.cpp textsymbols.inc
     axisticks.h axisticks.cpp

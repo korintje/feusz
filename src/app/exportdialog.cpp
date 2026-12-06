@@ -49,6 +49,8 @@ const Format kFormats[] = {
      QT_TRANSLATE_NOOP("ExportDialog", "Single or multi-page PDF"), false},
     {"svg", QT_TRANSLATE_NOOP("ExportDialog", "SV&G"),
      QT_TRANSLATE_NOOP("ExportDialog", "Single page scalable vector graphics"), false},
+    {"emf", QT_TRANSLATE_NOOP("ExportDialog", "E&MF"),
+     QT_TRANSLATE_NOOP("ExportDialog", "Windows embedded metafile"), false},
     {"png", QT_TRANSLATE_NOOP("ExportDialog", "P&NG"), "", true},
     {"bmp", QT_TRANSLATE_NOOP("ExportDialog", "BMP"), "", true},
     {"jpg", QT_TRANSLATE_NOOP("ExportDialog", "&JPG"), "", true},
