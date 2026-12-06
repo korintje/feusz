@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/export.h"
 
+#include "render/emfwriter.h"
 #include "render/painter.h"
 #include "render/svgwriter.h"
 
@@ -42,7 +43,7 @@ QStringList exportFormats() {
     for (const char* f : {"png", "jpg", "jpeg", "bmp", "tif", "tiff"})
         if (writable.contains(QByteArray(f)))
             out << QLatin1String(f);
-    out << QStringLiteral("pdf") << QStringLiteral("svg");
+    out << QStringLiteral("pdf") << QStringLiteral("svg") << QStringLiteral("emf");
     return out;
 }
 
@@ -108,6 +109,8 @@ QString exportLists(const std::vector<const DisplayList*>& lists, const QString&
     const DisplayList& list = *lists.front();
     if (ext == QLatin1String("svg"))
         return writeFile(filename, writeSvg(list, SvgOptions{o.title}));
+    if (ext == QLatin1String("emf"))
+        return writeFile(filename, writeEmf(list, EmfOptions{o.title}));
     if (!exportFormats().contains(ext))
         return QStringLiteral("Unknown export format '%1'").arg(ext);
     // Veusz ExportRunnable.doExport(): PNG files may be transparent, others

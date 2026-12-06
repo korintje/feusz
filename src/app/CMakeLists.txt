@@ -22,6 +22,7 @@ add_library(feusz_gui STATIC
     uicolors.h uicolors.cpp
     shortcutsdialog.h shortcutsdialog.cpp
     textformat.h textformat.cpp
+    imageclipboard.h imageclipboard.cpp
     dataeditdialog.h dataeditdialog.cpp
     importdialog.h importdialog.cpp
     importtreemodel.h importtreemodel.cpp
