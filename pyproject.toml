@@ -1,0 +1,25 @@
+# The feusz Python package (plan D4 ②, §11 PyPI), a Phase B prototype:
+# `pip install .` builds feusz._core with CMake. Qt is not bundled yet, so
+# building needs Qt (and its DLLs at run time); plan §11 asks for wheels
+# that install without it (cibuildwheel with Qt bundled), still to do.
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "feusz"
+version = "0.0.1"
+description = "Scientific plotting (Veusz successor): documents from Python, drawn without a screen"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.12"
+dependencies = ["numpy"]
+
+[tool.scikit-build]
+cmake.build-type = "Release"
+wheel.packages = []
+install.components = ["python"]
+
+[tool.scikit-build.cmake.define]
+FEUSZ_BUILD_TESTS = "OFF"
+FEUSZ_BUILD_PYMODULE = "ON"

@@ -4,6 +4,10 @@
 
 #include "python/runtime.h"
 
+#include "python/module.h"
+#include "core/vszwriter.h"
+#include <QSaveFile>
+
 #include "core/dataset.h"
 #include "core/document.h"
 #include "core/expression.h"
@@ -11,6 +15,7 @@
 #include "core/pyrepr.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QLocale>
 #include <QStringList>
 
@@ -160,10 +165,9 @@ nb::object fromVariant(const QVariant& v) {
     return toPyStr(v.toString());
 }
 
-// _feusz.call(name, args, kwargs, line): a document command
-nb::object callCommand(nb::str name, nb::tuple args, nb::dict kwargs, int line) {
-    if (!g_runner)
-        throw nb::value_error("document commands can only be used while a document is loaded");
+// a document command, by `runner`
+nb::object runCommand(ScriptRunner& runner, nb::str name, nb::tuple args, nb::dict kwargs,
+                      int line) {
     ScriptStatement st;
     st.isLiteralCall = true;
     st.function = toQString(name);
@@ -186,7 +190,14 @@ nb::object callCommand(nb::str name, nb::tuple args, nb::dict kwargs, int line) 
     st.source = st.function + QLatin1Char('(') + source.join(QStringLiteral(", ")) +
                 QLatin1Char(')');
     // feusz::Error is a std::runtime_error: Python sees a RuntimeError
-    return fromVariant(g_runner->run(st));
+    return fromVariant(runner.run(st));
+}
+
+// _feusz.call(name, args, kwargs, line): a document command
+nb::object callCommand(nb::str name, nb::tuple args, nb::dict kwargs, int line) {
+    if (!g_runner)
+        throw nb::value_error("document commands can only be used while a document is loaded");
+    return runCommand(*g_runner, name, args, kwargs, line);
 }
 
 // The document whose expressions are being evaluated.
@@ -369,6 +380,9 @@ QString statusError(const PyStatus& status) {
     return QString::fromUtf8(status.err_msg ? status.err_msg : "unknown error");
 }
 
+// the driver (driver.py) run in the interpreter; sets s.ok
+void loadDriver(State& s);
+
 void start(State& s) {
     if (Py_IsInitialized()) {
         s.error = QStringLiteral("Feusz cannot embed Python inside another Python process");
@@ -399,6 +413,12 @@ void start(State& s) {
         s.error = statusError(status);
         return;
     }
+    loadDriver(s);
+    // other threads (and later calls) take the GIL when they need it
+    PyEval_SaveThread();
+}
+
+void loadDriver(State& s) {
     {
         PyObject* globals = PyDict_New();
         PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins());
@@ -420,8 +440,6 @@ void start(State& s) {
             s.ok = true;
         }
     }
-    // other threads (and later calls) take the GIL when they need it
-    PyEval_SaveThread();
 }
 
 nb::object driverFunction(const char* name) {
@@ -839,6 +857,71 @@ public:
 void installExpressionEvaluator() {
     static PythonEvaluator evaluator;
     setExpressionEvaluator(&evaluator);
+}
+
+bool initializeInProcess(QString* error) {
+    State& s = state();
+    if (!s.tried) {
+        s.tried = true;
+        try {
+            // the internal module, which an embedded interpreter has built
+            // in: made here and put in sys.modules (single- or multi-phase
+            // initialisation)
+            PyObject* made = PyInit__feusz();
+            if (!made)
+                throw nb::python_error();
+            nb::object module;
+            if (PyObject_TypeCheck(made, &PyModuleDef_Type)) {
+                auto* def = reinterpret_cast<PyModuleDef*>(made);
+                nb::object spec = nb::module_::import_("importlib.machinery")
+                                      .attr("ModuleSpec")("_feusz", nb::none());
+                module = nb::steal(PyModule_FromDefAndSpec(def, spec.ptr()));
+                if (!module.is_valid() || PyModule_ExecDef(module.ptr(), def) != 0)
+                    throw nb::python_error();
+            } else {
+                module = nb::steal(made);
+            }
+            nb::module_::import_("sys").attr("modules")["_feusz"] = module;
+            loadDriver(s);
+        } catch (const nb::python_error& e) {
+            s.error = QString::fromUtf8(e.what());
+        }
+    }
+    if (!s.ok && error)
+        *error = s.error;
+    return s.ok;
+}
+
+ScriptedDocument::ScriptedDocument()
+    : runner(std::make_unique<ScriptRunner>(doc, ScriptRunner::Live{})) {}
+
+nb::class_<ScriptedDocument> bindDocument(nb::module_& m) {
+    return nb::class_<ScriptedDocument>(m, "Document")
+        .def(nb::init<>())
+        .def("call",
+             [](ScriptedDocument& d, nb::str name, nb::tuple args, nb::dict kwargs) {
+                 return runCommand(*d.runner, name, args, kwargs, 0);
+             })
+        .def("save",
+             [](ScriptedDocument& d, nb::str filename) {
+                 // (as the application saves)
+                 const QString name = toQString(filename);
+                 QSaveFile f(name);
+                 if (!f.open(QIODevice::WriteOnly) ||
+                     f.write(documentSaveText(d.doc, QFileInfo(name).absolutePath()).toUtf8()) <
+                         0 ||
+                     !f.commit())
+                     throw Error(QStringLiteral("Cannot save '%1': %2").arg(name, f.errorString()));
+             })
+        .def("load", [](ScriptedDocument& d, nb::str filename) {
+            // (the caller's own Python asks for it: a program in the file
+            // runs, as Veusz' embedding API runs it)
+            d.runner.reset();
+            const LoadResult r = loadDocumentFile(d.doc, toQString(filename), loadOptions());
+            d.runner = std::make_unique<ScriptRunner>(d.doc, ScriptRunner::Live{});
+            if (!r.ok)
+                throw Error(r.error);
+        });
 }
 
 bool initialize(QString* error) {
