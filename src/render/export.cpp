@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/export.h"
 
+#include "core/pngembed.h"
 #include "render/emfwriter.h"
 #include "render/painter.h"
 #include "render/svgwriter.h"
@@ -142,6 +143,9 @@ QString exportLists(const std::vector<const DisplayList*>& lists, const QString&
     }
     if (!writer.write(image))
         return QStringLiteral("Cannot write '%1' as %2").arg(filename, ext);
+    buffer.close();
+    if (png && !o.document.isEmpty())
+        data = embedDocumentInPng(data, o.document);
     return writeFile(filename, data);
 }
 

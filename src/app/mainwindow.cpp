@@ -6,6 +6,7 @@
 #include "core/document.h"
 #include "core/error.h"
 #include "core/linkedfile.h"
+#include "core/pngembed.h"
 #include "core/preferences.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
@@ -1193,7 +1194,10 @@ void MainWindow::openDialog() {
     if (!maybeSave())
         return;
     const QString fn =
-        QFileDialog::getOpenFileName(this, tr("Open document"), m_dirname, documentFilter());
+        QFileDialog::getOpenFileName(this, tr("Open document"), m_dirname,
+                                     // (plan §7.4: PNG files exported with their document)
+                                     tr("Feusz and Veusz documents (*.fsz *.vsz *.vszh5);;"
+                                        "PNG images holding a document (*.png);;All files (*)"));
     if (fn.isEmpty())
         return;
     // (Veusz fileOpenDialog(): the dialog's folder, in either mode)
@@ -1234,11 +1238,19 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
         doc->setTrusted(true);
     setDocument(std::move(doc));
     m_filename = QFileInfo(filename).absoluteFilePath();
-    Preferences::instance().addRecentFile(m_filename);
+    // (plan §7.4) from an image: a new document, saved elsewhere, not into
+    // the image
+    bool fromImage = false;
+    if (QFile f(filename); f.open(QIODevice::ReadOnly))
+        fromImage = isPng(f.read(8));
+    if (fromImage)
+        m_filename.clear();
+    else
+        Preferences::instance().addRecentFile(m_filename);
     // Veusz openFile(): the document's folder, unless the working
     // directory is used
     if (!Preferences::instance().value(QStringLiteral("dirname_usecwd")).toBool())
-        setDialogDirectory(QFileInfo(m_filename).absolutePath());
+        setDialogDirectory(QFileInfo(filename).absolutePath());
     updateTitle();
     const auto& pages = m_doc->root()->children();
     selectPath(pages.empty() ? QStringLiteral("/") : pages.front()->path());

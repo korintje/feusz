@@ -90,6 +90,8 @@ const std::vector<Key>& keys() {
         {"export_page", QMetaType::QString, QStringLiteral("single")},
         {"export_multipage", QMetaType::Bool, true},
         {"export_overwrite", QMetaType::Bool, false},
+        // (Feusz, plan §7.4) PNG files exported with the document in them
+        {"export_embed_document", QMetaType::Bool, false},
         {"export_antialias", QMetaType::Bool, true},
         {"export_quality", QMetaType::Int, 85, 0, 0, 100},
         {"export_DPI", QMetaType::Int, 100, 0, 10, 10000},
