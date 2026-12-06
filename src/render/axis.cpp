@@ -931,6 +931,11 @@ std::optional<AxisBox> Axis::controlBox(const QRectF& bounds) {
     b.inverse = {m_log, p0, p1, m_range[0], m_range[1]};
     b.zoomable = !m_function && !m_broken && !m_haveTable && std::isfinite(p0) &&
                  std::isfinite(p1) && p0 != p1 && (!m_log || (m_range[0] > 0 && m_range[1] > 0));
+    if (!m_broken)
+        for (double v : m_major)
+            if (const double c = toPlotter(v);
+                std::isfinite(c) && c >= b.minpos - 1e-6 && c <= b.maxpos + 1e-6)
+                b.ticks.push_back(c);
     return b;
 }
 

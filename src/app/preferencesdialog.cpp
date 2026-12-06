@@ -88,9 +88,21 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     auto* ul = new QFormLayout(undo);
     ul->addRow(tr("Steps kept"), m_undoSteps);
     ul->addRow(tr("Memory for undone data"), m_undoMemory);
+    // (Feusz) the grid widgets snap to, with View > Snap to Grid
+    m_gridSize = new QSpinBox(view);
+    m_gridSize->setObjectName(QStringLiteral("GridSize"));
+    m_gridSize->setRange(1, 100);
+    m_gridSize->setSuffix(tr(" mm"));
+    m_gridSize->setValue(prefs.value(QStringLiteral("snap_grid_mm")).toInt());
+    m_gridSize->setToolTip(tr("The spacing of the grid widgets snap to (View > Snap to Grid)"));
+    auto* gridRow = new QHBoxLayout;
+    gridRow->addWidget(new QLabel(tr("Grid spacing"), view));
+    gridRow->addWidget(m_gridSize);
+    gridRow->addStretch();
     auto* vl = new QVBoxLayout(view);
     vl->addWidget(m_antialias);
     vl->addLayout(sizeRow);
+    vl->addLayout(gridRow);
     vl->addWidget(undo);
     vl->addStretch();
     tabs->addTab(view, tr("View"));
@@ -360,6 +372,7 @@ void PreferencesDialog::accept() {
                        m_colorDefault[name]->isChecked() ? QString() : color.name());
     prefs.setValue(QStringLiteral("undo_steps"), m_undoSteps->value());
     prefs.setValue(QStringLiteral("undo_memory_mb"), m_undoMemory->value());
+    prefs.setValue(QStringLiteral("snap_grid_mm"), m_gridSize->value());
     prefs.setValue(QStringLiteral("dirname_usecwd"), m_docDir->checkedId() == 1);
     // (Veusz strips the templates)
     prefs.setValue(QStringLiteral("export_template_single"), m_templateSingle->text().trimmed());

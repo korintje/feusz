@@ -217,6 +217,25 @@ private slots:
         // a point
         s = snapRect(QRectF(QPointF(98, 71), QSizeF()), targets, 4);
         QCOMPARE(s.offset, QPointF(2, 0));
+        // (Feusz) a grid of 15: the left edge 2 from 15, nothing near in y
+        s = snapRect(QRectF(13, 36, 10, 4), {}, 2.5, 15);
+        QCOMPARE(s.offset, QPointF(2, 0));
+        QVERIFY(s.guides.empty());
+        // (plan §8.2) an axis' box has its major ticks' page coordinates
+        Document doc;
+        CommandInterface ci(doc);
+        ci.Add(QStringLiteral("page"));
+        ci.To(QStringLiteral("page1"));
+        ci.Add(QStringLiteral("graph"));
+        ci.Set(QStringLiteral("graph1/x/min"), 0.0);
+        ci.Set(QStringLiteral("graph1/x/max"), 10.0);
+        const RenderResult r = renderPage(doc, *pages(doc)[0]);
+        const auto x = std::find_if(r.axisBoxes.begin(), r.axisBoxes.end(), [](const AxisBox& a) {
+            return a.path.endsWith(QLatin1String("/x"));
+        });
+        QVERIFY(x != r.axisBoxes.end());
+        QCOMPARE(x->ticks.size(), size_t(6)); // 0, 2, ..., 10
+        QVERIFY(qAbs(x->inverse(x->ticks[1]) - 2) < 1e-9);
     }
 
     // Veusz _GraphResizableBox: a shape's corners, rotator and how
