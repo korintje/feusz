@@ -3,7 +3,9 @@
 // with Veusz PR #842 taken in as the plan §7.5 stage 1 says): SVG, PNG, a
 // bitmap (on Windows CF_DIB) and EMF (on Windows CF_ENHMETAFILE, for
 // Office), each made only when an application asks for it, from the page
-// as it was copied. Bitmaps are limited to kMaxPixels.
+// as it was copied. Bitmaps are limited to kMaxPixels. With the page's
+// widgets (plan §7.5 stage 2), pasting into Feusz adds them, as after
+// Edit > Copy.
 #pragma once
 
 #include "render/displaylist.h"
@@ -23,7 +25,8 @@ public:
     // resolution: 64 million pixels, 256 MB
     static constexpr double kMaxPixels = 64e6;
 
-    PageImageMime(render::DisplayList list, render::ExportOptions options);
+    // `widgets`: Veusz' widget mime text of the page, or empty
+    PageImageMime(render::DisplayList list, render::ExportOptions options, QString widgets = {});
 
     QStringList formats() const override;
     bool hasFormat(const QString& mimeType) const override;
@@ -38,6 +41,7 @@ private:
 
     render::DisplayList m_list;
     render::ExportOptions m_options;
+    QString m_widgets;
     mutable std::map<QString, QByteArray> m_made;
     mutable QImage m_bitmap;
 };

@@ -1959,8 +1959,14 @@ QString MainWindow::copyPageAsImage() {
     options.antialias = prefs.value(QStringLiteral("export_antialias")).toBool();
     options.background =
         render::DocColors(*m_doc).get(prefs.value(QStringLiteral("export_background")).toString());
+    // (plan §7.5 stage 2) with the page, pasted into Feusz as widgets
+    QString widgets;
+    try {
+        widgets = widgetsMimeText({m_doc->resolveWidget(nullptr, m_pageView->pagePath())});
+    } catch (const Error&) {
+    }
     registerEmfClipboardFormat();
-    QGuiApplication::clipboard()->setMimeData(new PageImageMime(list, options));
+    QGuiApplication::clipboard()->setMimeData(new PageImageMime(list, options, widgets));
     return QString();
 }
 
