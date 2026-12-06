@@ -64,6 +64,9 @@ const std::vector<Key>& keys() {
         // memory (MiB) the old datasets it holds may take
         {"undo_steps", QMetaType::Int, 1000, 0, 10, 100000},
         {"undo_memory_mb", QMetaType::Int, 256, 0, 16, 65536},
+        // snapping to a grid on the page (Feusz), and its spacing in mm
+        {"snap_grid", QMetaType::Bool, false},
+        {"snap_grid_mm", QMetaType::Int, 5, 0, 1, 100},
         // the main window: its toolbars' icon size (Veusz' choice of 8 to
         // 64), its size and place, and its docked windows and toolbars
         // (as Qt saves them, in base64)

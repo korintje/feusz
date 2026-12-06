@@ -92,6 +92,7 @@ public:
     // Veusz ControlMovableBox: the text boxes (points) of the selected
     // label's positions that may be dragged, as dragged so far
     std::vector<QRectF> labelBoxes() const;
+    const std::vector<render::AxisBox>& axisBoxes() const { return m_axes; }
     // Veusz ControlResizableBox: the boxes of the selected rect or
     // ellipse's positions, as dragged so far; corners resize them (about
     // their centres with Shift), edges move them, the handle on the top
@@ -221,7 +222,9 @@ private:
     // The move to make, and the guides shown meanwhile (m_guides)
     QPointF snapOffset(const QRectF& moving, Qt::KeyboardModifiers modifiers);
     QPointF snapPoint(QPointF point, Qt::KeyboardModifiers modifiers);
-    std::vector<QRectF> snapTargets() const;
+    std::vector<QRectF> snapTargets(const QRectF& moving) const;
+    // the snapping grid's spacing (pt), 0 when off
+    double gridStep() const;
     // Veusz _GraphControlKey.mouseReleaseEvent()
     void applyKey(const render::KeyBox& key, const QRectF& moved);
     // Veusz Line.updateControlItem()

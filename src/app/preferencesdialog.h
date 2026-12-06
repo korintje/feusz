@@ -45,6 +45,7 @@ private:
     QSpinBox* m_pickerSigFigs;
     QSpinBox* m_undoSteps;
     QSpinBox* m_undoMemory;
+    QSpinBox* m_gridSize;
     // Veusz' Colors tab: the scheme, and each colour chosen and whether
     // the default is used instead
     QComboBox* m_colorScheme;

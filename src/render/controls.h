@@ -128,6 +128,9 @@ struct AxisBox {
     // (Veusz plotterToGraphCoords(); only for linear and log axes)
     bool zoomable = false;
     AxisInverse inverse;
+    // the major ticks' page coordinates along the axis (plan §8.2: what
+    // widgets moved over its graph snap to)
+    std::vector<double> ticks;
 
     // Veusz updateFromCorner(): handle 0 and 1 (the ends), 2 and 3 (the
     // range's ends) dragged to `pt` along the axis; ends that cross swap
@@ -219,6 +222,9 @@ struct Snap {
     QPointF offset;
     std::vector<QLineF> guides;
 };
-Snap snapRect(const QRectF& moving, const std::vector<QRectF>& targets, double tolerance);
+// (and, if `grid` > 0, to the lines of a grid of that spacing from the
+// page's corner)
+Snap snapRect(const QRectF& moving, const std::vector<QRectF>& targets, double tolerance,
+              double grid = 0);
 
 } // namespace feusz::render

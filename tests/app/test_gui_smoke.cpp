@@ -565,6 +565,43 @@ private slots:
         QCOMPARE(value(QStringLiteral("yPos")), QStringLiteral("0.5"));
     }
 
+    // plan §8.2: a widget moved over a graph snaps to its axes' major ticks
+    void tickSnapping() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.Set(QStringLiteral("/page1/graph1/x/min"), 0.0);
+        ci.Set(QStringLiteral("/page1/graph1/x/max"), 10.0);
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("label"));
+        ci.Set(QStringLiteral("label1/label"), QStringLiteral("text"));
+        ci.Set(QStringLiteral("label1/xPos"), QVariantList{0.3});
+        ci.Set(QStringLiteral("label1/yPos"), QVariantList{0.5});
+        w.selectWidget(QStringLiteral("/page1/graph1/label1"), QStringLiteral("new"));
+        auto* view = w.findChild<PageView*>();
+        QTRY_COMPARE(view->labelBoxes().size(), size_t(1));
+        const QRectF box = view->labelBoxes()[0];
+        const auto x = std::find_if(view->axisBoxes().begin(), view->axisBoxes().end(),
+                                    [](const feusz::render::AxisBox& a) {
+                                        return a.path == QLatin1String("/page1/graph1/x");
+                                    });
+        QVERIFY(x != view->axisBoxes().end());
+        const double tick = x->ticks[3]; // (6)
+        const double pixel = view->displayList().pageSize().width() / view->pageRect().width();
+        // its left edge dragged 2 pixels past the tick
+        const QPointF from = box.center();
+        const QPointF to = from + QPointF(tick + 2 * pixel - box.left(), 0);
+        QTest::mousePress(view, Qt::LeftButton, {}, view->viewPos(from).toPoint());
+        QTest::mouseMove(view, view->viewPos(to).toPoint());
+        QVERIFY(!view->snapGuides().empty());
+        QTest::mouseRelease(view, Qt::LeftButton, {}, view->viewPos(to).toPoint());
+        QTRY_VERIFY(view->labelBoxes().size() == 1 && view->labelBoxes()[0] != box);
+        QVERIFY2(std::abs(view->labelBoxes()[0].left() - tick) < pixel,
+                 qPrintable(QStringLiteral("%1 %2").arg(view->labelBoxes()[0].left()).arg(tick)));
+    }
+
     // Veusz PR #840 (plan §8.2): the long-text editor's formatting buttons
     // wrap the selection in Veusz' markup, undoably; Ctrl+B, I and U do so
     // there and in the one-line text editors
@@ -726,9 +763,9 @@ private slots:
         };
         // the left edge (moving it) 1cm and 3 pixels right: its left edge
         // snaps to the page's middle, a guide shown meanwhile
-        const auto drag = [&](Qt::KeyboardModifiers mods) {
+        const auto drag = [&](Qt::KeyboardModifiers mods, QPointF by = {}) {
             const QPointF from = (box.corner(0) + box.corner(2)) / 2;
-            const QPointF to = from + QPointF(cm + 3 * pixel, 0);
+            const QPointF to = from + (by.isNull() ? QPointF(cm + 3 * pixel, 0) : by);
             QTest::mousePress(view, Qt::LeftButton, mods, view->viewPos(from).toPoint());
             QMouseEvent move(QEvent::MouseMove, view->viewPos(to),
                              view->mapToGlobal(view->viewPos(to)), Qt::NoButton, Qt::LeftButton,
@@ -747,6 +784,19 @@ private slots:
         QVERIFY(!drag(Qt::AltModifier));
         QTRY_VERIFY(xPos() != 0.5);
         QVERIFY2(xPos() - 0.6 > 2 * pixel / (10 * cm), qPrintable(QString::number(xPos())));
+        // (Feusz) View > Snap to Grid: the left edge, 5 mm and 2 pixels on
+        // from 4 cm, snaps to the 5 mm grid's line at 4.5 cm
+        w.document()->undo();
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(1));
+        auto* grid = w.findChild<QAction*>(QStringLiteral("ViewSnapGrid"));
+        QVERIFY(grid && !grid->isChecked());
+        grid->trigger();
+        QVERIFY(feusz::Preferences::instance().value(QStringLiteral("snap_grid")).toBool());
+        drag({}, QPointF(cm / 2 + 2 * pixel, 0));
+        QTRY_VERIFY(xPos() != 0.5);
+        QVERIFY2(std::abs(xPos() - 0.55) < 0.001, qPrintable(QString::number(xPos())));
+        grid->trigger();
+        feusz::Preferences::instance().reset(QStringLiteral("snap_grid"));
     }
 
     // plan §8.2: Edit > Arrange lines up the widgets selected by their
