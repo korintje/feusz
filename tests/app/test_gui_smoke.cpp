@@ -3774,6 +3774,29 @@ private slots:
         QCOMPARE(d->status(), QStringLiteral("Exported 1 page(s)"));
         QVERIFY(exists("p_second.png") && !exists("p_page1.png"));
 
+        // (plan §7.4) the document embedded in PNG files, opened from them
+        // as a new document (saved elsewhere, not into the image)
+        auto* embed = d->findChild<QCheckBox*>(QStringLiteral("EmbedDocument"));
+        QVERIFY(embed && !embed->isHidden() && !embed->isChecked());
+        embed->setChecked(true);
+        QVERIFY(d->exportPages());
+        {
+            MainWindow w2;
+            QVERIFY(w2.openFile(tmp.filePath(QStringLiteral("p_second.png")), false));
+            QVERIFY(w2.fileName().isEmpty());
+            // (as it was: page1 hidden)
+            QCOMPARE(feusz::CommandInterface(*w2.document()).Get(QStringLiteral("/page1/hide")),
+                     QVariant(true));
+            QVERIFY(w2.document()->root()->children().size() == 2);
+        }
+        // EMF: a vector format, without the bitmap options
+        click("FormatEMF");
+        QVERIFY(embed->isHidden() && dpi->isHidden());
+        QVERIFY(name->text().endsWith(QLatin1String(".emf")));
+        QVERIFY(d->exportPages());
+        QVERIFY(exists("p_second.emf"));
+        click("FormatPNG");
+
         // kept for next time
         QCOMPARE(prefs.value(QStringLiteral("export_format")).toString(), QStringLiteral("png"));
         QCOMPARE(prefs.value(QStringLiteral("export_page")).toString(), QStringLiteral("all"));
@@ -3781,7 +3804,8 @@ private slots:
         QCOMPARE(prefs.value(QStringLiteral("dirname_export")).toString(), tmp.path());
         for (const char* k :
              {"export_format", "export_page", "export_multipage", "export_overwrite", "export_DPI",
-              "dirname_export", "dirname_export_location", "export_template_single"})
+              "dirname_export", "dirname_export_location", "export_template_single",
+              "export_embed_document"})
             prefs.reset(QLatin1String(k));
     }
 

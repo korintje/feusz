@@ -63,6 +63,7 @@ private:
     QComboBox* m_dpi;
     QLabel* m_dpiLabel;
     QCheckBox* m_antialias;
+    QCheckBox* m_embed;
     QPushButton* m_background;
     QLabel* m_backgroundLabel;
     QString m_backgroundName;

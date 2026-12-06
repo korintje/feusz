@@ -9,6 +9,7 @@ add_library(feusz_core STATIC
     commandinterface.h commandinterface.cpp
     vszreader.h vszreader.cpp
     vszwriter.h vszwriter.cpp
+    pngembed.h pngembed.cpp
     dataset.h dataset.cpp
     datasetedit.h datasetedit.cpp
     dates.h dates.cpp
