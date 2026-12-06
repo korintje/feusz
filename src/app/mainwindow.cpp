@@ -1208,8 +1208,14 @@ void MainWindow::openDialog() {
 bool MainWindow::openFile(const QString& filename, bool interactive) {
     auto doc = std::make_unique<Document>();
     LoadResult r = loadDocumentFile(*doc, filename);
+    // (plan §7.4) a document from an image: a new one, saved elsewhere,
+    // not into the image; never trusted by its place (plan §6: its Python
+    // is not run without asking)
+    bool fromImage = false;
+    if (QFile f(filename); f.open(QIODevice::ReadOnly))
+        fromImage = isPng(f.read(8));
     // Veusz updateSecurityFromPath(): documents in trusted folders are
-    const bool trustedLocation = isTrustedLocation(filename);
+    const bool trustedLocation = !fromImage && isTrustedLocation(filename);
 #ifdef FEUSZ_WITH_PYTHON
     // A Python program can do anything the user can: run it only if the
     // user trusts it (plan §6), or it is in a trusted folder.
@@ -1238,11 +1244,6 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
         doc->setTrusted(true);
     setDocument(std::move(doc));
     m_filename = QFileInfo(filename).absoluteFilePath();
-    // (plan §7.4) from an image: a new document, saved elsewhere, not into
-    // the image
-    bool fromImage = false;
-    if (QFile f(filename); f.open(QIODevice::ReadOnly))
-        fromImage = isPng(f.read(8));
     if (fromImage)
         m_filename.clear();
     else
