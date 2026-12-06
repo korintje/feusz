@@ -76,6 +76,9 @@ NB_MODULE(_core, m) {
         throw nb::import_error(error.toUtf8().constData());
     python::installExpressionEvaluator();
     render::installColormapProvider();
+    m.def("_add_library_path", [](const std::string& path) {
+        QCoreApplication::addLibraryPath(QString::fromStdString(path));
+    });
     python::bindDocument(m)
         .def("page_count", [](python::ScriptedDocument& d) { return render::pages(d.doc).size(); })
         .def(

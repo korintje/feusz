@@ -33,6 +33,12 @@ if sys.platform == "win32":
 
 from . import _core
 
+# Qt's plugins, in a wheel (only for this Qt: not through QT_PLUGIN_PATH,
+# which a PyQt or PySide in the same process would read too)
+_plugins = os.path.join(os.path.dirname(__file__), "plugins")
+if os.path.isdir(_plugins):
+    _core._add_library_path(_plugins)
+
 __all__ = ["Document"]
 
 
