@@ -68,12 +68,32 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+### Python package (prototype)
+
+`import feusz` builds documents with Veusz' commands from an ordinary
+Python and draws them without a screen:
+
+```python
+import feusz
+doc = feusz.Document()
+doc.Add('page'); doc.To('page1'); doc.Add('graph'); doc.To('graph1')
+doc.SetData('x', [1, 2, 3]); doc.SetData('y', [1, 4, 9])
+doc.Add('xy', xData='x', yData='y')
+doc.Export('plot.pdf')      # or .svg, .emf, .png, ...
+```
+
+A development build puts the package in `build/python` (add it to
+`PYTHONPATH`). `pip wheel .` builds a wheel with scikit-build-core (pass
+the Qt and vcpkg paths in `CMAKE_ARGS`). Wheels do not bundle Qt yet: on
+Windows, list Qt's `bin` folder (and HDF5's) in `FEUSZ_DLL_DIRS`.
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `src/core` | Document model: widgets, settings, operations/undo, command interface |
 | `src/python` | Embedded CPython runtime (nanobind) |
+| `src/pymodule` | The `feusz` Python package (`import feusz`) |
 | `src/app` | Qt Widgets GUI |
 | `spec/` | Veusz compatibility specification (generated, see below) |
 | `tools/spec_extract` | Extracts the spec from a Veusz source checkout |
