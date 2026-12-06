@@ -786,6 +786,15 @@ void MainWindow::createActions() {
         });
     fullScreen->setObjectName(QStringLiteral("ViewFullScreen"));
     fullScreen->setStatusTip(tr("View plot full screen"));
+    // (Feusz, plan §8.2) a grid on the page that moved widgets snap to
+    QAction* grid = view->addAction(tr("Snap to &Grid"), this, [this](bool checked) {
+        Preferences::instance().setValue(QStringLiteral("snap_grid"), checked);
+        m_pageView->update();
+    });
+    grid->setObjectName(QStringLiteral("ViewSnapGrid"));
+    grid->setCheckable(true);
+    grid->setChecked(Preferences::instance().value(QStringLiteral("snap_grid")).toBool());
+    grid->setStatusTip(tr("Show a grid on the page, which moved widgets snap to"));
     // Veusz _setPickerFont(): bold and larger
     m_pickerLabel = new QLabel(this);
     m_pickerLabel->setObjectName(QStringLiteral("PickerLabel"));

@@ -1039,13 +1039,28 @@ void PageView::applyKey(const render::KeyBox& key, const QRectF& moved) {
     }
 }
 
-std::vector<QRectF> PageView::snapTargets() const {
+double PageView::gridStep() const {
+    const Preferences& prefs = Preferences::instance();
+    if (!prefs.value(QStringLiteral("snap_grid")).toBool())
+        return 0;
+    return prefs.value(QStringLiteral("snap_grid_mm")).toInt() * 72 / 25.4;
+}
+
+std::vector<QRectF> PageView::snapTargets(const QRectF& moving) const {
     // the page, and the other widgets but those dragged (and their parts)
     std::vector<QRectF> t{QRectF(QPointF(0, 0), m_list.pageSize())};
     const QString inside = m_selected + QLatin1Char('/');
     const auto other = [&](const QString& path) {
         return path != m_selected && !path.startsWith(inside);
     };
+    // the major ticks of the axes of graphs `moving` is over, each a
+    // point on its axis line (not those moving with it)
+    const QPointF centre = moving.center();
+    for (const render::AxisBox& a : m_axes)
+        if (a.maxposn.contains(centre) && other(a.path))
+            for (double c : a.ticks)
+                t.emplace_back(a.horizontal ? QPointF(c, a.axispos) : QPointF(a.axispos, c),
+                               QSizeF(0, 0));
     for (const render::MarginBox& b : m_boxes)
         if (!b.page && other(b.path))
             t.push_back(b.bounds);
@@ -1069,7 +1084,8 @@ QPointF PageView::snapOffset(const QRectF& moving, Qt::KeyboardModifiers modifie
     m_guides.clear();
     if (modifiers & Qt::AltModifier)
         return {};
-    render::Snap s = render::snapRect(moving, snapTargets(), kSnapPixels / scale());
+    render::Snap s =
+        render::snapRect(moving, snapTargets(moving), kSnapPixels / scale(), gridStep());
     m_guides = std::move(s.guides);
     return s.offset;
 }
@@ -1365,6 +1381,16 @@ void PageView::paintEvent(QPaintEvent*) {
     render::replay(m_list, p,
                    Preferences::instance().value(QStringLiteral("plot_antialias")).toBool());
     p.restore();
+    // the grid widgets snap to (if its lines are not too close to see)
+    if (const double step = gridStep(); step > 0 && step * scale >= 4) {
+        QPen pen(QColor(128, 128, 128, 70), 1);
+        pen.setCosmetic(true);
+        p.setPen(pen);
+        for (double x = step; x < pt.width(); x += step)
+            p.drawLine(QLineF(viewPos(QPointF(x, 0)), viewPos(QPointF(x, pt.height()))));
+        for (double y = step; y < pt.height(); y += step)
+            p.drawLine(QLineF(viewPos(QPointF(0, y)), viewPos(QPointF(pt.width(), y))));
+    }
 
     p.setPen(QPen(Qt::darkGray, 1));
     p.setBrush(Qt::NoBrush);
