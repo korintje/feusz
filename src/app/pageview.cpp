@@ -576,6 +576,8 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_dragStart = pagePos(event->position());
         m_lastPos = event->position();
         m_sceneInterior = h == 21 && !sceneControl(0).contains(event->position());
+        m_scenePan = m_sceneInterior && (event->modifiers() & Qt::ShiftModifier);
+        m_panBy = QPointF();
         m_clickModifiers = event->modifiers();
         if (h >= 21)
             m_dragScene = *selectedScene();
@@ -679,6 +681,15 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     }
     if (m_zoomStart) {
         m_zoomEnd = event->position();
+        update();
+        return;
+    }
+    if (m_drag >= 21 && m_scenePan) {
+        // (its box drawn where the scene goes)
+        const QPointF d = pagePos(event->position()) - m_dragStart - m_panBy;
+        m_panBy += d;
+        m_dragScene.screenM[2] += d.x();
+        m_dragScene.screenM[5] += d.y();
         update();
         return;
     }
@@ -848,7 +859,25 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
         return QWidget::mouseReleaseEvent(event);
     const int drag = std::exchange(m_drag, -1);
     m_guides.clear();
-    if (drag >= 21) {
+    if (drag >= 21 && m_scenePan && !m_panBy.isNull()) {
+        // (plan §8.2) panned: the scene's offsets, as fractions of its box
+        const render::SceneBox& s = m_dragScene;
+        try {
+            auto op = std::make_unique<OperationMultiple>(tr("pan scene"));
+            const auto offset = [&](const char* name, double by, double size) {
+                const QString path = s.path + QLatin1Char('/') + QLatin1String(name);
+                const double now = m_doc->resolveSetting(nullptr, path)->value().toDouble();
+                // (to what a pixel changes)
+                const double v = now + by / size;
+                op->add(OperationSettingSet::value(path,
+                                                   render::roundNear(v, v + 1.0 / scale() / size)));
+            };
+            offset("xOffset", m_panBy.x(), s.bounds.width());
+            offset("yOffset", m_panBy.y(), s.bounds.height());
+            m_doc->applyOperation(std::move(op));
+        } catch (const Error&) {
+        }
+    } else if (drag >= 21) {
         if (m_dragScene.rotM == selectedScene()->rotM) {
             // not rotated: a click inside the scene chooses as elsewhere
             if (m_sceneInterior) {

@@ -266,6 +266,9 @@ private:
     // dragging inside the scene (plan §8.2), not by a control: a click if
     // not rotated
     bool m_sceneInterior = false;
+    // (plan §8.2) the scene dragged with Shift: panned, by so far (page)
+    bool m_scenePan = false;
+    QPointF m_panBy;
     // plan §8.2: the edge of a shape's box last found by handleAt() (0
     // top, 1 right, 2 bottom, 3 left), and the one a picture is cropped
     // at while dragged with Ctrl (-1: not cropping), the crop so far

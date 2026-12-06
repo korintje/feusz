@@ -312,8 +312,13 @@ QStringList drawScene3D(Context& ctx, DisplayList& out, const Widget& scene, con
     const double scale = floatOrAuto(s, QStringLiteral("size")).value_or(-1);
     DisplayListDevice device(out, ctx.pageSize(), kDevicePixel);
     QPainter painter(&device);
-    scene3.render(&root, &painter, camera, bounds.left(), bounds.top(), bounds.right(),
-                  bounds.bottom(), scale);
+    // (Feusz xOffset and yOffset: the scene panned within its box, centred
+    // on a box moved so far)
+    const QRectF centred =
+        bounds.translated(settingNumber(s, QStringLiteral("xOffset")) * bounds.width(),
+                          settingNumber(s, QStringLiteral("yOffset")) * bounds.height());
+    scene3.render(&root, &painter, camera, centred.left(), centred.top(), centred.right(),
+                  centred.bottom(), scale);
     painter.end();
     if (control) {
         control->path = scene.path();
