@@ -34,6 +34,9 @@ struct ExportOptions {
     // others take it opaque
     bool antialias = true;
     QColor background = QColor(255, 255, 255, 0);
+    // (plan §7.4) PNG: the document (as saved) embedded in the file;
+    // empty: none
+    QString document;
 };
 
 // Writes `list` to `filename`; the format follows its extension. Returns

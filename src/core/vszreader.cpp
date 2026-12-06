@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/vszreader.h"
 
+#include "core/pngembed.h"
+
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -1513,7 +1515,20 @@ LoadResult loadDocumentFile(Document& doc, const QString& filename,
         return r;
     }
     // Python 3 source files are UTF-8 unless declared otherwise.
-    const QString text = QString::fromUtf8(f.readAll());
+    const QByteArray bytes = f.readAll();
+    QString text;
+    if (isPng(bytes)) {
+        // (plan §7.4) the document embedded in an exported PNG
+        const PngDocument embedded = documentFromPng(bytes);
+        if (!embedded.error.isEmpty()) {
+            LoadResult r;
+            r.error = embedded.error;
+            return r;
+        }
+        text = embedded.text;
+    } else {
+        text = QString::fromUtf8(bytes);
+    }
     const QString dir = QFileInfo(filename).absolutePath();
     doc.setFileName(QFileInfo(filename).absoluteFilePath());
     LoadResult r = loadCommandScript(doc, text, dir);

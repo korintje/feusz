@@ -3,6 +3,7 @@
 
 #include "core/document.h"
 #include "core/preferences.h"
+#include "core/vszwriter.h"
 #include "core/widget.h"
 #include "render/export.h"
 #include "render/renderer.h"
@@ -212,6 +213,13 @@ ExportDialog::ExportDialog(Document* doc, const QString& docFilename, int curren
     dpiRow->addWidget(m_antialias);
     m_dpiLabel = new QLabel(tr("Bitmap DPI"), optionsBox);
     ol->addRow(m_dpiLabel, dpiRow);
+    // (Feusz, plan §7.4) PNG only
+    m_embed = new QCheckBox(tr("Embed the document, to open it again from the image"), optionsBox);
+    m_embed->setObjectName(QStringLiteral("EmbedDocument"));
+    m_embed->setChecked(prefs().value(QStringLiteral("export_embed_document")).toBool());
+    m_embed->setToolTip(tr("The document (with its data) is put in the PNG file; Feusz opens "
+                           "such an image as the document. Anyone with the image can read it."));
+    ol->addRow(QString(), m_embed);
     m_background = new QPushButton(optionsBox);
     m_background->setObjectName(QStringLiteral("Background"));
     m_background->setToolTip(
@@ -307,6 +315,7 @@ void ExportDialog::formatChosen(const QString& format) {
         w->setVisible(bitmap);
     for (QWidget* w : std::initializer_list<QWidget*>{m_quality, m_qualityLabel})
         w->setVisible(format == QLatin1String("jpg"));
+    m_embed->setVisible(format == QLatin1String("png"));
     updateSingleMulti();
     // the extension follows the format
     QString name = m_filename->text();
@@ -440,6 +449,7 @@ bool ExportDialog::exportPages() {
     Preferences& p = prefs();
     p.setValue(QStringLiteral("export_overwrite"), m_overwrite->isChecked());
     p.setValue(QStringLiteral("export_antialias"), m_antialias->isChecked());
+    p.setValue(QStringLiteral("export_embed_document"), m_embed->isChecked());
     p.setValue(QStringLiteral("export_quality"), m_quality->value());
     p.setValue(QStringLiteral("export_background"), m_backgroundName);
     bool dpiOk = false;
@@ -453,6 +463,8 @@ bool ExportDialog::exportPages() {
     options.antialias = m_antialias->isChecked();
     options.background = render::DocColors(*m_doc).get(m_backgroundName);
     options.title = m_docname;
+    if (m_embed->isChecked() && m_format == QLatin1String("png"))
+        options.document = documentSaveText(*m_doc, QFileInfo(filename).absolutePath());
 
     // a file a page, or the pages in one
     std::vector<std::pair<QString, std::vector<int>>> outputs;

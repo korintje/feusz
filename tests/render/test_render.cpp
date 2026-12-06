@@ -4,6 +4,7 @@
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/operations.h"
+#include "core/pngembed.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #include "render/axisticks.h"
@@ -1061,6 +1062,94 @@ private slots:
                 dark += qGray(played.pixel(x, y)) < 100;
         QVERIFY(dark > 200);
 #endif
+    }
+
+    // plan §7.4: a PNG export may hold the document, read back on opening;
+    // damage and changes are found, and compressed or newer forms refused
+    void pngEmbedding() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.Add(QStringLiteral("page"));
+        ci.To(QStringLiteral("page1"));
+        ci.Add(QStringLiteral("graph"));
+        ci.Set(QStringLiteral("graph1/x/label"), QStringLiteral("Zeit τ"));
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("plot.png"));
+        ExportOptions options;
+        options.dpi = 30;
+        options.document = documentSaveText(doc, tmp.path());
+        QVERIFY(exportList(renderPage(doc, *pages(doc)[0]).list, file, options).isEmpty());
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray png = f.readAll();
+        f.close();
+        // still an image
+        QImage image;
+        QVERIFY(image.loadFromData(png, "PNG"));
+        QVERIFY(image.width() > 10);
+        PngDocument d = documentFromPng(png);
+        QVERIFY(d.found && d.error.isEmpty());
+        QCOMPARE(d.text, options.document);
+        // opened as the document
+        Document back;
+        const LoadResult r = loadDocumentFile(back, file);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        CommandInterface bi(back);
+        QCOMPARE(bi.Get(QStringLiteral("/page1/graph1/x/label")).toString(),
+                 QStringLiteral("Zeit τ"));
+        // embedded again: replaced, not added
+        const QByteArray again = embedDocumentInPng(png, QStringLiteral("To('/')\n"));
+        QCOMPARE(again.count("feusz.document"), qsizetype(1));
+        QCOMPARE(documentFromPng(again).text, QStringLiteral("To('/')\n"));
+        // a byte changed: its chunk's checksum
+        const qsizetype at = png.indexOf("feusz.document");
+        QByteArray damaged = png;
+        damaged[png.indexOf("graph1", at)] = 'G';
+        d = documentFromPng(damaged);
+        QVERIFY(d.found && d.text.isEmpty() && d.error.contains(QLatin1String("checksum")));
+        QVERIFY(embedDocumentInPng("not a PNG", QString()).isEmpty());
+        // ... with the checksum made again: the hash
+        const auto rechunk = [](QByteArray bytes, const QByteArray& from, const QByteArray& to) {
+            // the chunk's text changed and its CRC made again, as a tool would
+            const qsizetype key = bytes.indexOf("feusz.document");
+            const qsizetype start = key - 8;
+            const quint32 length =
+                quint32(quint8(bytes[start])) << 24 | quint32(quint8(bytes[start + 1])) << 16 |
+                quint32(quint8(bytes[start + 2])) << 8 | quint32(quint8(bytes[start + 3]));
+            QByteArray body = bytes.mid(start + 8, length);
+            body.replace(from, to);
+            const QByteArray typed = QByteArray("iTXt") + body;
+            quint32 c = 0xffffffffu;
+            for (char b : typed) {
+                c ^= quint8(b);
+                for (int k = 0; k < 8; ++k)
+                    c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+            }
+            c ^= 0xffffffffu;
+            QByteArray chunk;
+            for (quint32 v : {quint32(body.size())})
+                chunk.append(char(v >> 24))
+                    .append(char(v >> 16))
+                    .append(char(v >> 8))
+                    .append(char(v));
+            chunk += typed;
+            chunk.append(char(c >> 24)).append(char(c >> 16)).append(char(c >> 8)).append(char(c));
+            return bytes.left(start) + chunk + bytes.mid(start + 12 + length);
+        };
+        d = documentFromPng(rechunk(png, "graph1", "graph2"));
+        QVERIFY2(d.error.contains(QLatin1String("hash")), qPrintable(d.error));
+        d = documentFromPng(rechunk(png, "\"version\": 1", "\"version\": 2"));
+        QVERIFY2(d.error.contains(QLatin1String("newer")), qPrintable(d.error));
+        // compressed (flag 1): refused, not inflated
+        d = documentFromPng(rechunk(png, QByteArray("feusz.document\0\0", 16),
+                                    QByteArray("feusz.document\0\1", 16)));
+        QVERIFY2(d.error.contains(QLatin1String("compressed")), qPrintable(d.error));
+        // a plain PNG: none
+        const QString plain = tmp.filePath(QStringLiteral("plain.png"));
+        QVERIFY(exportList(renderPage(doc, *pages(doc)[0]).list, plain, ExportOptions{}).isEmpty());
+        Document none;
+        const LoadResult r2 = loadDocumentFile(none, plain);
+        QVERIFY(!r2.ok && r2.error.contains(QLatin1String("no Feusz document")));
     }
 
     void svgNumbers() {
