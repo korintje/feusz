@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Feusz from Python (plan D4: ``pip install feusz``; a Phase B prototype).
+
+A document is built with Veusz' commands, as in a Veusz document or
+Veusz' embedding API, and drawn without a screen::
+
+    import feusz
+    doc = feusz.Document()
+    doc.Add('page')
+    doc.To('page1')
+    doc.Add('graph')
+    doc.SetData('x', [1, 2, 3])
+    doc.Export('plot.png')
+
+In Jupyter a document shows itself as SVG (its first page).
+"""
+
+import os
+import sys
+
+if sys.platform == "win32":
+    # Python finds the DLLs an extension needs only in the folders it is
+    # given (not on PATH): Qt's, as recorded by a development build
+    try:
+        from . import _paths
+    except ImportError:
+        _paths = None
+    # (and, while wheels do not bundle Qt yet, those in FEUSZ_DLL_DIRS)
+    _extra = os.environ.get("FEUSZ_DLL_DIRS", "").split(os.pathsep)
+    for _dir in getattr(_paths, "dll_dirs", []) + _extra:
+        if _dir and os.path.isdir(_dir):
+            os.add_dll_directory(_dir)
+
+from . import _core
+
+__all__ = ["Document"]
+
+
+class Document:
+    """A Feusz document. Veusz' commands are its methods (Add, Set, Get,
+    To, SetData, ImportFile, ...); Export, Save and Load act on files."""
+
+    def __init__(self, filename=None):
+        self._doc = _core.Document()
+        if filename is not None:
+            self.Load(filename)
+
+    def __getattr__(self, name):
+        # Veusz' commands start with a capital letter
+        if name[:1].isupper():
+            def command(*args, **kwargs):
+                return self._doc.call(name, args, kwargs)
+            command.__name__ = name
+            return command
+        raise AttributeError(name)
+
+    def Export(self, filename, page=0, dpi=100, antialias=True, backcolor="#ffffff00"):
+        """Write page `page` (from 0) to `filename`; the format follows its
+        extension (pdf, svg, emf, png, jpg, ...)."""
+        self._doc.export(os.fspath(filename), page, float(dpi), antialias, backcolor)
+
+    def Save(self, filename):
+        """Save the document as a Veusz-compatible command script."""
+        self._doc.save(os.fspath(filename))
+
+    def Load(self, filename):
+        """Replace the document by the one in `filename` (a program in it
+        is run: load only files you trust)."""
+        self._doc.load(os.fspath(filename))
+
+    @property
+    def page_count(self):
+        return self._doc.page_count()
+
+    def svg(self, page=0):
+        return self._doc.svg(page)
+
+    def png(self, page=0, dpi=100):
+        return self._doc.png(page, float(dpi))
+
+    def _repr_svg_(self):
+        return self._doc.svg(0) if self._doc.page_count() else None
