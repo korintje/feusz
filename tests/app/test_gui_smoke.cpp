@@ -3669,6 +3669,14 @@ private slots:
         QCOMPARE(emf.mid(40, 4), QByteArray(" EMF"));
         QCOMPARE(w.findChild<QAction*>(QStringLiteral("EditCopyAsImage"))->shortcut(),
                  QKeySequence(QStringLiteral("Ctrl+Shift+C")));
+        // (plan §7.5 stage 2) pasted into Feusz: the page, as widgets
+        QVERIFY(
+            mime->data(QStringLiteral("text/x-vnd.veusz-widget-3")).startsWith("1\npage\n"));
+        const size_t pages = w.document()->root()->children().size();
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        tree->setCurrentIndex(tree->model()->index(0, 0));
+        w.findChild<QAction*>(QStringLiteral("EditPaste"))->trigger();
+        QCOMPARE(w.document()->root()->children().size(), pages + 1);
         // a huge resolution: bitmaps limited to 64 million pixels
         prefs.setValue(QStringLiteral("export_DPI"), 10000);
         w.findChild<QAction*>(QStringLiteral("EditCopyAsImage"))->trigger();

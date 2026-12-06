@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "imageclipboard.h"
 
+#include "core/clipboard.h"
 #include "render/emfwriter.h"
 #include "render/svgwriter.h"
 
@@ -25,11 +26,15 @@ const QString kEmf = QStringLiteral("image/x-emf");
 const QString kImage = QStringLiteral("application/x-qt-image");
 } // namespace
 
-PageImageMime::PageImageMime(render::DisplayList list, render::ExportOptions options)
-    : m_list(std::move(list)), m_options(std::move(options)) {}
+PageImageMime::PageImageMime(render::DisplayList list, render::ExportOptions options,
+                             QString widgets)
+    : m_list(std::move(list)), m_options(std::move(options)), m_widgets(std::move(widgets)) {}
 
 QStringList PageImageMime::formats() const {
-    return {kSvg, kPng, kPngName, kEmf, kImage};
+    QStringList f{kSvg, kPng, kPngName, kEmf, kImage};
+    if (!m_widgets.isEmpty())
+        f.prepend(QLatin1String(kWidgetMimeType));
+    return f;
 }
 
 bool PageImageMime::hasFormat(const QString& mimeType) const {
@@ -54,6 +59,8 @@ QImage PageImageMime::bitmap() const {
 QVariant PageImageMime::retrieveData(const QString& mimeType, QMetaType type) const {
     if (mimeType == kImage)
         return bitmap();
+    if (mimeType == QLatin1String(kWidgetMimeType) && !m_widgets.isEmpty())
+        return m_widgets.toUtf8();
     auto made = m_made.find(mimeType == kPngName ? kPng : mimeType);
     if (made == m_made.end()) {
         QByteArray bytes;
