@@ -20,6 +20,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 
@@ -603,7 +604,9 @@ public:
 
     std::optional<MinuitResult>
     minuitFit(const std::function<double(const std::vector<double>&)>& chi2,
-              const QStringList& names, const std::vector<double>& start) override {
+              const QStringList& names, const std::vector<double>& start,
+              const std::vector<bool>& vary, const std::vector<double>& lower,
+              const std::vector<double>& upper) override {
         QString error;
         if (!initialize(&error))
             throw Error(QStringLiteral("Python is not available: %1").arg(error));
@@ -616,12 +619,22 @@ public:
                     p.push_back(nb::cast<double>(h));
                 return chi2(p);
             });
-            nb::list pyNames, pyStart;
+            nb::list pyNames, pyStart, pyFixed, pyLimits;
             for (const QString& n : names)
                 pyNames.append(toPyStr(n));
             for (double v : start)
                 pyStart.append(v);
-            nb::object r = driverFunction("minuit_fit")(fn, pyNames, pyStart);
+            for (size_t i = 0; i < start.size(); ++i) {
+                pyFixed.append(i < vary.size() && !vary[i]);
+                const auto bound = [](const std::vector<double>& b, size_t i) -> nb::object {
+                    if (i < b.size() && std::isfinite(b[i]))
+                        return nb::float_(b[i]);
+                    return nb::none();
+                };
+                pyLimits.append(nb::make_tuple(bound(lower, i), bound(upper, i)));
+            }
+            nb::object r =
+                driverFunction("minuit_fit")(fn, pyNames, pyStart, pyFixed, pyLimits);
             if (r.is_none())
                 return std::nullopt;
             const nb::tuple t = nb::borrow<nb::tuple>(r);

@@ -728,6 +728,56 @@
       ]
      }
     ]
+   },
+   {
+    "after": "values",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "fixed",
+      "class": "Strings",
+      "typename": "str-multi",
+      "default": {
+       "tuple": []
+      },
+      "usertext": "Fixed",
+      "descr": "Parameters held at their values while fitting (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "uitext": ""
+     },
+     {
+      "kind": "setting",
+      "name": "lowerBounds",
+      "class": "FloatDict",
+      "typename": "float-dict",
+      "default": {
+       "dict": {}
+      },
+      "usertext": "Lower bounds",
+      "descr": "Smallest values of parameters while fitting (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "uitext": ""
+     },
+     {
+      "kind": "setting",
+      "name": "upperBounds",
+      "class": "FloatDict",
+      "typename": "float-dict",
+      "default": {
+       "dict": {}
+      },
+      "usertext": "Upper bounds",
+      "descr": "Largest values of parameters while fitting (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "uitext": ""
+     }
+    ]
    }
   ]
  },

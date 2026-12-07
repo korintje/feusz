@@ -138,21 +138,30 @@ NB_MODULE(_core, m) {
                         l.append(x);
                     return l;
                 };
-                const size_t n = size_t(st.names.size());
                 nb::dict params, correl;
                 nb::list names, covar;
+                for (qsizetype i = 0; i < st.names.size(); ++i) {
+                    nb::dict p;
+                    p["value"] = st.values[size_t(i)];
+                    // (lmfit: None for fixed ones)
+                    if (st.vary[size_t(i)])
+                        p["stderr"] = st.stderrs[size_t(i)];
+                    else
+                        p["stderr"] = nb::none();
+                    p["vary"] = bool(st.vary[size_t(i)]);
+                    params[st.names[i].toStdString().c_str()] = p;
+                }
+                const size_t n = size_t(st.varNames.size());
                 for (size_t i = 0; i < n; ++i) {
-                    const std::string name = st.names[qsizetype(i)].toStdString();
+                    const std::string name = st.varNames[qsizetype(i)].toStdString();
                     names.append(name);
-                    nb::dict p, c;
-                    p["value"] = st.values[i];
-                    p["stderr"] = st.stderrs[i];
-                    params[name.c_str()] = p;
+                    nb::dict c;
                     nb::list row;
                     for (size_t j = 0; j < n; ++j) {
                         row.append(st.covar.empty() ? std::nan("") : st.covar[i * n + j]);
                         if (j != i && !st.correl.empty())
-                            c[st.names[qsizetype(j)].toStdString().c_str()] = st.correl[i * n + j];
+                            c[st.varNames[qsizetype(j)].toStdString().c_str()] =
+                                st.correl[i * n + j];
                     }
                     covar.append(row);
                     correl[name.c_str()] = c;

@@ -115,6 +115,42 @@ class TestFit(unittest.TestCase):
         self.assertNotIn('rsquared', text)
 
 
+    def test_fixed_and_bounds(self):
+        d = feusz.Document()
+        d.Add('page')
+        d.To('page1')
+        d.Add('graph')
+        d.To('graph1')
+        d.SetData('xd', [0, 1, 2, 3, 4, 5])
+        d.SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0], symerr=[0.5] * 6)
+        d.Add('fit', name='fit1', xData='xd', yData='yd', fitter='lm',
+              values={'a': 0.5, 'b': 1.0}, fixed=['a'])
+        d.Action('fit', widget='fit1')
+        values = d.Get('fit1/values')
+        self.assertEqual(values['a'], 0.5)
+        # the least-squares slope through (x, y - 0.5)
+        self.assertAlmostEqual(values['b'], 2.1382, places=3)
+        self.assertEqual(d.Get('fit1/dof'), 5)
+        st = d.FitStatistics('fit1')
+        self.assertEqual(st['var_names'], ['b'])
+        self.assertEqual(st['nvarys'], 1)
+        self.assertIsNone(st['params']['a']['stderr'])
+        self.assertFalse(st['params']['a']['vary'])
+        self.assertEqual(len(st['covar']), 1)
+
+        d.Set('fit1/fixed', [])
+        d.Set('fit1/upperBounds', {'b': 1.9})
+        d.Set('fit1/lowerBounds', {'a': 0.0})
+        d.Action('fit', widget='fit1')
+        values = d.Get('fit1/values')
+        self.assertLessEqual(values['b'], 1.9)
+        self.assertGreater(values['b'], 1.89)
+        self.assertGreaterEqual(values['a'], 0.0)
+        with self.assertRaises(Exception):
+            d.Set('fit1/lowerBounds', {'c': 0.0})
+            d.Action('fit', widget='fit1')
+
+
 class TestEmbed(unittest.TestCase):
     """Veusz' embedding interface (plan §5.5)."""
 
