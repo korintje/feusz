@@ -16,7 +16,10 @@
 
 #include <QPolygonF>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <numeric>
 #include <optional>
 
 namespace feusz::render {
@@ -154,6 +157,8 @@ public:
             return out;
         };
         if (!anyBad) {
+            m_rows.resize(n);
+            std::iota(m_rows.begin(), m_rows.end(), size_t(0));
             drawPart(*xv, *yv, texts, cv, sv);
         } else if (settingString(m_s, QStringLiteral("nanHandling"), QStringLiteral("break-on")) ==
                    QLatin1String("break-on")) {
@@ -161,6 +166,8 @@ public:
             for (size_t i = 0; i <= n; ++i) {
                 if (i < n && !bad[i])
                     continue;
+                m_rows.resize(i - last);
+                std::iota(m_rows.begin(), m_rows.end(), last);
                 if (i != last)
                     drawPart(xv->slice(last, i), yv->slice(last, i),
                              texts.mid(qsizetype(last), qsizetype(i - last)),
@@ -173,6 +180,7 @@ public:
             for (size_t i = 0; i < n; ++i)
                 if (!bad[i])
                     rows.push_back(i);
+            m_rows = rows;
             drawPart(xv->select(rows), yv->select(rows), textsOf(rows),
                      partOf(cv, [&](const PlotData& d) { return d.select(rows); }),
                      partOf(sv, [&](const PlotData& d) { return d.select(rows); }));
@@ -309,6 +317,10 @@ private:
             const SettingsGroup& fill = group(m_w, QLatin1String(name));
             if (settingBool(fill, QStringLiteral("hide")))
                 continue;
+            if (const Setting* to = fill.setting(QStringLiteral("toData")); to && !settingEmpty(to)) {
+                fillBetween(fill, x, y, yd.data, *to, qstrcmp(name, "FillAbove") == 0);
+                continue;
+            }
             const QString to = settingString(fill, QStringLiteral("fillto"), QStringLiteral("top"));
             QPointF p1, p2;
             if (to == QLatin1String("top")) {
@@ -339,6 +351,68 @@ private:
                 else
                     clippedPolyline(pts, *pen);
             }
+    }
+
+    // (Feusz, plan §8.4; matplotlib fill_between(x, y, y2, where=...,
+    // interpolate=True)) the area between the line and the values of
+    // `to` at the same rows, where the line is above them (below them if
+    // `whereBelow`), split where the two cross. The points are joined
+    // straight.
+    void fillBetween(const SettingsGroup& fill, const Vec& x, const Vec& y, const Vec& ydata,
+                     const Setting& to, bool whereBelow) {
+        bool unknown = false;
+        const std::optional<PlotData> other = plotData(m_ctx.document(), &to, unknown);
+        if (!other || unknown)
+            return;
+        const size_t n = std::min({x.size(), y.size(), ydata.size()});
+        Vec y2(n, std::numeric_limits<double>::quiet_NaN());
+        for (size_t i = 0; i < n; ++i)
+            if (const size_t r = i < m_rows.size() ? m_rows[i] : i; r < other->data.size())
+                y2[i] = other->data[r];
+        const Vec y2plt = toY(y2);
+        const auto valid = [&](size_t i) {
+            return std::isfinite(x[i]) && std::isfinite(y[i]) && std::isfinite(y2plt[i]) &&
+                   std::isfinite(ydata[i] - y2[i]);
+        };
+        const auto wanted = [&](size_t i) {
+            return whereBelow ? ydata[i] <= y2[i] : ydata[i] >= y2[i];
+        };
+        QPolygonF line, base;
+        const auto flush = [&] {
+            if (line.size() >= 2) {
+                QPolygonF poly = line;
+                for (qsizetype k = base.size() - 1; k >= 0; --k)
+                    poly << base[k];
+                fillPolygon(fill, poly, false);
+            }
+            line.clear();
+            base.clear();
+        };
+        for (size_t i = 0; i < n; ++i) {
+            if (!valid(i)) {
+                flush();
+                continue;
+            }
+            if (wanted(i)) {
+                line << QPointF(x[i], y[i]);
+                base << QPointF(x[i], y2plt[i]);
+            }
+            if (i + 1 >= n || !valid(i + 1)) {
+                flush();
+                continue;
+            }
+            if (wanted(i) != wanted(i + 1)) {
+                // where the straight segments cross (in plotter coordinates)
+                const double e0 = y[i] - y2plt[i], e1 = y[i + 1] - y2plt[i + 1];
+                const double t = e0 == e1 ? 0 : e0 / (e0 - e1);
+                const QPointF cross(x[i] + t * (x[i + 1] - x[i]), y[i] + t * (y[i + 1] - y[i]));
+                line << cross;
+                base << cross;
+                if (wanted(i))
+                    flush();
+            }
+        }
+        flush();
     }
 
     // (Feusz, plan §8.3) the line coloured by the Color dataset, as Veusz
@@ -477,6 +551,7 @@ private:
     Axis* m_ya;
     QRectF m_posn;
     QRectF m_clip;
+    std::vector<size_t> m_rows; // the rows of the part being drawn
 };
 
 } // namespace

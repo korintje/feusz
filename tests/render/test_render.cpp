@@ -2552,6 +2552,47 @@ private slots:
         QCOMPARE(inverted[0], QColor(255, 255, 255));
     }
 
+    // (Feusz, plan §8.4) fill between the line and other values (matplotlib
+    // fill_between with where= and interpolate=True)
+    void fillBetween() {
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc,
+                    QStringLiteral(
+                        "Set('width', '10cm')\nSet('height', '5cm')\n"
+                        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                        "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                        "Set('min', 0.0)\nSet('max', 4.0)\nTo('..')\n"
+                        "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                        "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+                        "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+                        "Set('xData', [1.0, 2.0, 3.0])\nSet('yData', [0.2, 0.8, 0.2])\n"
+                        "Set('marker', 'none')\n"
+                        "Set('FillBelow/hide', False)\nSet('FillBelow/color', 'red')\n"
+                        "Set('FillBelow/toData', [0.5, 0.5, 0.5])\n"
+                        "Set('FillAbove/hide', False)\nSet('FillAbove/color', 'blue')\n"
+                        "Set('FillAbove/toData', [0.5, 0.5, 0.5])\n"))
+                    .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        std::vector<QRectF> red, blue;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->fill) {
+                if (p->fill->color == QColor(Qt::red))
+                    red.push_back(p->path.boundingRect());
+                else if (p->fill->color == QColor(Qt::blue))
+                    blue.push_back(p->path.boundingRect());
+            }
+        QCOMPARE(red.size(), size_t(1));
+        QCOMPARE(blue.size(), size_t(2));
+        const double unit = red[0].width(); // (x 1.5 to 2.5)
+        QVERIFY(unit > 10);
+        QVERIFY(qAbs(blue[0].width() - unit / 2) < 0.01);
+        QVERIFY(qAbs(blue[1].left() - red[0].right()) < 0.01);
+        // the red area reaches from the line's peak to the 0.5 line
+        QVERIFY(qAbs(red[0].height() - blue[0].height()) < 0.01);
+    }
+
     // a vector field draws a line twice the base length per unit vector
     // through each cell centre; with arrows, a filled head on each
     void vectorFields() {

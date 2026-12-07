@@ -319,6 +319,46 @@
       "uitext": "False"
      }
     ]
+   },
+   {
+    "after": "FillBelow/fillto",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "toData",
+      "class": "DatasetExtended",
+      "typename": "dataset-extended",
+      "default": "",
+      "usertext": "Fill to data",
+      "descr": "Fill between the line and these Y values (at the X data) where the line is above them, instead of to an edge (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "dimensions": 1,
+      "datatype": "numeric",
+      "uitext": ""
+     }
+    ]
+   },
+   {
+    "after": "FillAbove/fillto",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "toData",
+      "class": "DatasetExtended",
+      "typename": "dataset-extended",
+      "default": "",
+      "usertext": "Fill to data",
+      "descr": "Fill between the line and these Y values (at the X data) where the line is below them, instead of to an edge (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "dimensions": 1,
+      "datatype": "numeric",
+      "uitext": ""
+     }
+    ]
    }
   ]
  }
