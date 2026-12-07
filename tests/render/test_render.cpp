@@ -2593,6 +2593,52 @@ private slots:
         QVERIFY(qAbs(red[0].height() - blue[0].height()) < 0.01);
     }
 
+    // (Feusz, plan §8.4) a marker for each point, from a text dataset or
+    // names separated by commas; unknown names use Marker
+    void perPointMarkers() {
+        const auto markerWidths = [](const QString& markers) {
+            Document doc;
+            const LoadResult r = loadCommandScript(
+                doc,
+                QStringLiteral(
+                    "SetDataText('m', ['square', 'none', 'nothing'])\n"
+                    "Set('width', '10cm')\nSet('height', '5cm')\n"
+                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                    "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                    "Set('min', 0.0)\nSet('max', 5.0)\nTo('..')\n"
+                    "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                    "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+                    "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+                    "Set('xData', [1.0, 2.0, 3.0, 4.0])\nSet('yData', [0.5, 0.5, 0.5, 0.5])\n"
+                    "Set('PlotLine/hide', True)\nSet('marker', 'circle')\n") +
+                    QStringLiteral("Set('markers', '%1')\n").arg(markers));
+            std::vector<int> out; // elements of each marker's path, left to right
+            if (!r.ok)
+                return out;
+            const RenderResult page = renderPage(doc, *pages(doc)[0]);
+            std::vector<std::pair<double, int>> found;
+            for (const Item& item : page.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item);
+                    p && p->fill && p->path.boundingRect().width() < 20)
+                    found.push_back({p->path.boundingRect().center().x(), p->path.elementCount()});
+            std::sort(found.begin(), found.end());
+            for (const auto& f : found)
+                out.push_back(f.second);
+            return out;
+        };
+        const std::vector<int> circles = markerWidths(QString());
+        QCOMPARE(circles.size(), size_t(4));
+        // square, none (no marker), unknown (circle), then repeated: square
+        const std::vector<int> fromData = markerWidths(QStringLiteral("m"));
+        QCOMPARE(fromData.size(), size_t(3));
+        QVERIFY(fromData[0] != circles[0]);
+        QCOMPARE(fromData[1], circles[0]);
+        QCOMPARE(fromData[2], fromData[0]);
+        QCOMPARE(markerWidths(QStringLiteral("square, circle")),
+                 std::vector<int>({fromData[0], circles[0], fromData[0], circles[0]}));
+    }
+
     // a vector field draws a line twice the base length per unit vector
     // through each cell centre; with arrows, a filled head on each
     void vectorFields() {
