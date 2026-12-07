@@ -380,6 +380,75 @@
      }
     ]
    }
+  ],
+  "axis": [
+   {
+    "after": "MajorTicks/number",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "step",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Step",
+      "descr": "Exact interval between major ticks on linear axes; 0 for automatic (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "0.0"
+      },
+      "maxval": {
+       "float": "1e+200"
+      },
+      "uitext": "0"
+     },
+     {
+      "kind": "setting",
+      "name": "offset",
+      "class": "Float",
+      "typename": "float",
+      "default": {
+       "float": "0.0"
+      },
+      "usertext": "Offset",
+      "descr": "Major ticks are at offset plus multiples of step (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": {
+       "float": "-1e+200"
+      },
+      "maxval": {
+       "float": "1e+200"
+      },
+      "uitext": "0"
+     }
+    ]
+   },
+   {
+    "after": "MinorTicks/number",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "divisions",
+      "class": "Int",
+      "typename": "int",
+      "default": 0,
+      "usertext": "Divisions",
+      "descr": "Number of minor intervals in each major interval on linear axes; 0 for automatic (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": 0,
+      "maxval": 100,
+      "uitext": "0"
+     }
+    ]
+   }
   ]
  },
  "groups": {

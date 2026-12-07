@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace feusz {
+class SettingsGroup;
 class Widget;
 }
 
@@ -102,6 +103,9 @@ public:
 
 private:
     void computeTicks(bool allowAuto = true);
+    // (Feusz) MajorTicks/step and offset, MinorTicks/divisions
+    void fixedTicks(const SettingsGroup& major, const SettingsGroup& minor,
+                    const std::array<double, 2>& dataRange, bool extendMin, bool extendMax);
     // Veusz _graphToPlotter() and _plotterToGraph() for a range placed
     // between page coordinates p1 and p2
     double toPlotterIn(double v, double r0, double r1, double p1, double p2) const;
