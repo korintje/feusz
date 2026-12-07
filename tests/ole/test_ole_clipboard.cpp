@@ -2,15 +2,20 @@
 // The plot Feusz puts on the clipboard for OLE containers (plan §7.5
 // stage 3): its "Embed Source" is loaded by the OLE server's object as a
 // container loads it, and its "Object Descriptor" says what it is.
+#include "imageclipboard.h"
 #include "ole/nativeserver.h"
 #include "ole/oleplot.h"
 #include "oleclipboard.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QMimeData>
+#include <QProcess>
 #include <QTest>
 
+#include <crtdbg.h>
 #include <cstdlib>
+#include <cstring>
 #include <wrl/client.h>
 
 using Microsoft::WRL::ComPtr;
@@ -127,7 +132,51 @@ private slots:
         QVERIFY(!renderOlePlot(&mime, other, &medium));
         QCOMPARE(medium.tymed, DWORD(TYMED_NULL));
     }
+    // Feusz exits with its plot on the clipboard: Windows keeps the plot
+    // (the clipboard is flushed), and nothing fails on the way out (the
+    // converters once were destroyed after the platform; Qt asserted).
+    // Uses the real clipboard, so it replaces what is on it.
+    void copiedThenExit() {
+        QProcess feusz;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("windows"));
+        feusz.setProcessEnvironment(env);
+        feusz.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--copy-and-exit")});
+        QVERIFY(feusz.waitForFinished(60000));
+        QCOMPARE(feusz.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(feusz.exitCode(), 0);
+        QVERIFY(IsClipboardFormatAvailable(RegisterClipboardFormatW(L"Embed Source")));
+        QVERIFY(IsClipboardFormatAvailable(RegisterClipboardFormatW(L"Object Descriptor")));
+        QVERIFY(IsClipboardFormatAvailable(CF_ENHMETAFILE));
+    }
 };
 
-QTEST_MAIN(TestOleClipboard)
+// As Feusz copies a plot and exits (the child of copiedThenExit)
+int copyAndExit(int argc, char** argv) {
+    // (a failure is told on stderr, not in a box nobody closes)
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    QApplication app(argc, argv);
+    feusz::app::registerOlePlotClipboardFormats();
+    feusz::app::registerEmfClipboardFormat();
+    OlePlot drawn;
+    drawn.setDocument(kDocument);
+    auto* mime = new QMimeData;
+    addOlePlot(mime, kDocument, drawn.enhancedMetafile());
+    mime->setData(QStringLiteral("image/x-emf"), drawn.enhancedMetafile());
+    QGuiApplication::clipboard()->setMimeData(mime);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--copy-and-exit") == 0)
+        return copyAndExit(argc, argv);
+    QApplication app(argc, argv);
+    TestOleClipboard test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_ole_clipboard.moc"
