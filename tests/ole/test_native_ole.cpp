@@ -400,6 +400,14 @@ private slots:
         QCOMPARE(restored.As(&other), S_OK);
         QCOMPARE(other->Load(storage.Get()), S_OK);
         QCOMPARE(presentationOf(restored.Get()), presentation);
+        // kept when edited, and when the editor is closed without saving
+        useStandInEditor(QStringLiteral("-"), 1000);
+        Site again;
+        QCOMPARE(restored->DoVerb(OLEIVERB_PRIMARY, nullptr, &again, 0, nullptr, nullptr), S_OK);
+        QTest::qWait(300);
+        QCOMPARE(presentationOf(restored.Get()), presentation);
+        QTRY_COMPARE_WITH_TIMEOUT(again.hides, 1, 20000);
+        QCOMPARE(presentationOf(restored.Get()), presentation);
         // one that cannot be presented is drawn here instead
         ComPtr<IStream> stream;
         QCOMPARE(storage->CreateStream(L"FeuszPresentation",
@@ -495,6 +503,8 @@ int main(int argc, char** argv) {
         const QString source = QString::fromLocal8Bit(argv[2]);
         const QString emf = QString::fromLocal8Bit(argv[5]);
         const QString document = QString::fromLocal8Bit(argv[6]);
+        if (source == QLatin1String("-"))
+            return 0; // (closed without saving)
         if (QFile::exists(source + QStringLiteral(".emf"))) {
             QFile::remove(emf);
             QFile::copy(source + QStringLiteral(".emf"), emf);
