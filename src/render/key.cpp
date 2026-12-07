@@ -195,7 +195,13 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
             c->typeName() != QLatin1String("histo") &&
             c->typeName() != QLatin1String("vectorfield"))
             return QStringLiteral("key (of %1)").arg(c->typeName());
-        for (int i = 0; i < num; ++i) {
+        // (Feusz) a bar's datasets reversed: the top of a stack first
+        const bool reversed =
+            c->typeName() == QLatin1String("bar") &&
+            settingString(c->settings(), QStringLiteral("keyOrder"), QStringLiteral("datasets")) ==
+                QLatin1String("reversed");
+        for (int j = 0; j < num; ++j) {
+            const int i = reversed ? num - 1 - j : j;
             int lines = 1;
             const QString t = keyText(*c, i);
             if (t.contains(QLatin1String("%{{")) && !canExpandTextExpressions())

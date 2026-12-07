@@ -1031,6 +1031,36 @@
      }
     ]
    }
+  ],
+  "bar": [
+   {
+    "setting": "mode",
+    "addChoices": [
+     "stacked-relative"
+    ]
+   },
+   {
+    "after": "mode",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "keyOrder",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "datasets",
+      "usertext": "Key order",
+      "descr": "Order of the datasets in the key: as given, or reversed (the top of a stack first) (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "datasets",
+       "reversed"
+      ],
+      "uitext": "datasets"
+     }
+    ]
+   }
   ]
  },
  "groups": {
