@@ -74,6 +74,47 @@ class TestModule(unittest.TestCase):
                 doc.Export(os.path.join(tmp, "x.svg"), svgtextastext=True)
 
 
+class TestFit(unittest.TestCase):
+    """(Feusz, plan §8.4) fitting through Action('fit'), and the fit's
+    statistics named as lmfit's"""
+
+    def test_fit_statistics(self):
+        d = feusz.Document()
+        d.Add('page')
+        d.To('page1')
+        d.Add('graph')
+        d.To('graph1')
+        d.SetData('xd', [0, 1, 2, 3, 4, 5])
+        d.SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0], symerr=[0.5] * 6)
+        d.Add('fit', name='fit1', xData='xd', yData='yd', fitter='lm')
+        d.Action('fit', widget='fit1')
+        values = d.Get('fit1/values')
+        self.assertAlmostEqual(values['b'], 1.9914, places=3)
+        st = d.FitStatistics('fit1')
+        self.assertEqual(st['var_names'], ['a', 'b'])
+        self.assertEqual((st['ndata'], st['nvarys'], st['nfree']), (6, 2, 4))
+        self.assertAlmostEqual(st['chisqr'], d.Get('fit1/chi2'), places=6)
+        self.assertAlmostEqual(st['redchi'], d.Get('fit1/redchi2'), places=6)
+        self.assertAlmostEqual(st['rsquared'], 0.99846, places=4)
+        self.assertGreater(st['params']['b']['stderr'], 0)
+        self.assertAlmostEqual(st['correl']['a']['b'], -15 / (55 * 6) ** 0.5, places=4)
+        self.assertEqual(len(st['residual']), 6)
+        band = d.FitBand('/page1/graph1/fit1', [0, 2.5, 5])
+        # (narrowest at the data's centre)
+        self.assertLess(band[1], band[0])
+        self.assertLess(band[1], band[2])
+        pred = d.FitBand('fit1', [2.5], prediction=True)
+        self.assertGreater(pred[0], band[1])
+        # nothing of this in the document
+        with tempfile.TemporaryDirectory() as tmp:
+            name = os.path.join(tmp, 'fit.vsz')
+            d.Save(name)
+            with open(name, encoding='utf-8') as f:
+                text = f.read()
+        self.assertNotIn('stderr', text)
+        self.assertNotIn('rsquared', text)
+
+
 class TestEmbed(unittest.TestCase):
     """Veusz' embedding interface (plan §5.5)."""
 

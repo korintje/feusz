@@ -2844,9 +2844,61 @@ private slots:
 #endif
     }
 
-    // (Feusz) iminuit as the fitter, as Veusz uses it when installed:
-    // the same minimum, and its errors
-    void fitMinuit() {
+    // scipy.stats.t.ppf
+    void studentT() {
+        QVERIFY(std::abs(studentTQuantile(0.975, 4) - 2.7764451051977934) < 1e-9);
+        QVERIFY(std::abs(studentTQuantile(0.8413447460685429, 10) - 1.052562415257336) < 1e-9);
+        QVERIFY(std::abs(studentTQuantile(0.025, 1) + 12.706204736174705) < 1e-8);
+        QVERIFY(std::abs(studentTQuantile(0.5, 3)) < 1e-12);
+    }
+
+    // (Feusz, plan §8.4) a fit's statistics, named as lmfit's, and its
+    // confidence and prediction bands
+    void fitStatisticsLine() {
+#ifndef FEUSZ_WITH_PYTHON
+        QSKIP("needs Python");
+#else
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc,
+                    QStringLiteral("SetData('xd', [0, 1, 2, 3, 4, 5])\n"
+                                   "SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0],\n"
+                                   "        symerr=[0.5, 0.5, 0.5, 0.5, 0.5, 0.5])\n"
+                                   "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                   "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                   "Add('fit', name='fit1', autoadd=False)\nTo('fit1')\n"
+                                   "Set('xData', 'xd')\nSet('yData', 'yd')\n"
+                                   "Set('values', {'a': 1.0380952380952, 'b': 1.9914285714286})\n"))
+                    .ok);
+        const FitStatistics st = fitStatistics(doc, QStringLiteral("/page1/graph1/fit1"));
+        QCOMPARE(st.ndata, 6);
+        QCOMPARE(st.nvarys, 2);
+        QCOMPARE(st.nfree, 4);
+        QVERIFY(std::abs(st.chisqr - 0.42819047619) < 1e-8);
+        QVERIFY(std::abs(st.redchi - 0.42819047619 / 4) < 1e-8);
+        // (numpy: equal weights, so the usual r^2)
+        QVERIFY(std::abs(st.rsquared - 0.9984599311) < 1e-8);
+        QVERIFY(std::abs(st.aic - (6 * std::log(0.42819047619 / 6) + 4)) < 1e-6);
+        // stderr: sqrt(sigma^2 sxx / det * redchi)
+        const double redchi = 0.42819047619 / 4;
+        QVERIFY(std::abs(st.stderrs[0] - std::sqrt(0.25 * 55 / 105. * redchi)) < 1e-6);
+        QVERIFY(std::abs(st.stderrs[1] - std::sqrt(0.25 * 6 / 105. * redchi)) < 1e-6);
+        QVERIFY(std::abs(st.correl[1] - (-15 / std::sqrt(55. * 6))) < 1e-6);
+        QCOMPARE(st.residual.size(), size_t(6));
+        QVERIFY(std::abs(st.residual[0] - (1.0380952380952 - 1.1) / 0.5) < 1e-9);
+        // the band at x = 2: t(0.8413, 4) * sqrt(g C g), g = (1, x)
+        const std::vector<double> band = fitBand(st, {2.0}, 1, false);
+        const double var = st.covar[0] + 4 * st.covar[1] + 4 * st.covar[3];
+        QVERIFY(std::abs(band[0] - studentTQuantile((std::erf(1 / std::sqrt(2.)) + 1) / 2, 4) *
+                                       std::sqrt(var)) < 1e-6);
+        const std::vector<double> pred = fitBand(st, {2.0}, 1, true);
+        QVERIFY(pred[0] > band[0]);
+#endif
+    }
+
+    // (Feusz, plan §8.4) the band drawn around a fit: grey, half
+    // transparent, around the curve
+    void fitBandDrawn() {
 #ifndef FEUSZ_WITH_PYTHON
         QSKIP("needs Python");
 #else
@@ -2854,14 +2906,67 @@ private slots:
         QVERIFY(
             loadCommandScript(
                 doc, QStringLiteral("SetData('xd', [0, 1, 2, 3, 4, 5])\n"
-                                    "SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0],\n"
-                                    "        symerr=[0.5, 0.5, 0.5, 0.5, 0.5, 0.5])\n"
+                                    "SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0])\n"
                                     "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
                                     "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                    "Add('axis', name='x', autoadd=False)\n"
+                                    "Add('axis', name='y', autoadd=False)\n"
+                                    "Set('y/direction', 'vertical')\n"
                                     "Add('fit', name='fit1', autoadd=False)\nTo('fit1')\n"
                                     "Set('xData', 'xd')\nSet('yData', 'yd')\n"
-                                    "Set('fitter', 'iminuit')\n"))
+                                    "Set('values', {'a': 1.0380952380952, 'b': 1.9914285714286})\n"
+                                    "Set('Band/hide', False)\nSet('Band/sigma', 2.0)\n"))
                 .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        const PathItem* band = nullptr;
+        const PathItem* curve = nullptr;
+        // (the curve: drawn next)
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item)) {
+                if (p->fill && p->fill->color.alpha() < 255)
+                    band = p;
+                else if (band && !curve && p->stroke)
+                    curve = p;
+            }
+        QVERIFY(band);
+        QVERIFY(curve);
+        QCOMPARE(band->fill->color.rgb(), QColor(0x80, 0x80, 0x80).rgb());
+        // the curve's middle inside the band
+        QCOMPARE(curve->path.elementCount(), 50);
+        QVERIFY(band->path.contains(QPointF(curve->path.elementAt(25))));
+        QVERIFY(band->path.boundingRect().height() > curve->path.boundingRect().height());
+        // (none by default)
+        Document plain;
+        QVERIFY(loadCommandScript(
+                    plain, QStringLiteral("SetData('xd', [0, 1, 2])\nSetData('yd', [1, 3, 5])\n"
+                                          "Add('page', name='page1', autoadd=False)\n"
+                                          "To('page1')\nAdd('graph', name='graph1')\n"
+                                          "To('graph1')\nAdd('fit', name='fit1')\n"
+                                          "Set('fit1/xData', 'xd')\nSet('fit1/yData', 'yd')\n"))
+                    .ok);
+        for (const Item& item : renderPage(plain, *pages(plain)[0]).list.items())
+            if (const auto* p = std::get_if<PathItem>(&item))
+                QVERIFY(!(p->fill && p->fill->color.alpha() < 255));
+#endif
+    }
+
+    // (Feusz) iminuit as the fitter, as Veusz uses it when installed:
+    // the same minimum, and its errors
+    void fitMinuit() {
+#ifndef FEUSZ_WITH_PYTHON
+        QSKIP("needs Python");
+#else
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('xd', [0, 1, 2, 3, 4, 5])\n"
+                                        "SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0],\n"
+                                        "        symerr=[0.5, 0.5, 0.5, 0.5, 0.5, 0.5])\n"
+                                        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                        "Add('fit', name='fit1', autoadd=False)\nTo('fit1')\n"
+                                        "Set('xData', 'xd')\nSet('yData', 'yd')\n"
+                                        "Set('fitter', 'iminuit')\n"))
+                    .ok);
         QStringList log;
         FitReport report;
         try {

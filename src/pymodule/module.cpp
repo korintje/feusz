@@ -15,6 +15,7 @@
 #include <QColor>
 #include <QGuiApplication>
 
+#include <cmath>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -124,6 +125,67 @@ NB_MODULE(_core, m) {
             },
             "filename"_a, "pages"_a, "dpi"_a = 100.0, "antialias"_a = true, "quality"_a = 85,
             "background"_a = "#ffffff00")
+        .def(
+            "fit_statistics",
+            // (Feusz, plan §8.4) render::fitStatistics() named as lmfit's
+            // ModelResult
+            [](python::ScriptedDocument& d, const std::string& path) {
+                const render::FitStatistics st =
+                    render::fitStatistics(d.doc, QString::fromStdString(path));
+                const auto list = [](const std::vector<double>& v) {
+                    nb::list l;
+                    for (double x : v)
+                        l.append(x);
+                    return l;
+                };
+                const size_t n = size_t(st.names.size());
+                nb::dict params, correl;
+                nb::list names, covar;
+                for (size_t i = 0; i < n; ++i) {
+                    const std::string name = st.names[qsizetype(i)].toStdString();
+                    names.append(name);
+                    nb::dict p, c;
+                    p["value"] = st.values[i];
+                    p["stderr"] = st.stderrs[i];
+                    params[name.c_str()] = p;
+                    nb::list row;
+                    for (size_t j = 0; j < n; ++j) {
+                        row.append(st.covar.empty() ? std::nan("") : st.covar[i * n + j]);
+                        if (j != i && !st.correl.empty())
+                            c[st.names[qsizetype(j)].toStdString().c_str()] = st.correl[i * n + j];
+                    }
+                    covar.append(row);
+                    correl[name.c_str()] = c;
+                }
+                nb::dict out;
+                out["params"] = params;
+                out["var_names"] = names;
+                out["covar"] = covar;
+                out["correl"] = correl;
+                out["ndata"] = st.ndata;
+                out["nvarys"] = st.nvarys;
+                out["nfree"] = st.nfree;
+                out["chisqr"] = st.chisqr;
+                out["redchi"] = st.redchi;
+                out["rsquared"] = st.rsquared;
+                out["aic"] = st.aic;
+                out["bic"] = st.bic;
+                out["x"] = list(st.x);
+                out["data"] = list(st.data);
+                out["weights"] = list(st.weights);
+                out["best_fit"] = list(st.best_fit);
+                out["residual"] = list(st.residual);
+                return out;
+            },
+            "path"_a)
+        .def(
+            "fit_band",
+            [](python::ScriptedDocument& d, const std::string& path, const std::vector<double>& x,
+               double sigma, bool prediction) {
+                return render::fitBand(render::fitStatistics(d.doc, QString::fromStdString(path)),
+                                       x, sigma, prediction);
+            },
+            "path"_a, "x"_a, "sigma"_a = 1.0, "prediction"_a = false)
         .def(
             "svg",
             [](python::ScriptedDocument& d, int page) {
