@@ -491,6 +491,8 @@ BrushStyle Context::brushStyle(const SettingsGroup& brush) const {
     b.backtransparency =
         int(settingNumber(brush, QStringLiteral("backtransparency"), b.backtransparency));
     b.backhide = settingBool(brush, QStringLiteral("backhide"), b.backhide);
+    b.gradient = settingString(brush, QStringLiteral("gradient"), b.gradient);
+    b.gradientColor = settingString(brush, QStringLiteral("gradientColor"), b.gradientColor);
     return b;
 }
 
@@ -518,7 +520,20 @@ void Context::fillPath(DisplayList& out, const BrushStyle& brush, const QPainter
         QColor c = color(brush.color);
         if (transparency >= 0) // Veusz replaces the colour's own alpha
             c.setAlphaF((100 - transparency) / 100.0);
-        out.drawPath(path, Fill{c}, outline);
+        Fill fill{c};
+        if (brush.gradient != QLatin1String("none")) {
+            // (Feusz) to the gradient colour, as transparent as the fill
+            Gradient g;
+            g.kind = brush.gradient == QLatin1String("vertical") ? Gradient::Kind::Vertical
+                     : brush.gradient == QLatin1String("radial") ? Gradient::Kind::Radial
+                                                                 : Gradient::Kind::Horizontal;
+            g.color2 = color(brush.gradientColor);
+            if (transparency >= 0)
+                g.color2.setAlphaF((100 - transparency) / 100.0);
+            g.box = path.boundingRect();
+            fill.gradient = g;
+        }
+        out.drawPath(path, fill, outline);
         return;
     }
     if (!brush.backhide) {

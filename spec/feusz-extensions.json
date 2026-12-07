@@ -381,5 +381,280 @@
     ]
    }
   ]
+ },
+ "groups": {
+  "ShapeFill": [
+   {
+    "after": "transparency",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "gradient",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "none",
+      "usertext": "Gradient",
+      "descr": "Fill going from the color to the gradient color (solid fills; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "none",
+       "horizontal",
+       "vertical",
+       "radial"
+      ],
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "gradientColor",
+      "class": "Color",
+      "typename": "color",
+      "default": "white",
+      "usertext": "Gradient color",
+      "descr": "Color the gradient goes to (Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "white"
+     }
+    ]
+   }
+  ],
+  "GraphBrush": [
+   {
+    "after": "transparency",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "gradient",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "none",
+      "usertext": "Gradient",
+      "descr": "Fill going from the color to the gradient color (solid fills; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "none",
+       "horizontal",
+       "vertical",
+       "radial"
+      ],
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "gradientColor",
+      "class": "Color",
+      "typename": "color",
+      "default": "white",
+      "usertext": "Gradient color",
+      "descr": "Color the gradient goes to (Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "white"
+     }
+    ]
+   }
+  ],
+  "PointFill": [
+   {
+    "after": "transparency",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "gradient",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "none",
+      "usertext": "Gradient",
+      "descr": "Fill going from the color to the gradient color (solid fills; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "none",
+       "horizontal",
+       "vertical",
+       "radial"
+      ],
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "gradientColor",
+      "class": "Color",
+      "typename": "color",
+      "default": "white",
+      "usertext": "Gradient color",
+      "descr": "Color the gradient goes to (Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "white"
+     }
+    ]
+   }
+  ],
+  "PlotterFill": [
+   {
+    "after": "transparency",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "gradient",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "none",
+      "usertext": "Gradient",
+      "descr": "Fill going from the color to the gradient color (solid fills; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "none",
+       "horizontal",
+       "vertical",
+       "radial"
+      ],
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "gradientColor",
+      "class": "Color",
+      "typename": "color",
+      "default": "white",
+      "usertext": "Gradient color",
+      "descr": "Color the gradient goes to (Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "white"
+     }
+    ]
+   }
+  ],
+  "FillBrush": [
+   {
+    "after": "transparency",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "gradient",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "none",
+      "usertext": "Gradient",
+      "descr": "Fill going from the color to the gradient color (solid fills; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "none",
+       "horizontal",
+       "vertical",
+       "radial"
+      ],
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "gradientColor",
+      "class": "Color",
+      "typename": "color",
+      "default": "white",
+      "usertext": "Gradient color",
+      "descr": "Color the gradient goes to (Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "white"
+     }
+    ]
+   }
+  ],
+  "FillBrush1": [
+   {
+    "after": "transparency",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "gradient",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "none",
+      "usertext": "Gradient",
+      "descr": "Fill going from the color to the gradient color (solid fills; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "none",
+       "horizontal",
+       "vertical",
+       "radial"
+      ],
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "gradientColor",
+      "class": "Color",
+      "typename": "color",
+      "default": "white",
+      "usertext": "Gradient color",
+      "descr": "Color the gradient goes to (Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "white"
+     }
+    ]
+   }
+  ],
+  "FillBrush2": [
+   {
+    "after": "transparency",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "gradient",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "none",
+      "usertext": "Gradient",
+      "descr": "Fill going from the color to the gradient color (solid fills; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "none",
+       "horizontal",
+       "vertical",
+       "radial"
+      ],
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "gradientColor",
+      "class": "Color",
+      "typename": "color",
+      "default": "white",
+      "usertext": "Gradient color",
+      "descr": "Color the gradient goes to (Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "white"
+     }
+    ]
+   }
+  ]
  }
 }

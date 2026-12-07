@@ -98,9 +98,46 @@ struct Writer {
     int& clipId;
 
     void operator()(const PathItem& item) const {
+        QString gradient;
+        if (item.fill && item.fill->gradient) {
+            // (a paint server, referred to by the path)
+            const Gradient& g = *item.fill->gradient;
+            const QRectF& b = g.box;
+            gradient = QStringLiteral("grad%1").arg(++clipId);
+            const bool radial = g.kind == Gradient::Kind::Radial;
+            w.writeStartElement(radial ? QStringLiteral("radialGradient")
+                                       : QStringLiteral("linearGradient"));
+            w.writeAttribute(QStringLiteral("id"), gradient);
+            w.writeAttribute(QStringLiteral("gradientUnits"), QStringLiteral("userSpaceOnUse"));
+            if (radial) {
+                w.writeAttribute(QStringLiteral("cx"), svgNumber(b.center().x()));
+                w.writeAttribute(QStringLiteral("cy"), svgNumber(b.center().y()));
+                w.writeAttribute(QStringLiteral("r"),
+                                 svgNumber(std::max(b.width(), b.height()) / 2));
+            } else {
+                const bool vertical = g.kind == Gradient::Kind::Vertical;
+                w.writeAttribute(QStringLiteral("x1"), svgNumber(b.left()));
+                w.writeAttribute(QStringLiteral("y1"), svgNumber(b.top()));
+                w.writeAttribute(QStringLiteral("x2"), svgNumber(vertical ? b.left() : b.right()));
+                w.writeAttribute(QStringLiteral("y2"), svgNumber(vertical ? b.bottom() : b.top()));
+            }
+            const auto stop = [&](const char* offset, const QColor& c) {
+                w.writeEmptyElement(QStringLiteral("stop"));
+                w.writeAttribute(QStringLiteral("offset"), QLatin1String(offset));
+                w.writeAttribute(QStringLiteral("stop-color"), colorName(c));
+                if (c.alpha() != 255)
+                    w.writeAttribute(QStringLiteral("stop-opacity"), svgNumber(c.alphaF()));
+            };
+            stop("0", item.fill->color);
+            stop("1", g.color2);
+            w.writeEndElement();
+        }
         w.writeEmptyElement(QStringLiteral("path"));
         w.writeAttribute(QStringLiteral("d"), svgPathData(item.path));
-        if (item.fill) {
+        if (item.fill && !gradient.isEmpty()) {
+            w.writeAttribute(QStringLiteral("fill"), QStringLiteral("url(#%1)").arg(gradient));
+            w.writeAttribute(QStringLiteral("fill-rule"), fillRule(item.path));
+        } else if (item.fill) {
             colorAttrs(w, "fill", item.fill->color);
             w.writeAttribute(QStringLiteral("fill-rule"), fillRule(item.path));
         } else {

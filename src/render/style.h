@@ -73,6 +73,9 @@ struct BrushStyle {
     QString backcolor = QStringLiteral("background");
     int backtransparency = 0;
     bool backhide = true;
+    // (Feusz, plan §8.4) solid fills: none, horizontal, vertical, radial
+    QString gradient = QStringLiteral("none");
+    QString gradientColor = QStringLiteral("white");
 };
 
 class Context {
