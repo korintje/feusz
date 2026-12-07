@@ -290,6 +290,26 @@
   ],
   "xy": [
    {
+    "after": "marker",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "markers",
+      "class": "DatasetOrStr",
+      "typename": "dataset-or-str",
+      "default": "",
+      "usertext": "Markers",
+      "descr": "Text dataset of marker names, one for each point (repeated); others use Marker (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "dimensions": 1,
+      "datatype": "text",
+      "uitext": ""
+     }
+    ]
+   },
+   {
     "after": "PlotLine/bezierJoin",
     "items": [
      {

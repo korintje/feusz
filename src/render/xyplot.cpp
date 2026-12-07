@@ -11,6 +11,7 @@
 #include "render/style.h"
 #include "render/text.h"
 
+#include "core/document.h"
 #include "core/setting.h"
 #include "core/widget.h"
 
@@ -120,6 +121,23 @@ public:
                     return QStringLiteral("xy (labels with an expression)");
         }
 
+        // (Feusz) a marker for each point: a text dataset, or names
+        // separated by commas; repeated
+        m_allMarkers.clear();
+        if (const Setting* ms = m_s.setting(QStringLiteral("markers"));
+            ms && !ms->value().toString().isEmpty()) {
+            const auto t = datasetOrStrTexts(m_ctx, ms);
+            if (!t)
+                return QStringLiteral("xy (markers given by dates)");
+            QStringList names = *t;
+            if (!m_ctx.document().dataset(ms->value().toString()))
+                names = ms->value().toString().split(u',');
+            const qsizetype length = qsizetype(std::min(xv->data.size(), yv->data.size()));
+            if (!names.isEmpty())
+                for (qsizetype i = 0; i < length; ++i)
+                    m_allMarkers << names[i % names.size()];
+        }
+
         // Veusz clipAxesBounds()
         m_xa->updateLocation(m_posn);
         m_ya->updateLocation(m_posn);
@@ -212,6 +230,10 @@ private:
 
     void drawPart(const PlotData& xd, const PlotData& yd, const QStringList& texts,
                   const std::optional<PlotData>& cd, const std::optional<PlotData>& sd) {
+        m_markerNames.clear();
+        if (!m_allMarkers.isEmpty())
+            for (size_t r : m_rows)
+                m_markerNames << m_allMarkers.value(qsizetype(r));
         const Vec xplt = toX(xd.data), yplt = toY(yd.data);
         const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
         const QString steps = settingString(line, QStringLiteral("steps"), QStringLiteral("off"));
@@ -531,6 +553,7 @@ public:
                 m_out.strokePath(p, *pen);
             }
         m_clip = QRectF(-32767, -32767, 65534, 65534);
+        m_markerNames.clear(); // (the key shows Marker)
         drawMarkers({x + width / 2}, {yp});
         m_out.endClip();
         return {};
@@ -540,7 +563,8 @@ private:
     void drawMarkers(const Vec& x, const Vec& y, const Vec* cvals = nullptr,
                      const Vec* sizes = nullptr) {
         const int thin = std::max(1, int(settingNumber(m_s, QStringLiteral("thinfactor"), 1)));
-        drawPointMarkers(m_ctx, m_out, m_w, x, y, cvals, sizes, m_clip, thin);
+        drawPointMarkers(m_ctx, m_out, m_w, x, y, cvals, sizes, m_clip, thin,
+                         m_markerNames.isEmpty() ? nullptr : &m_markerNames);
     }
 
     const Context& m_ctx;
@@ -552,6 +576,8 @@ private:
     QRectF m_posn;
     QRectF m_clip;
     std::vector<size_t> m_rows; // the rows of the part being drawn
+    QStringList m_allMarkers;   // (Feusz) the markers setting, for every row
+    QStringList m_markerNames;  // ... for the rows of the part
 };
 
 } // namespace
@@ -599,7 +625,7 @@ void drawPointLabels(const Context& ctx, DisplayList& out, const Widget& w, cons
 // Veusz plotMarkers() for a point plotter
 void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w, const Vec& x,
                       const Vec& y, const Vec* cvals, const Vec* sizes,
-                      const std::optional<QRectF>& clip, int thin) {
+                      const std::optional<QRectF>& clip, int thin, const QStringList* names) {
     const SettingsGroup& s = w.settings();
     const SettingsGroup& ml = group(w, QStringLiteral("MarkerLine"));
     const SettingsGroup& mf = group(w, QStringLiteral("MarkerFill"));
@@ -631,9 +657,43 @@ void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w, con
                             settingBool(mf, QStringLiteral("colorMapInvert")),
                             (1 - style.fill->color.alphaF()) * 100);
     const Vec scales = sizes ? thinned(*sizes, thin) : Vec();
-    plotMarkers(out, thinned(x, thin), thinned(y, thin), style, clip,
-                sizes ? &scales : nullptr, settingBool(ml, QStringLiteral("scaleLine"), true),
-                colored ? &colors : nullptr);
+    const bool scaleLine = settingBool(ml, QStringLiteral("scaleLine"), true);
+    const Vec xs = thinned(x, thin), ys = thinned(y, thin);
+    if (!names || names->isEmpty()) {
+        plotMarkers(out, xs, ys, style, clip, sizes ? &scales : nullptr, scaleLine,
+                    colored ? &colors : nullptr);
+        return;
+    }
+    // (Feusz, plan §8.4) a marker for each point: the points drawn by
+    // marker, in the order each marker first appears
+    std::vector<std::pair<QString, std::vector<size_t>>> byName;
+    for (size_t i = 0; i < xs.size(); ++i) {
+        const qsizetype row = qsizetype(i) * thin;
+        QString name = row < names->size() ? (*names)[row].trimmed() : QString();
+        if (name.isEmpty() || (name != QLatin1String("none") && !markerShape(name, 1, 1)))
+            name = style.name;
+        auto it = std::find_if(byName.begin(), byName.end(),
+                               [&](const auto& g) { return g.first == name; });
+        if (it == byName.end())
+            it = byName.insert(byName.end(), {name, {}});
+        it->second.push_back(i);
+    }
+    for (const auto& [name, rows] : byName) {
+        MarkerStyle st = style;
+        st.name = name;
+        Vec px, py, pscale;
+        std::vector<QColor> pcolors;
+        for (size_t i : rows) {
+            px.push_back(xs[i]);
+            py.push_back(ys[i]);
+            if (sizes && i < scales.size())
+                pscale.push_back(scales[i]);
+            if (colored && i < colors.size())
+                pcolors.push_back(colors[i]);
+        }
+        plotMarkers(out, px, py, st, clip, sizes ? &pscale : nullptr, scaleLine,
+                    colored ? &pcolors : nullptr);
+    }
 }
 
 bool xyAxisLabels(const Context& ctx, const Widget& xy, bool horizontalAxis,

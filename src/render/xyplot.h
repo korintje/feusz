@@ -50,10 +50,12 @@ std::vector<QColor> dataColors(const Context& ctx, const Widget& w,
 // The markers of the point plotter `w` (its marker, MarkerLine and
 // MarkerFill settings) inside `clip`, coloured by `cvals` (Color
 // settings) and scaled by `sizes` if given; every `thin`th point
+// (Feusz) `names`: a marker for each point, where it is a marker's name
 void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w,
                       const std::vector<double>& x, const std::vector<double>& y,
                       const std::vector<double>* cvals, const std::vector<double>* sizes,
-                      const std::optional<QRectF>& clip, int thin = 1);
+                      const std::optional<QRectF>& clip, int thin = 1,
+                      const QStringList* names = nullptr);
 
 QString drawXYKeySymbol(const Context& ctx, DisplayList& out, const Widget& xy, double x,
                         double y, double width, double height);
