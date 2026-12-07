@@ -123,6 +123,10 @@ void adjustRegistration(QSettings& settings, const QString& clsid) {
     settings.setValue(key + QStringLiteral("/."), QStringLiteral("Feusz Plot"));
     // (the short name containers show, as "Feusz Plot Object")
     settings.setValue(key + QStringLiteral("/AuxUserType/2/."), QStringLiteral("Feusz Plot"));
+    // OLE's default handler, through which containers embed an object
+    // served by an executable: without it OleCreate fails with
+    // REGDB_E_CLASSNOTREG, and Word reports the server as not installed
+    settings.setValue(key + QStringLiteral("/InprocHandler32/."), QStringLiteral("ole32.dll"));
 }
 
 } // namespace feusz::ole

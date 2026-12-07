@@ -42,6 +42,8 @@ private slots:
         feusz::ole::adjustRegistration(settings, clsid);
         QVERIFY(!settings.contains(key + QStringLiteral("/Control/.")));
         QVERIFY(settings.contains(key + QStringLiteral("/Insertable/.")));
+        QCOMPARE(settings.value(key + QStringLiteral("/InprocHandler32/.")).toString(),
+                 QStringLiteral("ole32.dll"));
         QCOMPARE(settings.value(key + QStringLiteral("/.")).toString(),
                  QStringLiteral("Feusz Plot"));
     }

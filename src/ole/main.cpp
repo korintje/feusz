@@ -54,6 +54,8 @@ public:
         QAxClass<FeuszPlot>::unregisterClass(key, settings);
         settings->remove(QStringLiteral("/CLSID/") + classID(key).toString() +
                          QStringLiteral("/AuxUserType"));
+        settings->remove(QStringLiteral("/CLSID/") + classID(key).toString() +
+                         QStringLiteral("/InprocHandler32"));
     }
 };
 

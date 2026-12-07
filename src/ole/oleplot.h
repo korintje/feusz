@@ -71,7 +71,8 @@ QString newPlotText();
 // After ActiveQt registers the class `clsid` ("{...}") in `settings` (the
 // registry's Classes): its name "Feusz Plot", and not marked as an ActiveX
 // control, since Insert > Object in Word and PowerPoint (OleUIInsertObject
-// without IOF_SHOWINSERTCONTROL) does not list controls
+// without IOF_SHOWINSERTCONTROL) does not list controls; and with OLE's default
+// handler (InprocHandler32), which embedding needs
 void adjustRegistration(QSettings& settings, const QString& clsid);
 
 } // namespace feusz::ole
