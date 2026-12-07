@@ -621,6 +621,7 @@ void Axis::computeTicks(bool allowAuto) {
             m_autoformat = t.autoformat;
         }
     } else {
+        const std::array<double, 2> dataRange = m_range;
         AxisTicks t;
         t.minval = m_range[0];
         t.maxval = m_range[1];
@@ -634,6 +635,8 @@ void Axis::computeTicks(bool allowAuto) {
         m_major = t.tickvals;
         m_minor = t.minorticks;
         m_autoformat = t.autoformat;
+        if (!m_log)
+            fixedTicks(major, minor, dataRange, t.extendmin, t.extendmax);
     }
 
     auto manual = [&](const SettingsGroup& g, std::vector<double>& out) {
@@ -647,6 +650,59 @@ void Axis::computeTicks(bool allowAuto) {
     };
     manual(major, m_major);
     manual(minor, m_minor);
+}
+
+// (Feusz, plan §8.4; matplotlib MultipleLocator(step, offset) and
+// AutoMinorLocator(divisions)) major ticks at offset + k step, the range
+// ends extended to them as Veusz extends to its own ticks; minor ticks
+// dividing each major interval
+void Axis::fixedTicks(const SettingsGroup& major, const SettingsGroup& minor,
+                      const std::array<double, 2>& dataRange, bool extendMin, bool extendMax) {
+    const double step = settingNumber(major, QStringLiteral("step"), 0);
+    if (step > 0 && std::isfinite(step)) {
+        const double offset = settingNumber(major, QStringLiteral("offset"), 0);
+        const auto at = [&](double k) {
+            const double v = offset + k * step;
+            return std::abs(v) < step * 1e-9 ? 0.0 : v;
+        };
+        std::array<double, 2> range = dataRange;
+        if (extendMin)
+            range[0] = at(std::floor((range[0] - offset) / step + 1e-9));
+        if (extendMax)
+            range[1] = at(std::ceil((range[1] - offset) / step - 1e-9));
+        const double first = std::ceil((range[0] - offset) / step - 1e-9);
+        const double last = std::floor((range[1] - offset) / step + 1e-9);
+        if (last - first <= 1000) { // (else too many: Veusz' ticks)
+            m_range = range;
+            m_major.clear();
+            for (double k = first; k <= last; ++k)
+                m_major.push_back(at(k));
+            m_minor.clear();
+        }
+    }
+    int divisions = int(settingNumber(minor, QStringLiteral("divisions"), 0));
+    if (divisions <= 0 && step > 0 && m_minor.empty() && m_major.size() >= 2) {
+        // (an exact step without divisions: 2, 4, 5 or 10 of them, the
+        // closest to Veusz' number of minor ticks)
+        const double wanted =
+            settingNumber(minor, QStringLiteral("number"), 20) / double(m_major.size() - 1);
+        divisions = 2;
+        for (int d : {4, 5, 10})
+            if (std::abs(d - wanted) < std::abs(divisions - wanted))
+                divisions = d;
+    }
+    if (divisions > 0 && m_major.size() >= 2) {
+        const double interval = m_major[1] - m_major[0];
+        const double sub = interval / divisions;
+        m_minor.clear();
+        const double lo = std::min(m_range[0], m_range[1]), hi = std::max(m_range[0], m_range[1]);
+        // (from the interval before the first major tick to after the last)
+        for (double base = m_major.front() - interval; base <= m_major.back() + interval / 2;
+             base += interval)
+            for (int j = 1; j < divisions; ++j)
+                if (const double v = base + j * sub; v >= lo - sub * 1e-9 && v <= hi + sub * 1e-9)
+                    m_minor.push_back(v);
+    }
 }
 
 void Axis::updateLocation(const QRectF& b, std::optional<double> otherPosition) {

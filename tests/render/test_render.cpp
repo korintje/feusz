@@ -2674,6 +2674,72 @@ private slots:
         QVERIFY(svg.contains("stop-color=\"#0000ff\""));
     }
 
+    // (Feusz, plan §8.4) exact major tick steps with an offset, and minor
+    // divisions (matplotlib MultipleLocator, AutoMinorLocator)
+    void tickSteps() {
+        struct Ticks {
+            QStringList labels;
+            int minor = 0;
+        };
+        const auto ticks = [](const QString& axis) {
+            Document doc;
+            Ticks out;
+            if (!loadCommandScript(
+                     doc,
+                     QStringLiteral("Set('width', '10cm')\nSet('height', '10cm')\n"
+                                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                    "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                                    "Set('autoMirror', False)\n") +
+                         axis)
+                     .ok)
+                return out;
+            const RenderResult page = renderPage(doc, *pages(doc)[0]);
+            for (const Item& item : page.list.items()) {
+                if (const auto* t = std::get_if<TextItem>(&item))
+                    out.labels << t->text;
+                else if (const auto* p = std::get_if<PathItem>(&item); p && p->stroke) {
+                    // the minor ticks: 3pt long
+                    const QPainterPath& path = p->path;
+                    if (path.elementCount() < 2 || path.elementCount() % 2)
+                        continue;
+                    bool minor = true;
+                    for (int i = 0; i + 1 < path.elementCount(); i += 2)
+                        minor = minor &&
+                                qAbs(QLineF(path.elementAt(i), path.elementAt(i + 1)).length() -
+                                     3) < 0.01;
+                    if (minor)
+                        out.minor += path.elementCount() / 2;
+                }
+            }
+            return out;
+        };
+        const Ticks fixed = ticks(
+            QStringLiteral("Set('min', 0.0)\nSet('max', 1.0)\nSet('MajorTicks/step', 0.3)\n"
+                           "Set('MajorTicks/offset', 0.1)\nSet('MinorTicks/divisions', 3)\n"));
+        QCOMPARE(fixed.labels, QStringList({QStringLiteral("0.1"), QStringLiteral("0.4"),
+                                            QStringLiteral("0.7"), QStringLiteral("1")}));
+        // (2 in each of the 3 intervals, and 0 = 0.1 - 0.3 + 2 * 0.1)
+        QCOMPARE(fixed.minor, 7);
+        // inside a given range
+        QCOMPARE(
+            ticks(QStringLiteral("Set('min', 0.05)\nSet('max', 0.93)\n"
+                                 "Set('MajorTicks/step', 0.25)\n"))
+                .labels,
+            QStringList({QStringLiteral("0.25"), QStringLiteral("0.5"), QStringLiteral("0.75")}));
+        // an automatic range extends to the step
+        QCOMPARE(ticks(QStringLiteral("Set('MajorTicks/step', 0.25)\nTo('..')\n"
+                                      "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                                      "Set('direction', 'vertical')\nSet('autoMirror', False)\n"
+                                      "Set('TickLabels/hide', True)\nTo('..')\n"
+                                      "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+                                      "Set('xData', [0.05, 0.93])\nSet('yData', [0.5, 0.5])\n"
+                                      "Set('marker', 'none')\n"))
+                     .labels,
+                 QStringList({QStringLiteral("0"), QStringLiteral("0.25"), QStringLiteral("0.5"),
+                              QStringLiteral("0.75"), QStringLiteral("1")}));
+    }
+
     // a vector field draws a line twice the base length per unit vector
     // through each cell centre; with arrows, a filled head on each
     void vectorFields() {
