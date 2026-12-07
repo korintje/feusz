@@ -262,6 +262,33 @@ void Spec::addExtensions(const QByteArray& json) {
             throw Error(QStringLiteral("Spec extensions: no widget type '%1'").arg(it.key()));
         for (const QJsonValue& place : it.value().toArray()) {
             const QJsonObject p = place.toObject();
+            // "addChoices": values of Feusz' own for a choice setting
+            // ("setting", or in a group "Group/setting")
+            if (p.contains(QStringLiteral("addChoices"))) {
+                QStringList path = p.value(QStringLiteral("setting")).toString().split(u'/');
+                const QString name = path.takeLast();
+                std::vector<SpecNode>* nodes = &w->settings.children;
+                for (const QString& g : path) {
+                    auto grp = std::find_if(nodes->begin(), nodes->end(), [&](const SpecNode& n) {
+                        return n.isGroup && n.groupName == g;
+                    });
+                    if (grp == nodes->end())
+                        throw Error(QStringLiteral("Spec extensions: no group '%1' in '%2'")
+                                        .arg(g, it.key()));
+                    nodes = &grp->children;
+                }
+                auto at = std::find_if(nodes->begin(), nodes->end(), [&](const SpecNode& n) {
+                    return !n.isGroup && n.setting.name == name;
+                });
+                if (at == nodes->end() || at->setting.choices.isEmpty())
+                    throw Error(QStringLiteral("Spec extensions: no choice setting '%1' in '%2'")
+                                    .arg(name, it.key()));
+                for (const QJsonValue& v : p.value(QStringLiteral("addChoices")).toArray()) {
+                    at->setting.choices.append(v.toString());
+                    at->setting.feuszChoices.append(v.toString());
+                }
+                continue;
+            }
             // "after": a setting, or in a group "Group/setting"
             QStringList path = p.value(QStringLiteral("after")).toString().split(u'/');
             const QString after = path.takeLast();

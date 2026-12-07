@@ -180,6 +180,8 @@ public:
             drawStacked(posns, maxwidth, dsvals);
         else if (mode == QLatin1String("stacked-area"))
             drawStackedArea(posns, maxwidth, dsvals);
+        else if (mode == QLatin1String("stacked-relative"))
+            drawStackedRelative(posns, maxwidth, dsvals);
         else
             drawGroups(posns, maxwidth, dsvals);
         m_out.endClip();
@@ -403,6 +405,41 @@ private:
         }
         for (size_t k = 0; k < vals.size(); ++k)
             errorBars(posns, barwidth, vals[k], dsvals[k]);
+    }
+
+    // (Feusz, plan §8.4) relative stacking, as pandas' and plotly's: at
+    // each position the positive values stack up from 0 and the negative
+    // ones down, each bar drawn from the end of the one beneath it (so
+    // also right when transparent or hatched); a missing value adds no bar
+    // and nothing to its stack; error bars at each bar's end
+    void drawStackedRelative(const Vec& posns, double maxwidth,
+                             const std::vector<Values>& dsvals) {
+        const double barwidth = maxwidth * settingNumber(m_s, QStringLiteral("barfill"), 0.75);
+        const size_t n = posns.size();
+        Vec pos(n, 0.0), neg(n, 0.0);
+        for (size_t k = 0; k < dsvals.size(); ++k) {
+            const Vec& data = dsvals[k].data;
+            Vec starts, ends, p1, p2;
+            Vec tops(n, std::numeric_limits<double>::quiet_NaN());
+            for (size_t i = 0; i < n; ++i) {
+                const double v = i < data.size() ? data[i] : std::numeric_limits<double>::quiet_NaN();
+                if (!std::isfinite(v))
+                    continue;
+                double& base = v < 0 ? neg[i] : pos[i];
+                starts.push_back(base);
+                base += v;
+                ends.push_back(base);
+                tops[i] = base;
+                p1.push_back(posns[i] - barwidth * 0.5);
+                p2.push_back(posns[i] + barwidth * 0.5);
+            }
+            const Vec c1 = m_vaxis->dataToPlotter(starts), c2 = m_vaxis->dataToPlotter(ends);
+            if (m_horz)
+                plotBars(int(k), c1, p1, c2, p2);
+            else
+                plotBars(int(k), p1, c1, p2, c2);
+            errorBars(posns, barwidth, tops, dsvals[k]);
+        }
     }
 
     // Veusz areaDrawStacked(): the stacked totals as filled areas

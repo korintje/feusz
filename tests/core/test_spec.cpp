@@ -102,6 +102,14 @@ private slots:
         QVERIFY(implicit->allowUserCreation);
         QCOMPARE(implicit->allowedParents, QStringList{QStringLiteral("graph")});
         QVERIFY(!spec->widgetType(QStringLiteral("function"))->feuszOnly);
+        // a choice value of Feusz' own (the bar's relative stacking)
+        const WidgetTypeSpec* bar = spec->widgetType(QStringLiteral("bar"));
+        for (const SpecNode& n : bar->settings.children)
+            if (n.name() == QLatin1String("mode")) {
+                QVERIFY(n.setting.choices.contains(QStringLiteral("stacked-relative")));
+                QVERIFY(n.setting.choices.contains(QStringLiteral("stacked")));
+                QCOMPARE(n.setting.feuszChoices, QStringList{QStringLiteral("stacked-relative")});
+            }
         Spec bad = *spec;
         QVERIFY_THROWS_EXCEPTION(
             Error, bad.addExtensions(R"({"format": "feusz-spec-extensions", "newWidgets":

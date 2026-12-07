@@ -3009,6 +3009,61 @@ private slots:
 #endif
     }
 
+    // (Feusz, plan §8.4) relative stacking: each bar from the end of the
+    // one beneath it, positive up and negative down; missing values add
+    // nothing; the key's order reversed if asked
+    void barsStackedRelative() {
+        Document doc;
+        QVERIFY(
+            loadCommandScript(
+                doc, QStringLiteral("SetData('a', [2.0, -1.0])\nSetData('b', [-1.0, nan])\n"
+                                    "SetData('c', [1.0, -2.0])\n"
+                                    "Set('width', '10cm')\nSet('height', '10cm')\n"
+                                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                    "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+                                    "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+                                    "Add('axis', name='x', autoadd=False)\n"
+                                    "Add('axis', name='y', autoadd=False)\n"
+                                    "Set('y/direction', 'vertical')\n"
+                                    "Set('y/min', -4.0)\nSet('y/max', 4.0)\n"
+                                    "Add('bar', name='bar1', autoadd=False)\nTo('bar1')\n"
+                                    "Set('lengths', ('a', 'b', 'c'))\n"
+                                    "Set('keys', ('A', 'B', 'C'))\n"
+                                    "Set('mode', 'stacked-relative')\nSet('keyOrder', 'reversed')\n"
+                                    "To('..')\nAdd('key', name='key1', autoadd=False)\n"
+                                    "Set('key1/Background/hide', True)\n"
+                                    "Set('key1/Border/hide', True)\n"))
+                .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        // the bars' value ranges (y: 4 at the top, -4 at the bottom of 10cm)
+        const double cm = 720.0 / 25.4;
+        const auto value = [&](double y) { return 4 - y / (10 * cm) * 8; };
+        std::vector<std::pair<double, double>> bars; // (low, high) of each bar drawn
+        QStringList keys;
+        for (const Item& item : page.list.items()) {
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->fill) {
+                // (not the key's symbols, nor the page)
+                for (const QPolygonF& poly : p->path.toSubpathPolygons()) {
+                    const QRectF b = poly.boundingRect();
+                    if (b.height() > 0.5 * cm && b.height() < 9 * cm)
+                        bars.emplace_back(std::round(value(b.bottom()) * 100) / 100,
+                                          std::round(value(b.top()) * 100) / 100);
+                }
+            } else if (const auto* t = std::get_if<TextItem>(&item)) {
+                if (t->text.size() == 1)
+                    keys << t->text;
+            }
+        }
+        // a: 0..2 and -1..0; b: -1..0 (the second missing); c: 2..3 and -3..-1
+        const std::vector<std::pair<double, double>> expected{
+            {0, 2}, {-1, 0}, {-1, 0}, {2, 3}, {-3, -1}};
+        QCOMPARE(bars, expected);
+        QCOMPARE(keys,
+                 QStringList({QStringLiteral("C"), QStringLiteral("B"), QStringLiteral("A")}));
+    }
+
     // (Feusz) iminuit as the fitter, as Veusz uses it when installed:
     // the same minimum, and its errors
     void fitMinuit() {
