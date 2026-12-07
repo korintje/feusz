@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "render/fit.h"
+
+#include "core/commandinterface.h"
+#include "core/document.h"
+#include "core/error.h"
+#include "core/expression.h"
+#include "core/operations.h"
+#include "core/pyrepr.h"
+#include "core/setting.h"
+#include "core/widget.h"
+#include "render/controls.h"
+#include "render/numberformat.h"
+#include "render/plotters.h"
+#include "render/renderer.h"
+#include "render/style.h"
+
+#include <QLocale>
+#include <QRegularExpression>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace feusz::render {
+
+namespace {
+
+using Vec = std::vector<double>;
+
+double chi2Of(const Vec& f, const Vec& y, const Vec& inve2) {
+    if (f.size() != y.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    double c = 0;
+    for (size_t i = 0; i < y.size(); ++i)
+        c += (f[i] - y[i]) * (f[i] - y[i]) * inve2[i];
+    return c;
+}
+
+// numpy.linalg.solve(a, b) for an n * n matrix `a` (row order), by
+// Gaussian elimination with partial pivoting; false if singular
+bool solve(std::vector<double> a, Vec& b) {
+    const size_t n = b.size();
+    for (size_t col = 0; col < n; ++col) {
+        size_t pivot = col;
+        for (size_t r = col + 1; r < n; ++r)
+            if (std::abs(a[r * n + col]) > std::abs(a[pivot * n + col]))
+                pivot = r;
+        if (a[pivot * n + col] == 0 || !std::isfinite(a[pivot * n + col]))
+            return false;
+        if (pivot != col) {
+            for (size_t c = 0; c < n; ++c)
+                std::swap(a[col * n + c], a[pivot * n + c]);
+            std::swap(b[col], b[pivot]);
+        }
+        for (size_t r = col + 1; r < n; ++r) {
+            const double f = a[r * n + col] / a[col * n + col];
+            for (size_t c = col; c < n; ++c)
+                a[r * n + c] -= f * a[col * n + c];
+            b[r] -= f * b[col];
+        }
+    }
+    for (size_t i = n; i-- > 0;) {
+        double v = b[i];
+        for (size_t c = i + 1; c < n; ++c)
+            v -= a[i * n + c] * b[c];
+        b[i] = v / a[i * n + i];
+    }
+    return true;
+}
+
+// Veusz fitLM's derivatives: the function's (n * points) and chi2's
+// (beta), by forward differences
+void derivatives(const FitFunction& func, Vec& params, const Vec& x, const Vec& y, const Vec& inve2,
+                 const Vec& oldfunc, double chi2, double deltaderiv, Vec& beta,
+                 std::vector<Vec>& derivs) {
+    const size_t n = params.size();
+    for (size_t i = 0; i < n; ++i) {
+        const double saved = params[i];
+        params[i] += deltaderiv;
+        const Vec newFunc = func(params, x);
+        const double chi2New = chi2Of(newFunc, y, inve2);
+        params[i] = saved;
+        beta[i] = (chi2New - chi2) * (-0.5 / deltaderiv);
+        derivs[i].assign(x.size(), std::numeric_limits<double>::quiet_NaN());
+        if (newFunc.size() == x.size())
+            for (size_t k = 0; k < x.size(); ++k)
+                derivs[i][k] = (newFunc[k] - oldfunc[k]) * (1. / deltaderiv);
+    }
+}
+
+std::vector<double> alphaMatrix(const std::vector<Vec>& derivs, const Vec& inve2) {
+    const size_t n = derivs.size();
+    std::vector<double> alpha(n * n);
+    for (size_t j = 0; j < n; ++j)
+        for (size_t k = 0; k <= j; ++k) {
+            double v = 0;
+            for (size_t p = 0; p < inve2.size(); ++p)
+                v += derivs[j][p] * derivs[k][p] * inve2[p];
+            alpha[j * n + k] = alpha[k * n + j] = v;
+        }
+    return alpha;
+}
+
+// Python "%g"
+QString g(double v) {
+    return QString::asprintf("%g", v);
+}
+
+} // namespace
+
+FitLMResult fitLM(const FitFunction& func, std::vector<double> params, const std::vector<double>& x,
+                  const std::vector<double>& y, const std::vector<double>& errors, QStringList& log,
+                  double stopdeltalambda, double deltaderiv, int maxiters, double lambda) {
+    const size_t n = params.size();
+    Vec inve2(errors.size());
+    for (size_t i = 0; i < errors.size(); ++i)
+        inve2[i] = 1. / (errors[i] * errors[i]);
+
+    Vec oldfunc = func(params, x);
+    double chi2 = chi2Of(oldfunc, y, inve2);
+    Vec beta(n);
+    std::vector<Vec> derivs(n);
+
+    bool done = false;
+    int iters = 0;
+    // (Feusz: rejected steps are bounded too, where Veusz relies on lambda
+    // growing until a step is no worse)
+    for (int rejected = 0; iters < maxiters && !done && rejected < 1000;) {
+        derivatives(func, params, x, y, inve2, oldfunc, chi2, deltaderiv, beta, derivs);
+        std::vector<double> alpha = alphaMatrix(derivs, inve2);
+        // twiddle alpha using lambda (its diagonal)
+        for (size_t j = 0; j < n; ++j)
+            alpha[j * n + j] *= 1. + lambda;
+        Vec deltas = beta;
+        if (!solve(alpha, deltas)) {
+            log << QStringLiteral("Singular matrix. Aborting fit.");
+            break;
+        }
+        Vec newParams(n);
+        for (size_t i = 0; i < n; ++i)
+            newParams[i] = params[i] + deltas[i];
+        const Vec newFunc = func(newParams, x);
+        const double newChi2 = chi2Of(newFunc, y, inve2);
+        if (std::isnan(newChi2)) {
+            log << QStringLiteral("Chi2 is NaN. Aborting fit.");
+            break;
+        }
+        if (newChi2 > chi2) {
+            lambda *= 10.;
+            ++rejected;
+        } else {
+            done = chi2 - newChi2 < stopdeltalambda;
+            chi2 = newChi2;
+            params = newParams;
+            oldfunc = newFunc;
+            lambda *= 0.1;
+            ++iters;
+            QString line = QString::asprintf("%5i ", iters) + QString::asprintf("%8g ", chi2);
+            for (double p : params)
+                line += QString::asprintf("%8g ", p);
+            log << line;
+        }
+    }
+    if (!done)
+        log << QStringLiteral("Warning: maximum number of iterations reached");
+
+    FitLMResult r;
+    r.dof = int(y.size()) - int(n);
+    r.converged = done;
+    log << QStringLiteral("chi^2 = %1, dof = %2, reduced-chi^2 = %3")
+               .arg(g(chi2))
+               .arg(r.dof)
+               .arg(g(r.dof != 0 ? chi2 / r.dof : std::numeric_limits<double>::infinity()));
+
+    // (Feusz) the covariance: alpha's inverse at the result
+    if (n > 0 && std::isfinite(chi2)) {
+        derivatives(func, params, x, y, inve2, oldfunc, chi2, deltaderiv, beta, derivs);
+        const std::vector<double> alpha = alphaMatrix(derivs, inve2);
+        std::vector<double> cov(n * n);
+        bool ok = true;
+        for (size_t c = 0; c < n && ok; ++c) {
+            Vec e(n, 0.);
+            e[c] = 1;
+            ok = solve(alpha, e);
+            for (size_t rr = 0; rr < n; ++rr)
+                cov[rr * n + c] = e[rr];
+        }
+        if (ok)
+            r.covariance = std::move(cov);
+    }
+    r.params = std::move(params);
+    r.chi2 = chi2;
+    return r;
+}
+
+namespace {
+
+QChar documentDecimalPoint(const Document& doc) {
+    // (as Context::decimalPoint(): Veusz' document locale)
+    if (const Setting* s = doc.root()->settings().setting(QStringLiteral("englishlocale")))
+        if (s->value().toBool())
+            return QLatin1Char('.');
+    const QString dp = QLocale::system().decimalPoint();
+    return dp.size() == 1 ? dp.at(0) : QLatin1Char('.');
+}
+
+// Veusz str() of a setting's value
+QString pyStr(const QVariant& v) {
+    if (v.typeId() == QMetaType::QString)
+        return v.toString();
+    return pyRepr(v);
+}
+
+void keep(Vec& v, const std::vector<bool>& mask) {
+    Vec out;
+    for (size_t i = 0; i < v.size(); ++i)
+        if (mask[i])
+            out.push_back(v[i]);
+    v = std::move(out);
+}
+
+// Veusz getPlottedRange() of the axis named `name` of the fit
+std::array<double, 2> plottedRange(const Document& doc, const Widget& fit, const QString& name) {
+    const Widget* axis = lookupAxis(fit, name);
+    const Widget* page = &fit;
+    while (page && page->typeName() != QLatin1String("page"))
+        page = page->parent();
+    if (axis && page) {
+        const RenderResult result = renderPage(doc, *page);
+        for (const AxisBox& box : result.axisBoxes)
+            if (box.path == axis->path() && box.zoomable) {
+                const double a = box.inverse(box.minzoom), b = box.inverse(box.maxzoom);
+                return {std::min(a, b), std::max(a, b)};
+            }
+    }
+    throw Error(QStringLiteral("Cannot find the plotted range of axis '%1' to fit in").arg(name));
+}
+
+} // namespace
+
+FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
+    const Widget* w = doc.resolveWidget(doc.root(), path);
+    const SettingsGroup& s = w->settings();
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    if (!evaluator)
+        throw Error(QStringLiteral("Fitting needs Python, which this build of Feusz lacks"));
+    const QString function = settingString(s, QStringLiteral("function"));
+
+    // populate the input parameters
+    const QVariantMap values = s.setting(QStringLiteral("values"))->value().toMap();
+    const QStringList names = values.keys(); // (sorted)
+    Vec params;
+    for (const QString& n : names)
+        params.push_back(values.value(n).toDouble());
+
+    const QString variable = settingString(s, QStringLiteral("variable"), QStringLiteral("x"));
+    const bool varX = variable == QLatin1String("x");
+    bool unknown = false;
+    const auto xdata =
+        plotData(doc, s.setting(varX ? QStringLiteral("xData") : QStringLiteral("yData")), unknown);
+    const auto ydata =
+        plotData(doc, s.setting(varX ? QStringLiteral("yData") : QStringLiteral("xData")), unknown);
+    if (!xdata || !ydata)
+        throw Error(QStringLiteral("No data to fit"));
+    Vec xvals = xdata->data, yvals = ydata->data;
+    Vec yserr;
+    if (ydata->serr) {
+        yserr = *ydata->serr;
+    } else if (ydata->perr && ydata->nerr) {
+        log << QStringLiteral("Warning: Symmeterising positive and negative errors");
+        for (size_t i = 0; i < ydata->perr->size(); ++i)
+            yserr.push_back(std::sqrt(0.5 * ((*ydata->perr)[i] * (*ydata->perr)[i] +
+                                             (*ydata->nerr)[i] * (*ydata->nerr)[i])));
+    } else {
+        const double err = settingNumber(s, QStringLiteral("defErr"), 0.05);
+        if (settingString(s, QStringLiteral("defErrType"), QStringLiteral("absolute")) ==
+            QLatin1String("absolute")) {
+            log << QStringLiteral("Warning: No errors on values. Assuming absolute %1 errors.")
+                       .arg(pyReprFloat(err));
+            yserr.assign(yvals.size(), err);
+        } else {
+            log << QStringLiteral("Warning: No errors on values. Assuming fractional %1 errors.")
+                       .arg(pyReprFloat(err));
+            for (double y : yvals)
+                yserr.push_back(y * err < 1e-8 ? 1e-8 : y * err);
+        }
+    }
+    // (Veusz would fail on masking unequal arrays before its own check)
+    if (xvals.size() != yvals.size() || xvals.size() != yserr.size())
+        throw Error(QStringLiteral("Fit data not equal in length. Not fitting."));
+
+    // Veusz masks the variable's values by the axis' range, but by
+    // fitMin and fitMax the other values when the variable is y (as it
+    // does)
+    const auto mask = [&](const Vec& by, auto keepIf) {
+        std::vector<bool> m(by.size());
+        for (size_t i = 0; i < by.size(); ++i)
+            m[i] = keepIf(by[i]);
+        keep(xvals, m);
+        keep(yvals, m);
+        keep(yserr, m);
+    };
+    if (settingBool(s, QStringLiteral("fitRange"))) {
+        const auto drange = plottedRange(
+            doc, *w, settingString(s, varX ? QStringLiteral("xAxis") : QStringLiteral("yAxis")));
+        mask(varX ? xvals : yvals, [&](double v) { return v >= drange[0] && v <= drange[1]; });
+        log << QStringLiteral("Fitting %1 from %2 to %3").arg(variable, g(drange[0]), g(drange[1]));
+    }
+    const auto fitMin = floatOrAuto(s, QStringLiteral("fitMin"));
+    const auto fitMax = floatOrAuto(s, QStringLiteral("fitMax"));
+    if (fitMin)
+        mask(varX ? xvals : yvals, [&](double v) { return v >= *fitMin; });
+    if (fitMax)
+        mask(varX ? xvals : yvals, [&](double v) { return v <= *fitMax; });
+    if (fitMin || fitMax)
+        log << QStringLiteral("Fitting %1 between %2 and %3")
+                   .arg(variable, fitMin ? pyReprFloat(*fitMin) : QStringLiteral("Auto"),
+                        fitMax ? pyReprFloat(*fitMax) : QStringLiteral("Auto"));
+
+    if (params.size() > xvals.size())
+        throw Error(QStringLiteral("No degrees of freedom for fit. Not fitting"));
+
+    // only consider finite values
+    std::vector<bool> finite(xvals.size());
+    for (size_t i = 0; i < xvals.size(); ++i)
+        finite[i] = std::isfinite(xvals[i]) && std::isfinite(yvals[i]) && std::isfinite(yserr[i]);
+    keep(xvals, finite);
+    keep(yvals, finite);
+    keep(yserr, finite);
+    if (xvals.empty())
+        throw Error(QStringLiteral("No data values. Not fitting."));
+
+    // Veusz evalfunc(): the function with the fit's values and the
+    // parameters set
+    const FitFunction evalfunc = [&](const Vec& p, const Vec& x) -> Vec {
+        std::vector<std::pair<QString, double>> constants;
+        for (int i = 0; i < names.size(); ++i)
+            constants.emplace_back(names[i], p[size_t(i)]);
+        QStringList evalLog;
+        try {
+            return evaluator->evaluateFunction(doc, function, variable, x, evalLog, constants);
+        } catch (const Error&) {
+            return Vec(x.size(), std::numeric_limits<double>::quiet_NaN());
+        }
+    };
+
+    log << QStringLiteral("Minuit not available, falling back to simple L-M fitting:");
+    const FitLMResult r = fitLM(evalfunc, params, xvals, yvals, yserr, log);
+
+    FitReport report;
+    report.names = names;
+    report.values = r.params;
+    report.covariance = r.covariance;
+    report.chi2 = r.chi2;
+    report.dof = r.dof;
+    report.converged = r.converged;
+    report.points = int(xvals.size());
+    const size_t n = r.params.size();
+    for (size_t i = 0; i < n; ++i)
+        report.errors.push_back(r.covariance.empty() ? std::numeric_limits<double>::quiet_NaN()
+                                                     : std::sqrt(r.covariance[i * n + i]));
+
+    QVariantMap vals;
+    for (int i = 0; i < names.size(); ++i)
+        vals.insert(names[i], r.params[size_t(i)]);
+    auto ops = std::make_unique<OperationMultiple>(QStringLiteral("fit"));
+    const QString base = w->path() + QLatin1Char('/');
+    ops->add(OperationSettingSet::value(base + QStringLiteral("values"), vals));
+    ops->add(OperationSettingSet::value(base + QStringLiteral("chi2"), r.chi2));
+    ops->add(OperationSettingSet::value(base + QStringLiteral("dof"), qlonglong(r.dof)));
+    double redchi2 = -1.;
+    if (r.dof <= 0)
+        log << QStringLiteral("No degrees of freedom in fit.");
+    else
+        redchi2 = r.chi2 / r.dof;
+    ops->add(OperationSettingSet::value(base + QStringLiteral("redchi2"), redchi2));
+
+    // Veusz generateOutputExpr(): the function with the values put in,
+    // and the data's name for the variable
+    QMap<QString, QString> paramvals;
+    for (int i = 0; i < names.size(); ++i)
+        paramvals.insert(names[i], pyReprFloat(r.params[size_t(i)]));
+    paramvals.insert(
+        varX ? QStringLiteral("x") : QStringLiteral("y"),
+        pyStr(s.setting(varX ? QStringLiteral("xData") : QStringLiteral("yData"))->value()));
+    QString expr;
+    static const QRegularExpression sep(QStringLiteral("[^A-Za-z0-9.]"));
+    qsizetype from = 0;
+    const auto part = [&](const QString& p) { expr += paramvals.value(p, p); };
+    for (auto it = sep.globalMatch(function); it.hasNext();) {
+        const auto m = it.next();
+        part(function.mid(from, m.capturedStart() - from));
+        expr += m.captured();
+        from = m.capturedEnd();
+    }
+    part(function.mid(from));
+    ops->add(OperationSettingSet::value(base + QStringLiteral("outExpr"), expr));
+
+    // Veusz updateOutputLabel()
+    const QString labelName = settingString(s, QStringLiteral("outLabel"));
+    const auto labels = widgetChoices(*w, {QStringLiteral("label")});
+    if (auto it = labels.find(labelName); it != labels.end()) {
+        const QChar dp = documentDecimalPoint(doc);
+        QStringList txt;
+        for (int i = 0; i < names.size(); ++i)
+            txt << QStringLiteral("%1 = %2").arg(
+                names[i], formatNumber(r.params[size_t(i)], QStringLiteral("%.4Vg"), dp));
+        txt << QStringLiteral("\\chi^{2}_{\\nu} = %1/%2 = %3")
+                   .arg(formatNumber(r.chi2, QStringLiteral("%.4Vg"), dp))
+                   .arg(r.dof)
+                   .arg(formatNumber(r.dof != 0 ? r.chi2 / r.dof
+                                                : std::numeric_limits<double>::infinity(),
+                                     QStringLiteral("%.4Vg"), dp));
+        ops->add(OperationSettingSet::value(it->second->path() + QStringLiteral("/label"),
+                                            txt.join(QStringLiteral("\\\\"))));
+    }
+    doc.applyOperation(std::move(ops));
+    return report;
+}
+
+void registerWidgetActions() {
+    registerWidgetAction(
+        QStringLiteral("fit"), QStringLiteral("fit"),
+        [](Document& doc, const QString& path, QStringList& log) { fitWidget(doc, path, log); });
+}
+
+} // namespace feusz::render

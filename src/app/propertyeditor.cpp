@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "propertyeditor.h"
 
+#include "core/commandinterface.h"
 #include "core/dataset.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -43,6 +44,7 @@
 #include <QSpinBox>
 #include <QTextDocument>
 #include <QTextEdit>
+#include <QTimer>
 #include <QToolButton>
 
 #include <algorithm>
@@ -175,6 +177,8 @@ void PropertyEditor::rebuild() {
             return;
         top = next;
     }
+    if (m_mode == Mode::Properties && m_group.isEmpty())
+        addActions(*w);
     for (const auto& node : top->children()) {
         if (node->isGroup()) {
             // StyleSheet is edited through its own dialog in Veusz
@@ -194,6 +198,57 @@ void PropertyEditor::rebuild() {
     }
     if (verticalScrollBar())
         verticalScrollBar()->setValue(scroll);
+}
+
+void PropertyEditor::addActions(const Widget& w) {
+    // Veusz widget actions (Widget.addAction() in widgets/fit.py and
+    // grid.py), shown first by its PropertyList._addActions(); run on each
+    // widget edited (Veusz SettingsProxyMulti.onAction())
+    struct WidgetActionInfo {
+        const char* type;
+        const char* name;
+        const char* usertext;
+        const char* descr;
+    };
+    static const WidgetActionInfo actions[] = {
+        {"fit", "fit", QT_TR_NOOP("Fit function"), QT_TR_NOOP("Fit function")},
+        {"grid", "zeroMargins", QT_TR_NOOP("Zero margins"),
+         QT_TR_NOOP("Zero margins of graphs in grid")},
+    };
+    for (const WidgetActionInfo& a : actions) {
+        if (w.typeName() != QLatin1String(a.type))
+            continue;
+        const QStringList paths = QStringList{m_widgetPath} + m_others;
+        bool all = true;
+        for (const QString& p : m_others) {
+            try {
+                all = all && m_doc->resolveWidget(nullptr, p)->typeName() == w.typeName();
+            } catch (const Error&) {
+                all = false;
+            }
+        }
+        if (!all)
+            continue;
+        auto* item = new QTreeWidgetItem(this);
+        item->setText(0, tr(a.usertext));
+        auto* button = new QPushButton(tr(a.usertext));
+        button->setToolTip(tr(a.descr));
+        const QString name = QString::fromLatin1(a.name);
+        connect(button, &QPushButton::clicked, this, [this, paths, name] {
+            // (after the click: the action rebuilds this editor)
+            QTimer::singleShot(0, this, [this, paths, name] {
+                CommandInterface ci(*m_doc);
+                for (const QString& p : paths) {
+                    try {
+                        ci.Action(name, p);
+                    } catch (const Error& e) {
+                        emit errorMessage(e.message());
+                    }
+                }
+            });
+        });
+        setItemWidget(item, 1, button);
+    }
 }
 
 void PropertyEditor::addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group) {

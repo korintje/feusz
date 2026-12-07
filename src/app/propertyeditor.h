@@ -14,6 +14,7 @@ namespace feusz {
 class Document;
 class Setting;
 class SettingsGroup;
+class Widget;
 struct SettingSpec;
 } // namespace feusz
 
@@ -78,6 +79,8 @@ protected:
 
 private:
     void rebuild();
+    // Veusz widget actions: a button for each (the fit's Fit function)
+    void addActions(const Widget& w);
     void addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group);
     void addSetting(QTreeWidgetItem* parentItem, Setting* s);
     QWidget* makeEditor(Setting* s);
