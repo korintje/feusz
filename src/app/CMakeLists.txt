@@ -30,12 +30,16 @@ add_library(feusz_gui STATIC
     icons.h icons.cpp
     updatecheck.h updatecheck.cpp
     aboutdialog.h aboutdialog.cpp
+    oleclipboard.h oleclipboard.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(feusz_gui PUBLIC Feusz::core Feusz::render Qt6::Gui Qt6::Network Qt6::Widgets
                                         Qt6::PrintSupport Qt6::Svg)
 feusz_set_warnings(feusz_gui)
+if(WIN32)
+    target_link_libraries(feusz_gui PUBLIC Feusz::olestorage)
+endif()
 # Veusz' icons (icons/LICENSE-icons), read as SVG by Qt's icon engine
 file(GLOB feusz_icons RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg")

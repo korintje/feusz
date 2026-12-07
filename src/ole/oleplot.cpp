@@ -127,19 +127,6 @@ std::optional<QByteArray> readFileSharing(const QString& file, qint64 maximum,
     return bytes.left(maximum + 1);
 }
 
-bool isPresentableMetafile(const QByteArray& bytes) {
-    // (EMR_HEADER: type 1, its size, the frames, " EMF" at 40, the file's
-    // size at 48)
-    if (bytes.size() < 88 || bytes.size() > 64 * 1024 * 1024)
-        return false;
-    const auto u32 = [&](int at) {
-        quint32 v = 0;
-        std::memcpy(&v, bytes.constData() + at, sizeof v);
-        return v;
-    };
-    return u32(0) == 1 && u32(40) == 0x464D4520 && u32(48) == quint32(bytes.size());
-}
-
 QByteArray OlePlot::enhancedMetafile() const {
     if (!m_presentation.isEmpty())
         return m_presentation;
@@ -151,10 +138,8 @@ QByteArray OlePlot::enhancedMetafile() const {
 
 QSize OlePlot::pageExtent() const {
     if (!m_presentation.isEmpty()) {
-        // (the presentation's frame: rclFrame, inclusive, at 24)
-        qint32 frame[4];
-        std::memcpy(frame, m_presentation.constData() + 24, sizeof frame);
-        return {std::max(1, frame[2] - frame[0] + 1), std::max(1, frame[3] - frame[1] + 1)};
+        const SIZEL extent = metafileExtent(m_presentation);
+        return {int(extent.cx), int(extent.cy)};
     }
     const std::vector<const Widget*> pages = render::pages(*m_doc);
     if (!m_error.isEmpty() || pages.empty())

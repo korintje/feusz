@@ -29,6 +29,7 @@
 #include "icons.h"
 #include "imageclipboard.h"
 #include "importdialog.h"
+#include "oleclipboard.h"
 #include "pageview.h"
 #include "plugindialog.h"
 #include "preferencesdialog.h"
@@ -1781,6 +1782,18 @@ void MainWindow::copySelected() {
     if (widgets.empty())
         return;
     auto* mime = new QMimeData;
+    // For OLE containers (Word), a plot to embed, first, with its picture
+    // (plan §7.5 stage 3; a first version: the whole document, presented
+    // as its first page)
+    if (const std::vector<const Widget*> pages = render::pages(*m_doc); !pages.empty()) {
+        registerOlePlotClipboardFormats();
+        registerEmfClipboardFormat();
+        const QByteArray emf = render::writeEmf(render::renderPage(*m_doc, *pages.front()).list);
+        const QString dir =
+            m_filename.isEmpty() ? QDir::currentPath() : QFileInfo(m_filename).absolutePath();
+        addOlePlot(mime, documentSaveText(*m_doc, dir), emf);
+        mime->setData(QStringLiteral("image/x-emf"), emf);
+    }
     mime->setData(QLatin1String(kWidgetMimeType), widgetsMimeText(widgets).toUtf8());
     QApplication::clipboard()->setMimeData(mime);
 }

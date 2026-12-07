@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/document.h"
+#include "olestorage/plotstorage.h"
 
 #include <QFileSystemWatcher>
 #include <QTemporaryDir>
@@ -103,10 +104,5 @@ void trace(const QString& text);
 // (for tests).
 std::optional<QByteArray> readFileSharing(const QString& file, qint64 maximum,
                                           const std::function<void()>& whileOpen = {});
-
-// Whether `bytes` are an EMF that can be presented: its header (a
-// header record with the EMF signature, its size the data's) and at most
-// 64 MiB
-bool isPresentableMetafile(const QByteArray& bytes);
 
 } // namespace feusz::ole

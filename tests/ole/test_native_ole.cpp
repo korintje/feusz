@@ -14,6 +14,7 @@
 #include <QTest>
 #include <QThread>
 
+#include <optional>
 #include <wrl/client.h>
 
 using Microsoft::WRL::ComPtr;
@@ -264,6 +265,54 @@ private slots:
         format.dwAspect = DVASPECT_ICON;
         QCOMPARE(data->QueryGetData(&format), DV_E_DVASPECT);
         QCOMPARE(persist->HandsOffStorage(), S_OK);
+    }
+    // The document's stream carries its format's version: plots stored
+    // before there were versions are read, and ones of a newer format are
+    // refused as such
+    void formatVersions() {
+        const QString document = QStringLiteral("Add('page', name='page1', autoadd=False)\n");
+        ComPtr<IStorage> storage = newStorage();
+        QCOMPARE(writePlot(storage.Get(), {document, {}, {9000, 4000}}), S_OK);
+        const auto header = [&] {
+            ComPtr<IStream> stream;
+            QByteArray bytes(8, Qt::Uninitialized);
+            if (FAILED(storage->OpenStream(L"FeuszDocument", nullptr,
+                                           STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream)) ||
+                FAILED(stream->Read(bytes.data(), 8, nullptr)))
+                return QByteArray();
+            return bytes;
+        };
+        QCOMPARE(header(), QByteArray("FSZV\0\0\0\x02", 8));
+        StoredPlot read;
+        QCOMPARE(readPlot(storage.Get(), read), S_OK);
+        QCOMPARE(read.document, document);
+        QCOMPARE(read.extent.cx, 9000);
+        QCOMPARE(read.presentation, QByteArray());
+        const auto store = [&](quint32 magic, std::optional<quint32> version) {
+            QByteArray bytes;
+            QDataStream output(&bytes, QIODevice::WriteOnly);
+            output.setVersion(QDataStream::Qt_6_8);
+            output << magic;
+            if (version)
+                output << *version;
+            output << qint32(9000) << qint32(4000) << document.toUtf8();
+            ComPtr<IStream> stream;
+            return SUCCEEDED(storage->CreateStream(
+                       L"FeuszDocument", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0,
+                       &stream)) &&
+                   SUCCEEDED(stream->Write(bytes.constData(), ULONG(bytes.size()), nullptr));
+        };
+        QVERIFY(store(0x46535a31, std::nullopt)); // ("FSZ1", unversioned)
+        read = {};
+        QCOMPARE(readPlot(storage.Get(), read), S_OK);
+        QCOMPARE(read.document, document);
+        QVERIFY(store(0x46535a56, plotFormatVersion + 1));
+        QCOMPARE(readPlot(storage.Get(), read), STG_E_OLDDLL);
+        ComPtr<IPersistStorage> persist;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&persist)), S_OK);
+        QCOMPARE(persist->Load(storage.Get()), STG_E_OLDDLL);
+        QVERIFY(store(0x46535a56, 1));
+        QCOMPARE(readPlot(storage.Get(), read), STG_E_INVALIDHEADER);
     }
     void malformedStorage() {
         ComPtr<IPersistStorage> persist;
