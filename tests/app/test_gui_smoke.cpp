@@ -33,6 +33,7 @@
 #include "importdialog.h"
 #include "importtreemodel.h"
 #include "mainwindow.h"
+#include "olelink/editlink.h"
 #include "pageview.h"
 #include "plugindialog.h"
 #include "preferencesdialog.h"
@@ -56,7 +57,6 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
-#include <QDateTime>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -72,6 +72,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
+#include <QLocalServer>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -98,7 +99,6 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextEdit>
-#include <QThread>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -110,6 +110,7 @@
 #include <cmath>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <numbers>
 #include <optional>
 #include <thread>
@@ -168,28 +169,95 @@ private slots:
     // (Feusz, for its OLE server) feusz --ole-presentation: before each
     // save to the document, the first page as EMF, drawn as the window
     // draws it (expressions evaluated); a save elsewhere leaves it
-    void olePresentation() {
-        QTemporaryDir dir;
-        const QString document = dir.filePath(QStringLiteral("plot.fsz"));
-        const QString emf = dir.filePath(QStringLiteral("plot.emf"));
-        const auto write = [](const QString& name, const QByteArray& text) {
-            QFile f(name);
-            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+    // Editing a plot embedded by Feusz' OLE server (feusz --ole-edit):
+    // linked to a stand-in of the server, Feusz gets the plot, and Save
+    // puts it back, with its first page as drawn here (expressions
+    // evaluated), until the server closes the link
+    void oleEdit() {
+        const QString text =
+            QStringLiteral("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                           "Add('graph', name='graph1')\nTo('graph1')\n"
+                           "Add('xy', name='xy1', autoadd=False)\nTo('xy1')\n"
+                           "Set('xData', '[1, 2, 3]')\nSet('yData', '[2, 4, 8]')\n");
+        const QString name =
+            QStringLiteral("feusz-test-%1").arg(QCoreApplication::applicationPid());
+        // the stand-in server, in a thread of its own (Feusz waits for it):
+        // it answers the first save with "taken", the second "not", and
+        // then closes the link
+        std::promise<void> listening;
+        std::mutex lock;
+        std::vector<feusz::ole::EditMessage> received;
+        std::thread server([&] {
+            QLocalServer listener;
+            listener.setSocketOptions(QLocalServer::UserAccessOption);
+            const bool ok = listener.listen(name);
+            listening.set_value();
+            if (!ok || !listener.waitForNewConnection(20000))
+                return;
+            feusz::ole::EditChannel link(listener.nextPendingConnection());
+            const auto take = [&](std::optional<feusz::ole::EditMessage> m) {
+                std::lock_guard<std::mutex> guard(lock);
+                if (m)
+                    received.push_back(*m);
+                return m.has_value();
+            };
+            if (!take(link.waitForMessage(20000)))
+                return;
+            link.send({feusz::ole::EditMessage::Plot,
+                       text,
+                       {},
+                       0,
+                       QStringLiteral("Document1 - Microsoft Word")});
+            if (!take(link.waitForMessage(20000)))
+                return;
+            link.send({feusz::ole::EditMessage::Saved, {}, {}, 1, {}});
+            if (!take(link.waitForMessage(20000)))
+                return;
+            link.send({feusz::ole::EditMessage::Saved, {}, {}, 0, QStringLiteral("Not now.")});
+            link.waitForMessage(500);
+            link.close();
+        });
+        listening.get_future().wait();
+        QString boxText;
+        const auto closeBox = [&boxText] {
+            QTimer::singleShot(0, [&boxText] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    boxText = box->text();
+                    box->close();
+                }
+            });
         };
-        QVERIFY(write(document, "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
-                                "Add('graph', name='graph1')\nTo('graph1')\n"
-                                "Add('xy', name='xy1', autoadd=False)\nTo('xy1')\n"
-                                "Set('xData', '[1, 2, 3]')\nSet('yData', '[2, 4, 8]')\n"));
         MainWindow w;
-        w.setPresentationFile(document, emf);
-        QVERIFY(w.openFile(document, false));
-        QVERIFY(!QFile::exists(emf));
-        QVERIFY(w.saveFile(document));
-        QFile f(emf);
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QByteArray drawn = f.readAll();
-        f.close();
-        QCOMPARE(drawn.mid(40, 4), QByteArray(" EMF"));
+        QVERIFY(w.editOlePlot(name, QStringLiteral("key")));
+        QVERIFY(w.editsOlePlot());
+        QVERIFY(w.fileName().isEmpty());
+        QVERIFY(w.windowTitle().contains(QStringLiteral("Document1 - Microsoft Word")));
+        QCOMPARE(w.document()->root()->children().size(), size_t(1));
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            QCOMPARE(received.size(), size_t(1));
+            QCOMPARE(received[0].type, feusz::ole::EditMessage::Hello);
+            QCOMPARE(received[0].text, QStringLiteral("key"));
+            QCOMPARE(received[0].value, feusz::ole::editLinkVersion);
+        }
+        QAction* save = nullptr;
+        for (QAction* a : w.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence(QKeySequence::Save))
+                save = a;
+        QVERIFY(save);
+        // taken
+        w.document()->setModified(true);
+        save->trigger();
+        QVERIFY(!w.document()->isModified());
+        QByteArray drawn;
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            QCOMPARE(received.size(), size_t(2));
+            QCOMPARE(received[1].type, feusz::ole::EditMessage::Save);
+            // (the document as saved: the plot's widgets)
+            QVERIFY(received[1].text.contains(QStringLiteral("Add('xy', name='xy1'")));
+            drawn = received[1].presentation;
+        }
         const auto* page = feusz::render::pages(*w.document()).front();
         QCOMPARE(drawn,
                  feusz::render::writeEmf(feusz::render::renderPage(*w.document(), *page).list));
@@ -203,27 +271,46 @@ private slots:
         QVERIFY(evaluator);
         QVERIFY(drawn != unevaluated);
 #endif
-        // read by another program (as the OLE server reads it) just as it
-        // is saved: replacing it is tried again until it is closed
-        {
-            const QDateTime before = QFileInfo(emf).lastModified();
-            QThread::msleep(50);
-            std::promise<void> opened;
-            std::thread reader([&] {
-                QFile held(emf); // (on Windows, it cannot be replaced meanwhile)
-                held.open(QIODevice::ReadOnly);
-                opened.set_value();
-                QThread::msleep(200);
-            });
-            opened.get_future().wait();
-            const bool saved = w.saveFile(document);
-            reader.join();
-            QVERIFY(saved);
-            QVERIFY(QFileInfo(emf).lastModified() > before);
-        }
-        QVERIFY(QFile::remove(emf));
-        QVERIFY(w.saveFile(dir.filePath(QStringLiteral("other.fsz"))));
-        QVERIFY(!QFile::exists(emf));
+        // not taken: the user is told why
+        w.document()->setModified(true);
+        closeBox();
+        save->trigger();
+        QVERIFY(w.document()->isModified());
+        QVERIFY(boxText.contains(QStringLiteral("Not now.")));
+        // the server closing the link: the user is told (a box, closed
+        // here), and the plot is no longer saved into
+        boxText.clear();
+        QTimer closer;
+        QObject::connect(&closer, &QTimer::timeout, [&boxText] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                boxText = box->text();
+                box->close();
+            }
+        });
+        closer.start(50);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.editsOlePlot(), 10000);
+        QTRY_VERIFY(!boxText.isEmpty());
+        closer.stop();
+        server.join();
+        QVERIFY(!w.windowTitle().contains(QStringLiteral("Microsoft Word")));
+    }
+
+    // A plot the server does not give (no server, or it closes the link):
+    // Feusz says so and keeps its document
+    void oleEditFails() {
+        MainWindow w;
+        QString boxText;
+        QTimer::singleShot(0, [&boxText] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                boxText = box->text();
+                box->close();
+            }
+        });
+        QVERIFY(!w.editOlePlot(
+            QStringLiteral("feusz-test-none-%1").arg(QCoreApplication::applicationPid()),
+            QStringLiteral("key")));
+        QVERIFY(!boxText.isEmpty());
+        QVERIFY(!w.editsOlePlot());
     }
 
     // Opening a command-line document must survive initial widget layout and

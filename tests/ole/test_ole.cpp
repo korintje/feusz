@@ -1,18 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The OLE plot prototype (plan §7.5 stage 3), without COM: its document,
-// drawing, and editing through a file.
+// drawing, and editing (by Feusz, linked to it: olelink/editlink.h).
 #include "ole/oleplot.h"
 
-#include <QFile>
+#include <QDeadlineTimer>
 #include <QImage>
+#include <QLocalSocket>
 #include <QPainter>
-#include <QSaveFile>
 #include <QSettings>
 #include <QSignalSpy>
-#include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
+#include <memory>
+#include <vector>
+
+using feusz::ole::EditChannel;
+using feusz::ole::editLinkVersion;
+using feusz::ole::EditMessage;
 using feusz::ole::OlePlot;
+
+namespace {
+// A stand-in Feusz: linked to a plot, it keeps what it receives
+struct Feusz {
+    explicit Feusz(const QString& name) : socket(new QLocalSocket) {
+        socket->connectToServer(name);
+        if (!socket->waitForConnected(5000)) {
+            delete socket;
+            socket = nullptr;
+            return;
+        }
+        link = std::make_unique<EditChannel>(socket);
+        QObject::connect(link.get(), &EditChannel::received,
+                         [this](const EditMessage& m) { messages.push_back(m); });
+        QObject::connect(link.get(), &EditChannel::closed, [this] { closed = true; });
+    }
+    QLocalSocket* socket;
+    std::unique_ptr<EditChannel> link;
+    std::vector<EditMessage> messages;
+    bool closed = false;
+};
+} // namespace
 
 class TestOle : public QObject {
     Q_OBJECT
@@ -47,60 +75,10 @@ private slots:
         QCOMPARE(plot.presentation(), emf);
         QCOMPARE(plot.enhancedMetafile(), emf);
         QCOMPARE(plot.pageExtent(), drawn.pageExtent());
-        // (editing: kept, by the edit's files too, until Feusz saves)
-        QSignalSpy edited(&plot, &OlePlot::documentEdited);
-        QVERIFY(!plot.edit({}).isEmpty());
-        plot.reloadEdited();
-        QCOMPARE(plot.presentation(), emf);
-        QCOMPARE(edited.count(), 0);
         plot.setDocument(QStringLiteral("Add('page', name='page1')\n"), QByteArray(100, 'x'));
         QVERIFY(plot.presentation().isEmpty());
         plot.setDocument({}, emf);
         QVERIFY(plot.presentation().isEmpty());
-    }
-
-    // The edit's files are read without keeping Feusz from removing them
-    // meanwhile (as it does a presentation it could not write); replacing
-    // one being read fails still, so Feusz tries again (see
-    // test_gui_smoke's olePresentation)
-    void readSharing() {
-        QTemporaryDir dir;
-        const QString file = dir.filePath(QStringLiteral("plot.emf"));
-        const auto save = [&](const QByteArray& bytes) {
-            QSaveFile f(file);
-            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
-        };
-        QVERIFY(save("old"));
-        bool removed = false;
-        const std::optional<QByteArray> read =
-            feusz::ole::readFileSharing(file, 100, [&] { removed = QFile::remove(file); });
-        QVERIFY(removed);
-        QCOMPARE(read.value_or(QByteArray()), QByteArray("old"));
-        QVERIFY(!feusz::ole::readFileSharing(file, 100));
-        // (at most the maximum and one more)
-        QVERIFY(save("0123456789"));
-        QCOMPARE(feusz::ole::readFileSharing(file, 4).value_or(QByteArray()), QByteArray("01234"));
-    }
-
-    // A save is several changes of the edit's files: read once, when quiet
-    void editReadOnce() {
-        OlePlot plot;
-        const QString file = plot.edit({});
-        QVERIFY(!file.isEmpty());
-        QSignalSpy edited(&plot, &OlePlot::documentEdited);
-        for (int i = 1; i <= 3; ++i) {
-            QSaveFile f(file);
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write(QStringLiteral("Add('page', name='page1')\nSet('width', '%1cm')\n")
-                        .arg(10 + i)
-                        .toUtf8());
-            QVERIFY(f.commit());
-            QTest::qWait(20);
-        }
-        QTRY_COMPARE(edited.count(), 1);
-        QTest::qWait(500);
-        QCOMPARE(edited.count(), 1);
-        QCOMPARE(plot.pageExtent().width(), 13000);
     }
 
     // An edit read back replaces the document: what it changes, data and
@@ -151,24 +129,118 @@ private slots:
         QVERIFY(plot.error().isEmpty());
     }
 
+    // Editing: the plot listens for the Feusz started with its editor
+    // arguments, which says who it is, gets the plot, and saves into it
     void editing() {
         OlePlot plot;
+        plot.setHostName(QStringLiteral("Document1 - Microsoft Word"));
         QSignalSpy edited(&plot, &OlePlot::documentEdited);
-        const QString file = plot.edit({}); // (no Feusz started)
-        QVERIFY(!file.isEmpty());
-        QFile f(file);
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        QCOMPARE(QString::fromUtf8(f.readAll()), plot.document());
-        f.close();
-        // as Feusz saves it
+        QVERIFY(plot.editorArguments().isEmpty());
+        QVERIFY(plot.edit());
+        const QStringList arguments = plot.editorArguments();
+        QCOMPARE(arguments.size(), 4);
+        QCOMPARE(arguments[0], QStringLiteral("--ole-edit"));
+        QCOMPARE(arguments[2], QStringLiteral("--ole-key"));
+        QVERIFY(plot.edit()); // (as it is)
+        QCOMPARE(plot.editorArguments(), arguments);
+        Feusz feusz(arguments[1]);
+        QVERIFY(feusz.link);
+        QVERIFY(feusz.link->send({EditMessage::Hello, arguments[3], {}, editLinkVersion, {}}));
+        QTRY_COMPARE(feusz.messages.size(), size_t(1));
+        QCOMPARE(feusz.messages[0].type, EditMessage::Plot);
+        QCOMPARE(feusz.messages[0].text, plot.document());
+        QCOMPARE(feusz.messages[0].note, QStringLiteral("Document1 - Microsoft Word"));
+        QVERIFY(plot.isLinked());
+        QVERIFY(plot.editorArguments().isEmpty()); // (no longer listening)
+        // a save: the document and its presentation
+        OlePlot drawn;
+        drawn.setDocument(QStringLiteral("Add('page', name='page1')\nSet('width', '3cm')\n"));
         const QString changed =
             plot.document() + QStringLiteral("Set('/page1/graph1/x/label', 'Time')\n");
-        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        f.write(changed.toUtf8());
-        f.close();
-        QTRY_COMPARE(edited.count(), 1);
+        QVERIFY(feusz.link->send({EditMessage::Save, changed, drawn.enhancedMetafile(), 0, {}}));
+        QTRY_COMPARE(feusz.messages.size(), size_t(2));
+        QCOMPARE(feusz.messages[1].type, EditMessage::Saved);
+        QCOMPARE(feusz.messages[1].value, 1u);
+        QCOMPARE(edited.count(), 1);
         QCOMPARE(plot.document(), changed);
-        QVERIFY(plot.error().isEmpty());
+        QCOMPARE(plot.presentation(), drawn.enhancedMetafile());
+        // (the same again: taken, nothing changed)
+        QVERIFY(feusz.link->send({EditMessage::Save, changed, drawn.enhancedMetafile(), 0, {}}));
+        QTRY_COMPARE(feusz.messages.size(), size_t(3));
+        QCOMPARE(feusz.messages[2].value, 1u);
+        QCOMPARE(edited.count(), 1);
+        // refused, and why: what the plot cannot read again (plan §6), or
+        // nothing
+        QVERIFY(feusz.link->send({EditMessage::Save,
+                                  QStringLiteral("import os\nos.system('echo unsafe')\n"),
+                                  {},
+                                  0,
+                                  {}}));
+        QVERIFY(feusz.link->send({EditMessage::Save, {}, {}, 0, {}}));
+        QTRY_COMPARE(feusz.messages.size(), size_t(5));
+        for (size_t i : {3, 4}) {
+            QCOMPARE(feusz.messages[i].type, EditMessage::Saved);
+            QCOMPARE(feusz.messages[i].value, 0u);
+            QVERIFY(!feusz.messages[i].note.isEmpty());
+        }
+        QCOMPARE(edited.count(), 1);
+        QCOMPARE(plot.document(), changed);
+        // Feusz closing ends the edit
+        feusz.link->close();
+        QTRY_VERIFY(!plot.isLinked());
+    }
+
+    // Only the Feusz with the key (and the link's version) is linked
+    void strangersRefused() {
+        OlePlot plot;
+        QVERIFY(plot.edit());
+        const QStringList arguments = plot.editorArguments();
+        Feusz stranger(arguments[1]);
+        QVERIFY(stranger.link->send(
+            {EditMessage::Hello, QStringLiteral("guess"), {}, editLinkVersion, {}}));
+        QTRY_VERIFY(stranger.closed);
+        Feusz older(arguments[1]);
+        QVERIFY(older.link->send({EditMessage::Hello, arguments[3], {}, editLinkVersion + 1, {}}));
+        QTRY_VERIFY(older.closed);
+        Feusz rude(arguments[1]); // (a save first)
+        QVERIFY(rude.link->send({EditMessage::Save, plot.document(), {}, 0, {}}));
+        QTRY_VERIFY(rude.closed);
+        QVERIFY(!plot.isLinked());
+        QCOMPARE(stranger.messages.size(), size_t(0));
+        Feusz feusz(arguments[1]);
+        QVERIFY(feusz.link->send({EditMessage::Hello, arguments[3], {}, editLinkVersion, {}}));
+        QTRY_COMPARE(feusz.messages.size(), size_t(1));
+        QVERIFY(plot.isLinked());
+        // (and then no other)
+        auto* socket = new QLocalSocket;
+        socket->connectToServer(arguments[1]);
+        QVERIFY(!socket->waitForConnected(1000));
+        delete socket;
+        // ending the edit closes the link: Feusz is told
+        plot.endEdit();
+        QTRY_VERIFY(feusz.closed);
+        QVERIFY(!plot.isLinked());
+    }
+
+    // A save not yet handled when the container closes the plot is taken
+    // first (readPendingEdits, without the event loop)
+    void pendingSave() {
+        OlePlot plot;
+        QVERIFY(plot.edit());
+        const QStringList arguments = plot.editorArguments();
+        Feusz feusz(arguments[1]);
+        QVERIFY(feusz.link->send({EditMessage::Hello, arguments[3], {}, editLinkVersion, {}}));
+        QTRY_COMPARE(feusz.messages.size(), size_t(1));
+        const QString changed =
+            plot.document() + QStringLiteral("Set('/page1/graph1/x/label', 'Late')\n");
+        QVERIFY(feusz.link->send({EditMessage::Save, changed, {}, 0, {}}));
+        // (as it arrives, the event loop not running)
+        const QDeadlineTimer deadline(5000);
+        while (plot.document() != changed && !deadline.hasExpired()) {
+            plot.readPendingEdits();
+            QThread::msleep(10);
+        }
+        QCOMPARE(plot.document(), changed);
     }
 };
 

@@ -20,6 +20,10 @@ class QTreeView;
 
 class QPagedPaintDevice;
 
+namespace feusz::ole {
+class EditChannel;
+}
+
 namespace feusz {
 class CommandInterface;
 class Document;
@@ -46,10 +50,15 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
-    // (Feusz, for its OLE server) Before each save to `document`, the first
-    // page is written to `emf` as EMF, drawn as the window draws it: the
-    // plot's presentation in the container (feusz --ole-presentation)
-    void setPresentationFile(const QString& document, const QString& emf);
+    // (for Feusz' OLE server: feusz --ole-edit <name> --ole-key <key>)
+    // Edits the plot whose server listens at `name`: its document replaces
+    // this one, and Save puts the document back into it (with its first
+    // page as drawn here) until the plot's document closes it or another
+    // document is opened. Returns false (after telling the user) if it
+    // could not.
+    bool editOlePlot(const QString& name, const QString& key);
+    // whether Save puts the document into an embedded plot
+    bool editsOlePlot() const { return m_oleLink; }
     // Veusz dirname: where the open and save dialogs start (the folder last
     // used, or with the preference dirname_usecwd the working directory)
     QString dialogDirectory() const { return m_dirname; }
@@ -210,7 +219,12 @@ private:
     QString m_selectedPath;
     QStringList m_selectedPaths; // all selected (kept across model resets)
     QString m_filename;
-    QString m_presentedDocument, m_presentationFile; // (setPresentationFile)
+    // the embedded plot being edited (editOlePlot), and what it is in
+    ole::EditChannel* m_oleLink = nullptr;
+    QString m_oleHost;
+    bool saveOlePlot();
+    void closeOleLink();
+    void oleLinkClosed();
     // Veusz MainWindow.dirname: where the open and save dialogs start
     QString m_dirname;
     void setDialogDirectory(const QString& dir);

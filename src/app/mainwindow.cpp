@@ -30,6 +30,7 @@
 #include "imageclipboard.h"
 #include "importdialog.h"
 #include "oleclipboard.h"
+#include "olelink/editlink.h"
 #include "pageview.h"
 #include "plugindialog.h"
 #include "preferencesdialog.h"
@@ -65,10 +66,12 @@
 #include <QImage>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLocalSocket>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPointer>
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QPushButton>
@@ -78,7 +81,6 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
-#include <QThread>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -950,6 +952,8 @@ void MainWindow::applyUndoLimits() {
 }
 
 void MainWindow::setDocument(std::unique_ptr<Document> doc) {
+    // (another document is saved into an embedded plot no more)
+    closeOleLink();
     // Tear down every view bound to the previous document first.
     delete findChild<ImportDialog*>();
     delete findChild<DataEditDialog*>();
@@ -1037,7 +1041,10 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
 }
 
 void MainWindow::updateTitle() {
-    const QString name = m_filename.isEmpty() ? tr("Untitled") : QFileInfo(m_filename).fileName();
+    const QString name =
+        m_oleLink ? (m_oleHost.isEmpty() ? tr("Embedded plot") : tr("Plot in %1").arg(m_oleHost))
+        : m_filename.isEmpty() ? tr("Untitled")
+                               : QFileInfo(m_filename).fileName();
     setWindowTitle(tr("%1[*] - Feusz").arg(name));
     setWindowModified(m_doc->isModified());
     // Veusz slotModifiedDoc(): a saved document with changes to lose
@@ -1273,47 +1280,111 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
     return true;
 }
 
-namespace {
-// Saves `bytes` to `filename`, replacing it at once. A file another
-// program is reading cannot be replaced on Windows, so a failed save is
-// tried again for a while (as when Feusz' OLE server reads the edited plot
-// just as it is saved).
-bool saveTrying(const QString& filename, const QByteArray& bytes, QString* error = nullptr) {
-    for (int attempt = 0;; ++attempt) {
-        QSaveFile f(filename);
-        if (f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit())
-            return true;
-        if (attempt == 20) {
-            if (error)
-                *error = f.errorString();
-            return false;
-        }
-        QThread::msleep(25);
+bool MainWindow::editOlePlot(const QString& name, const QString& key) {
+    // (see olelink/editlink.h)
+    const auto fail = [this](const QString& why) {
+        QMessageBox::warning(this, tr("Edit embedded plot"),
+                             tr("Could not edit the embedded plot.\n\n%1").arg(why));
+        return false;
+    };
+    auto* socket = new QLocalSocket;
+    socket->connectToServer(name);
+    if (!socket->waitForConnected(10000)) {
+        const QString why = socket->errorString();
+        delete socket;
+        return fail(why);
     }
+    auto link = std::make_unique<ole::EditChannel>(socket);
+    std::optional<ole::EditMessage> plot;
+    if (link->send({ole::EditMessage::Hello, key, {}, ole::editLinkVersion, {}}))
+        plot = link->waitForMessage(30000);
+    if (!plot || plot->type != ole::EditMessage::Plot)
+        return fail(tr("The plot did not answer."));
+    // (a plot holds document commands only: the OLE server takes no Python
+    // programs, plan §6)
+    auto doc = std::make_unique<Document>();
+    const LoadResult r = loadCommandScript(*doc, plot->text);
+    if (!r.ok)
+        return fail(r.error);
+    setDocument(std::move(doc));
+    m_filename.clear();
+    m_oleLink = link.release();
+    m_oleLink->setParent(this);
+    m_oleHost = plot->note;
+    ole::EditChannel* const linked = m_oleLink;
+    connect(
+        m_oleLink, &ole::EditChannel::closed, this,
+        [this, linked] {
+            if (linked == m_oleLink)
+                oleLinkClosed();
+        },
+        Qt::QueuedConnection);
+    updateTitle();
+    const auto& pages = m_doc->root()->children();
+    selectPath(pages.empty() ? QStringLiteral("/") : pages.front()->path());
+    updateActions();
+    return true;
 }
-} // namespace
 
-void MainWindow::setPresentationFile(const QString& document, const QString& emf) {
-    m_presentedDocument = QFileInfo(document).absoluteFilePath();
-    m_presentationFile = emf;
+void MainWindow::closeOleLink() {
+    if (!m_oleLink)
+        return;
+    m_oleLink->close();
+    m_oleLink->deleteLater();
+    m_oleLink = nullptr;
+    m_oleHost.clear();
+}
+
+void MainWindow::oleLinkClosed() {
+    const QString host = m_oleHost.isEmpty() ? tr("its document") : m_oleHost;
+    closeOleLink();
+    updateTitle();
+    QMessageBox::information(
+        this, tr("Edit embedded plot"),
+        tr("The plot is no longer linked to %1, which has closed it. Saving puts the "
+           "document into it no more: to keep changes, save the document to a file.")
+            .arg(host));
+}
+
+bool MainWindow::saveOlePlot() {
+    const QString host = m_oleHost.isEmpty() ? tr("its document") : m_oleHost;
+    // the document, and its first page as drawn here (the picture shown in
+    // the plot's document: plan option A, 2026-12-08)
+    const std::vector<const Widget*> pages = render::pages(*m_doc);
+    const QByteArray emf = pages.empty()
+                               ? QByteArray()
+                               : render::writeEmf(render::renderPage(*m_doc, *pages.front()).list);
+    const QPointer<ole::EditChannel> link = m_oleLink;
+    std::optional<ole::EditMessage> reply;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    if (link->send({ole::EditMessage::Save, documentSaveText(*m_doc), emf, 0, {}}))
+        reply = link->waitForMessage(60000);
+    QApplication::restoreOverrideCursor();
+    if (!reply || reply->type != ole::EditMessage::Saved) {
+        QMessageBox::warning(this, tr("Save document"),
+                             tr("Could not save the plot into %1: the link to it was lost.\n\n"
+                                "To keep changes, save the document to a file.")
+                                 .arg(host));
+        return false;
+    }
+    if (!reply->value) {
+        QMessageBox::warning(this, tr("Save document"),
+                             tr("Could not save the plot into %1.\n\n%2").arg(host, reply->note));
+        return false;
+    }
+    m_doc->setModified(false);
+    updateTitle();
+    statusBar()->showMessage(tr("Saved into %1").arg(host), 4000);
+    return true;
 }
 
 bool MainWindow::saveFile(const QString& filename) {
-    if (!m_presentationFile.isEmpty() && QFileInfo(filename).absoluteFilePath().compare(
-                                             m_presentedDocument, Qt::CaseInsensitive) == 0) {
-        // (first: the OLE server reads it when the document changes; one
-        // that cannot be written is removed, and the server draws the plot)
-        const std::vector<const Widget*> pages = render::pages(*m_doc);
-        if (pages.empty() ||
-            !saveTrying(m_presentationFile,
-                        render::writeEmf(render::renderPage(*m_doc, *pages.front()).list)))
-            QFile::remove(m_presentationFile);
-    }
-    QString error;
-    if (!saveTrying(filename, documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8(),
-                    &error)) {
+    QSaveFile f(filename);
+    if (!f.open(QIODevice::WriteOnly) ||
+        f.write(documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8()) < 0 ||
+        !f.commit()) {
         QMessageBox::warning(this, tr("Save document"),
-                             tr("Could not save %1:\n%2").arg(filename, error));
+                             tr("Could not save %1:\n%2").arg(filename, f.errorString()));
         return false;
     }
     m_doc->setModified(false);
@@ -1345,6 +1416,9 @@ QString MainWindow::suggestedSaveName(const QString& filename) {
 }
 
 bool MainWindow::save() {
+    // (an embedded plot being edited: into its document)
+    if (m_oleLink)
+        return saveOlePlot();
     if (!savesInPlace(m_filename))
         return saveAs();
     return saveFile(m_filename);

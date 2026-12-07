@@ -2,7 +2,7 @@
 # Explicit per-user registration only: feusz_ole -regserverperuser.
 add_library(feusz_oleplot STATIC oleplot.h oleplot.cpp)
 add_library(Feusz::oleplot ALIAS feusz_oleplot)
-target_link_libraries(feusz_oleplot PUBLIC Feusz::olestorage Feusz::render Qt6::Widgets)
+target_link_libraries(feusz_oleplot PUBLIC Feusz::olelink Feusz::olestorage Feusz::render Qt6::Widgets)
 target_include_directories(feusz_oleplot PUBLIC "${PROJECT_SOURCE_DIR}/src")
 feusz_set_warnings(feusz_oleplot)
 

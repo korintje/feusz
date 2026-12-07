@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The native OLE server (plan §7.5 stage 3), called as a container calls
 // it, in this process: registration, storage, presentation, notices and
-// editing (by a stand-in editor: this program, started with --copy).
+// editing (by a stand-in editor: this program, started with --copy, linked
+// to the plot as Feusz is: olelink/editlink.h).
 #include "ole/nativeserver.h"
 #include "ole/oleplot.h"
 
@@ -9,10 +10,9 @@
 #include <QDataStream>
 #include <QFile>
 #include <QImage>
-#include <QMessageBox>
+#include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QThread>
 
 #include <optional>
 #include <wrl/client.h>
@@ -120,12 +120,10 @@ QString smallPlot(const QTemporaryDir& dir) {
     return file;
 }
 
-// the warning that the container closed the plot while it was edited
-QMessageBox* closedWarning() {
-    for (QWidget* w : QApplication::topLevelWidgets())
-        if (auto* box = qobject_cast<QMessageBox*>(w); box && box->isVisible())
-            return box;
-    return nullptr;
+// the file the stand-in editor of `source` makes when the plot closes its
+// link (as Feusz tells the user)
+QString closedMarker(const QString& source) {
+    return source + QStringLiteral(".closed");
 }
 
 // The EMF of a plot of a 12 cm by 6 cm page with a label: a presentation
@@ -140,6 +138,9 @@ QByteArray editorsPresentation() {
 
 // edits by the stand-in editor: after `delay` ms, `source` saved over the
 // plot (and `source`.emf, if there is one, over its presentation first)
+// The stand-in editor: linked to the plot, it waits `delay` ms, then saves
+// `source` (and `source`.emf as its presentation, if there is one; "-":
+// closes without saving) and stays open for 2 s.
 void useStandInEditor(const QString& source, int delay) {
     setEditor(QCoreApplication::applicationFilePath(),
               {QStringLiteral("--copy"), source, QString::number(delay)});
@@ -439,6 +440,7 @@ private slots:
         Sink sink;
         DWORD connection = 0;
         QCOMPARE(object->Advise(&sink, &connection), S_OK);
+        QCOMPARE(object->SetHostNames(L"Microsoft Word", L"Document1"), S_OK);
         QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
         QCOMPARE(site.shows, 1);
         QTRY_COMPARE_WITH_TIMEOUT(site.hides, 1, 20000);
@@ -448,6 +450,10 @@ private slots:
         QCOMPARE(size.cx, 10000);
         QCOMPARE(size.cy, 5000);
         QCOMPARE(presentationOf(object.Get()), drawnHere(smallPlot(dir)));
+        // (what the plot is in, told to the editor)
+        QFile host(smallPlot(dir) + QStringLiteral(".host"));
+        QVERIFY(host.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(host.readAll()), QStringLiteral("Document1 - Microsoft Word"));
         // (changed during the container's save, which still needs another)
         QCOMPARE(persist->SaveCompleted(nullptr), S_OK);
         QCOMPARE(persist->IsDirty(), S_OK);
@@ -522,8 +528,8 @@ private slots:
     }
 
     // The container closing a plot while it is being edited: the object
-    // lets go of the container, which later edits do not reach, tells the
-    // user at once (on top), and stays alive for its editor
+    // lets go of the container, which later edits do not reach, and closes
+    // the link (Feusz tells the user)
     void closedWhileEditing() {
         QTemporaryDir dir;
         useStandInEditor(smallPlot(dir), 1500);
@@ -535,24 +541,22 @@ private slots:
         QCOMPARE(persist->InitNew(storage.Get()), S_OK);
         Site site;
         QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
-        QVERIFY(!closedWarning());
+        // (once the editor is linked)
+        QTest::qWait(500);
+        QVERIFY(!QFile::exists(closedMarker(smallPlot(dir))));
         QCOMPARE(object->Close(OLECLOSE_SAVEIFDIRTY), S_OK);
         const int saves = site.saves;
         QCOMPARE(saves, 1); // (new, so dirty)
         QCOMPARE(site.refs, 1UL);
-        QVERIFY(closedWarning());
-        QVERIFY(closedWarning()->windowFlags() & Qt::WindowStaysOnTopHint);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(closedMarker(smallPlot(dir))), 10000);
         QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr),
                  OLE_E_NOTRUNNING);
         object.Reset();
         persist.Reset();
-        // (the editor's save, and its end, after the close)
+        // (no save after the close, and no end)
         QTest::qWait(3000);
         QCOMPARE(site.saves, saves);
         QCOMPARE(site.hides, 0);
-        closedWarning()->close();
-        QCoreApplication::processEvents();
-        QVERIFY(!closedWarning());
         setEditor({});
     }
 
@@ -571,44 +575,75 @@ private slots:
         QCOMPARE(connection->AddConnection(EXTCONN_WEAK, 0), 1UL);
         QCOMPARE(connection->ReleaseConnection(EXTCONN_STRONG, 0, TRUE), 0UL);
         QCOMPARE(site.refs, 1UL);
-        QVERIFY(closedWarning());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(closedMarker(smallPlot(dir))), 10000);
         QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr),
                  OLE_E_NOTRUNNING);
         connection.Reset();
         object.Reset();
         QTest::qWait(3000);
         QCOMPARE(site.saves, 0);
-        closedWarning()->close();
-        QCoreApplication::processEvents();
         // (not editing: the connections going changes nothing)
         QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
         QCOMPARE(object.As(&connection), S_OK);
         QCOMPARE(connection->AddConnection(EXTCONN_STRONG, 0), 1UL);
         QCOMPARE(connection->ReleaseConnection(EXTCONN_STRONG, 0, TRUE), 0UL);
-        QVERIFY(!closedWarning());
         setEditor({});
     }
 };
+namespace {
+// The stand-in editor (see useStandInEditor): --copy <source> <delay ms>
+// --ole-edit <name> --ole-key <key>. Writes what the plot is in to
+// <source>.host, and <source>.closed if the plot closes the link.
+int standIn(const QString& source, int delay, const QString& name, const QString& key) {
+    const auto closed = [&] {
+        QFile marker(closedMarker(source));
+        if (source != QLatin1String("-") && marker.open(QIODevice::WriteOnly))
+            marker.write("closed");
+        return 3;
+    };
+    auto* socket = new QLocalSocket;
+    socket->connectToServer(name);
+    if (!socket->waitForConnected(10000)) {
+        delete socket;
+        return closed();
+    }
+    EditChannel link(socket);
+    std::optional<EditMessage> plot;
+    if (link.send({EditMessage::Hello, key, {}, editLinkVersion, {}}))
+        plot = link.waitForMessage(10000);
+    if (!plot || plot->type != EditMessage::Plot)
+        return closed();
+    if (source != QLatin1String("-"))
+        if (QFile host(source + QStringLiteral(".host")); host.open(QIODevice::WriteOnly))
+            host.write(plot->note.toUtf8());
+    link.waitForMessage(delay);
+    if (!link.isOpen())
+        return closed();
+    if (source == QLatin1String("-"))
+        return 0; // (closed without saving)
+    QFile document(source), emf(source + QStringLiteral(".emf"));
+    if (!document.open(QIODevice::ReadOnly))
+        return 1;
+    const QByteArray presentation = emf.open(QIODevice::ReadOnly) ? emf.readAll() : QByteArray();
+    std::optional<EditMessage> saved;
+    if (link.send({EditMessage::Save, QString::fromUtf8(document.readAll()), presentation, 0, {}}))
+        saved = link.waitForMessage(10000);
+    if (!saved)
+        return closed();
+    if (saved->type != EditMessage::Saved || !saved->value)
+        return 1;
+    // (open a while after saving, as Feusz would be)
+    link.waitForMessage(2000);
+    return link.isOpen() ? 0 : closed();
+}
+} // namespace
+
 int main(int argc, char** argv) {
-    // the stand-in editor: --copy <source> <delay ms> --ole-presentation
-    // <emf> <document>
-    if (argc == 7 && QByteArray(argv[1]) == "--copy" &&
-        QByteArray(argv[4]) == "--ole-presentation") {
-        QThread::msleep(static_cast<unsigned long>(QByteArray(argv[3]).toInt()));
-        const QString source = QString::fromLocal8Bit(argv[2]);
-        const QString emf = QString::fromLocal8Bit(argv[5]);
-        const QString document = QString::fromLocal8Bit(argv[6]);
-        if (source == QLatin1String("-"))
-            return 0; // (closed without saving)
-        if (QFile::exists(source + QStringLiteral(".emf"))) {
-            QFile::remove(emf);
-            QFile::copy(source + QStringLiteral(".emf"), emf);
-        }
-        QFile::remove(document);
-        const bool copied = QFile::copy(source, document);
-        // (open a while after saving, as Feusz would be)
-        QThread::msleep(2000);
-        return copied ? 0 : 1;
+    if (argc == 8 && QByteArray(argv[1]) == "--copy" && QByteArray(argv[4]) == "--ole-edit" &&
+        QByteArray(argv[6]) == "--ole-key") {
+        QCoreApplication app(argc, argv);
+        return standIn(QString::fromLocal8Bit(argv[2]), QByteArray(argv[3]).toInt(),
+                       QString::fromLocal8Bit(argv[5]), QString::fromLocal8Bit(argv[7]));
     }
     QApplication app(argc, argv);
     TestNativeOle test;
