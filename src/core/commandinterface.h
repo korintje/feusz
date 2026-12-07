@@ -22,6 +22,12 @@ namespace feusz {
 class Document;
 class Widget;
 
+// A widget action that needs more than the core (the fit's, done by the
+// renderer, which registers it): run on the widget at `path`, adding
+// messages for the user (Veusz prints them) to `log`. Throws feusz::Error.
+using WidgetAction = std::function<void(Document& doc, const QString& path, QStringList& log)>;
+void registerWidgetAction(const QString& widgetType, const QString& action, WidgetAction fn);
+
 class CommandInterface {
 public:
     explicit CommandInterface(Document& doc);
@@ -43,9 +49,11 @@ public:
     void SetToReference(const QString& settingPath, const QString& reference);
     QVariant Get(const QString& path) const;
     void Remove(const QString& path);
-    // Action(action, widget='.'): run a widget action. Only the grid's
-    // zeroMargins is supported so far.
+    // Action(action, widget='.'): run a widget action: the grid's
+    // zeroMargins and the registered ones (registerWidgetAction()). Its
+    // messages are in lastActionLog().
     void Action(const QString& action, const QString& widget = QStringLiteral("."));
+    const QStringList& lastActionLog() const { return m_actionLog; }
     void Rename(const QString& path, const QString& newName);
     // Move widget (MoveWidget in later Veusz versions); index -1 = append.
     void MoveWidget(const QString& path, const QString& newParent, int index = -1);
@@ -265,6 +273,7 @@ private:
     QStringList m_importPath;
     QStringList m_importTags;
     QHash<QString, int> m_invalids;
+    QStringList m_actionLog;
 };
 
 } // namespace feusz

@@ -197,6 +197,35 @@ private slots:
         }
     }
 
+    // Veusz widget actions: a button in the property editor (the grid's
+    // Zero margins here; the fit's needs Python)
+    void actionButtons() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.Add(QStringLiteral("page"));
+        ci.To(QStringLiteral("page1"));
+        ci.Add(QStringLiteral("grid"));
+        ci.To(QStringLiteral("grid1"));
+        ci.Add(QStringLiteral("graph"));
+        PropertyEditor editor(&doc, PropertyEditor::Mode::Properties);
+        editor.setWidgetPath(QStringLiteral("/page1/grid1"));
+        const auto buttons = editor.findChildren<QPushButton*>();
+        QPushButton* zero = nullptr;
+        for (QPushButton* b : buttons)
+            if (b->text() == QStringLiteral("Zero margins"))
+                zero = b;
+        QVERIFY(zero);
+        zero->click();
+        QTRY_COMPARE(
+            doc.resolveSetting(nullptr, QStringLiteral("/page1/grid1/graph1/leftMargin"))->value(),
+            QVariant(QStringLiteral("0cm")));
+        // (not for other widgets)
+        editor.setWidgetPath(QStringLiteral("/page1/grid1/graph1"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        for (QPushButton* b : editor.findChildren<QPushButton*>())
+            QVERIFY(b->text() != QStringLiteral("Zero margins"));
+    }
+
     // the editor of a setting (by its path) in either property editor
     static QWidget* editorOf(MainWindow& w, const QString& path) {
         for (PropertyEditor* e : w.findChildren<PropertyEditor*>())

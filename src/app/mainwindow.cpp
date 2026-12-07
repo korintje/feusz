@@ -36,6 +36,7 @@
 #include "reloaddialog.h"
 #include "render/colormap.h"
 #include "render/export.h"
+#include "render/fit.h"
 #include "render/style.h"
 #include "shortcutsdialog.h"
 #include "stylesheetdialog.h"
@@ -139,6 +140,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
          [](int h, int s, int v) { return QColor::fromHsv(h, s, v).name(); }});
 #endif
     render::installColormapProvider();
+    render::registerWidgetActions();
     // Veusz: the folder last used, or the working directory
     const Preferences& prefs = Preferences::instance();
     m_dirname = prefs.value(QStringLiteral("dirname_usecwd")).toBool()

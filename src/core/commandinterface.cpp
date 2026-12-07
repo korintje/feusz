@@ -4,6 +4,7 @@
 #include "core/expression.h"
 
 #include <algorithm>
+#include <map>
 
 #include "core/clipboard.h"
 #include "core/derived.h"
@@ -58,8 +59,24 @@ QString CommandInterface::Add(const QString& widgetType, const KwArgs& kwargs) {
         .toString();
 }
 
+namespace {
+std::map<std::pair<QString, QString>, WidgetAction>& widgetActions() {
+    static std::map<std::pair<QString, QString>, WidgetAction> actions;
+    return actions;
+}
+} // namespace
+
+void registerWidgetAction(const QString& widgetType, const QString& action, WidgetAction fn) {
+    widgetActions()[{widgetType, action}] = std::move(fn);
+}
+
 void CommandInterface::Action(const QString& action, const QString& widget) {
     Widget* w = m_doc.resolveWidget(currentWidget(), widget);
+    m_actionLog.clear();
+    if (auto it = widgetActions().find({w->typeName(), action}); it != widgetActions().end()) {
+        it->second(m_doc, w->path(), m_actionLog);
+        return;
+    }
     if (w->typeName() == QLatin1String("grid") && action == QLatin1String("zeroMargins")) {
         // Veusz Grid.actionZeroMargins()
         auto ops = std::make_unique<OperationMultiple>(QStringLiteral("zero margins"));

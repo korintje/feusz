@@ -16,6 +16,7 @@
 #include "render/displaylist.h"
 #include "render/emfwriter.h"
 #include "render/export.h"
+#include "render/fit.h"
 #include "render/histo.h"
 #include "render/markers.h"
 #include "render/numberformat.h"
@@ -139,6 +140,7 @@ class TestRender : public QObject {
 
 private slots:
     void initTestCase() {
+        registerWidgetActions();
 #ifdef FEUSZ_WITH_PYTHON
         python::installExpressionEvaluator();
 #endif
@@ -2738,6 +2740,95 @@ private slots:
                      .labels,
                  QStringList({QStringLiteral("0"), QStringLiteral("0.25"), QStringLiteral("0.5"),
                               QStringLiteral("0.75"), QStringLiteral("1")}));
+    }
+
+    // Veusz utils.fitLM() on a straight line, with the covariance of
+    // weighted least squares
+    void fitLMLine() {
+        const std::vector<double> x{0, 1, 2, 3, 4, 5};
+        const std::vector<double> y{1.1, 2.9, 5.2, 6.8, 9.1, 11.0};
+        const std::vector<double> err{0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
+        const FitFunction line = [](const std::vector<double>& p, const std::vector<double>& xs) {
+            std::vector<double> out;
+            for (double v : xs)
+                out.push_back(p[0] + p[1] * v);
+            return out;
+        };
+        QStringList log;
+        const FitLMResult r = fitLM(line, {0, 1}, x, y, err, log);
+        // the least-squares solution
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (size_t i = 0; i < x.size(); ++i) {
+            sx += x[i];
+            sy += y[i];
+            sxx += x[i] * x[i];
+            sxy += x[i] * y[i];
+        }
+        const double n = double(x.size()), det = n * sxx - sx * sx;
+        const double b = (n * sxy - sx * sy) / det, a = (sy - b * sx) / n;
+        QVERIFY(r.converged);
+        QVERIFY2(std::abs(r.params[0] - a) < 1e-3, qPrintable(log.join(u'\n')));
+        QVERIFY(std::abs(r.params[1] - b) < 1e-3);
+        QCOMPARE(r.dof, 4);
+        double chi2 = 0;
+        for (size_t i = 0; i < x.size(); ++i)
+            chi2 += std::pow((a + b * x[i] - y[i]) / 0.5, 2);
+        QVERIFY(std::abs(r.chi2 - chi2) < 1e-4);
+        // covariance: inverse of (X^T X) / sigma^2
+        QCOMPARE(r.covariance.size(), size_t(4));
+        QVERIFY(std::abs(r.covariance[0] - 0.25 * sxx / det) < 1e-5);
+        QVERIFY(std::abs(r.covariance[3] - 0.25 * n / det) < 1e-5);
+        QVERIFY(std::abs(r.covariance[1] + 0.25 * sx / det) < 1e-5);
+        QVERIFY(log.last().startsWith(QStringLiteral("chi^2 = ")));
+    }
+
+    // Veusz Fit.actionFit() through Action('fit'): values, chi2, dof,
+    // redchi2, outExpr and the output label, undoable at once
+    void fitAction() {
+#ifndef FEUSZ_WITH_PYTHON
+        QSKIP("needs Python");
+#else
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("SetData('xd', [0, 1, 2, 3, 4, 5, 6, 7])\n"
+                                        "SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0, 30, 40])\n"
+                                        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                        "Add('axis', name='x', autoadd=False)\n"
+                                        "Add('axis', name='y', autoadd=False)\n"
+                                        "Set('y/direction', 'vertical')\n"
+                                        "Add('label', name='out', autoadd=False)\n"
+                                        "Add('fit', name='fit1', autoadd=False)\nTo('fit1')\n"
+                                        "Set('xData', 'xd')\nSet('yData', 'yd')\n"
+                                        "Set('fitMax', 5.5)\nSet('outLabel', 'out')\n"))
+                    .ok);
+        CommandInterface ci(doc);
+        ci.Action(QStringLiteral("fit"), QStringLiteral("/page1/graph1/fit1"));
+        const Widget* fit = doc.resolveWidget(doc.root(), QStringLiteral("/page1/graph1/fit1"));
+        const QVariantMap values =
+            fit->settings().setting(QStringLiteral("values"))->value().toMap();
+        QVERIFY2(std::abs(values.value(QStringLiteral("a")).toDouble() - 1.0381) < 1e-3,
+                 qPrintable(ci.lastActionLog().join(u'\n')));
+        QVERIFY(std::abs(values.value(QStringLiteral("b")).toDouble() - 1.9914) < 1e-3);
+        QCOMPARE(fit->settings().setting(QStringLiteral("dof"))->value(), QVariant(qlonglong(4)));
+        // (absolute errors of 0.05, by default)
+        QVERIFY(ci.lastActionLog().contains(
+            QStringLiteral("Warning: No errors on values. Assuming absolute 0.05 errors.")));
+        const QString expr = fit->settings().setting(QStringLiteral("outExpr"))->value().toString();
+        QVERIFY2(QRegularExpression(QStringLiteral("^1\\.03\\d+ \\+ 1\\.99\\d+\\*xd$"))
+                     .match(expr)
+                     .hasMatch(),
+                 qPrintable(expr));
+        const QString label = doc.resolveWidget(doc.root(), QStringLiteral("/page1/graph1/out"))
+                                  ->settings()
+                                  .setting(QStringLiteral("label"))
+                                  ->value()
+                                  .toString();
+        QVERIFY2(label.startsWith(QStringLiteral("a = 1.038\\\\b = 1.991\\\\\\chi^{2}_{\\nu} = ")),
+                 qPrintable(label));
+        doc.undo();
+        QCOMPARE(fit->settings().setting(QStringLiteral("dof"))->value(), QVariant(qlonglong(-1)));
+#endif
     }
 
     // a vector field draws a line twice the base length per unit vector

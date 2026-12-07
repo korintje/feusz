@@ -21,6 +21,7 @@ add_library(feusz_render STATIC
     markers.h markers.cpp markershapes.inc
     barplot.h barplot.cpp
     boxplot.h boxplot.cpp
+    fit.h fit.cpp
     functionplot.h functionplot.cpp
     histo.h histo.cpp
     contour.h contour.cpp

@@ -7,6 +7,7 @@
 #include "python/runtime.h"
 #include "render/colormap.h"
 #include "render/export.h"
+#include "render/fit.h"
 #include "render/renderer.h"
 #include "render/svgwriter.h"
 
@@ -77,6 +78,7 @@ NB_MODULE(_core, m) {
         throw nb::import_error(error.toUtf8().constData());
     python::installExpressionEvaluator();
     render::installColormapProvider();
+    render::registerWidgetActions();
     m.def("_add_library_path", [](const std::string& path) {
         QCoreApplication::addLibraryPath(QString::fromStdString(path));
     });
