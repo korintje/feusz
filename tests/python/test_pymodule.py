@@ -60,5 +60,46 @@ class TestModule(unittest.TestCase):
             self.assertEqual(back.svg().count("<path"), doc.svg().count("<path"))
 
 
+def _has_infix_qt():
+    folder = os.path.dirname(feusz.__file__)
+    return any(name.startswith(("Qt6Core_", "libQt6Core_")) for name in os.listdir(folder))
+
+
+class TestBesidePyQt(unittest.TestCase):
+    """Plan §5.4: Feusz and PyQt in one Python. Its Qt has a library infix
+    (owner's decision), so the two Qts never meet; only a wheel built with
+    such a Qt can pass, hence the condition."""
+
+    SCRIPT = """
+import os, sys, tempfile
+def use_feusz():
+    import feusz
+    d = feusz.Document(); d.Add('page'); d.To('page1'); d.Add('graph')
+    p = os.path.join(tempfile.mkdtemp(), 'x.png'); d.Export(p, dpi=30)
+    assert os.path.getsize(p) > 100
+def use_pyqt():
+    from PyQt6.QtWidgets import QApplication, QLabel
+    app = QApplication.instance() or QApplication(sys.argv)
+    QLabel('x').show(); app.processEvents()
+steps = [use_pyqt, use_feusz] if sys.argv[1] == 'pyqt' else [use_feusz, use_pyqt]
+for step in steps + [use_feusz]:
+    step()
+print('ok')
+"""
+
+    @unittest.skipUnless(_has_infix_qt(), "Feusz' Qt has no library infix")
+    def test_both_orders(self):
+        try:
+            import PyQt6.QtWidgets  # noqa: F401 (only whether it is there)
+        except ImportError:
+            self.skipTest("PyQt6 is not installed")
+        import subprocess
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        for first in ("pyqt", "feusz"):
+            r = subprocess.run([sys.executable, "-c", self.SCRIPT, first], env=env,
+                               capture_output=True, text=True, timeout=120)
+            self.assertEqual(r.stdout.strip(), "ok", first + " first: " + r.stderr[-2000:])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2, exit=True)
