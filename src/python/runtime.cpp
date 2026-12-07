@@ -896,6 +896,8 @@ ScriptedDocument::ScriptedDocument()
     : runner(std::make_unique<ScriptRunner>(doc, ScriptRunner::Live{})) {}
 
 nb::class_<ScriptedDocument> bindDocument(nb::module_& m) {
+    // Veusz embed.py's Node classes, as documents have them (nodes.py)
+    m.def("_nodes", [] { return driverFunction("_nodes")(); });
     return nb::class_<ScriptedDocument>(m, "Document")
         .def(nb::init<>())
         .def("call",

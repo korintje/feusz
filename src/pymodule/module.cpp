@@ -15,6 +15,7 @@
 #include <QGuiApplication>
 
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -83,18 +84,43 @@ NB_MODULE(_core, m) {
         .def("page_count", [](python::ScriptedDocument& d) { return render::pages(d.doc).size(); })
         .def(
             "export",
-            [](python::ScriptedDocument& d, const std::string& filename, int page, double dpi,
-               bool antialias, const std::string& background) {
-                const render::DisplayList list = drawn(d.doc, page);
+            // Veusz CommandInterface.Export() and ExportDialog: pages to
+            // one file (PDF), or with %PAGE% in the name one file each
+            [](python::ScriptedDocument& d, const std::string& filename,
+               const std::vector<int>& pages, double dpi, bool antialias, int quality,
+               const std::string& background) {
+                if (pages.empty())
+                    throw std::invalid_argument("no page to export");
                 render::ExportOptions o;
                 o.dpi = dpi;
                 o.antialias = antialias;
+                o.quality = quality;
                 o.background = QColor::fromString(QString::fromStdString(background));
-                const QString err = render::exportList(list, QString::fromStdString(filename), o);
+                if (!o.background.isValid())
+                    throw std::invalid_argument("not a colour: " + background);
+                const QString name = QString::fromStdString(filename);
+                std::vector<render::DisplayList> lists;
+                for (int page : pages)
+                    lists.push_back(drawn(d.doc, page));
+                QString err;
+                if (render::hasPagePlaceholder(name)) {
+                    const std::vector<const Widget*> all = render::pages(d.doc);
+                    for (size_t i = 0; i < pages.size() && err.isEmpty(); ++i)
+                        err = render::exportList(
+                            lists[i],
+                            render::exportFileName(name, pages[i] + 1,
+                                                   all[size_t(pages[i])]->name()),
+                            o);
+                } else {
+                    std::vector<const render::DisplayList*> ptrs;
+                    for (const render::DisplayList& l : lists)
+                        ptrs.push_back(&l);
+                    err = render::exportLists(ptrs, name, o);
+                }
                 if (!err.isEmpty())
                     throw std::runtime_error(err.toStdString());
             },
-            "filename"_a, "page"_a = 0, "dpi"_a = 100.0, "antialias"_a = true,
+            "filename"_a, "pages"_a, "dpi"_a = 100.0, "antialias"_a = true, "quality"_a = 85,
             "background"_a = "#ffffff00")
         .def(
             "svg",
