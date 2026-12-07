@@ -127,10 +127,14 @@ void OlePlot::reloadEdited() {
     // (a replaced file is watched no more: watch it again)
     if (!m_watcher.files().contains(m_editing) && QFile::exists(m_editing))
         m_watcher.addPath(m_editing);
-    QFile f(m_editing);
-    if (!f.open(QIODevice::ReadOnly))
-        return;
-    const QString text = QString::fromUtf8(f.readAll());
+    QString text;
+    {
+        // (closed before anyone is told: the editor's next save replaces it)
+        QFile f(m_editing);
+        if (!f.open(QIODevice::ReadOnly))
+            return;
+        text = QString::fromUtf8(f.readAll());
+    }
     if (text.isEmpty() || text == m_text || !mayChangeDocument())
         return;
     setDocument(text);
