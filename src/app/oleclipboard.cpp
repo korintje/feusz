@@ -106,7 +106,11 @@ void registerOlePlotClipboardFormats() {
 #ifdef Q_OS_WIN
     // (only with the Windows platform, whose clipboard uses converters)
     if (QGuiApplication::platformName() == QLatin1String("windows")) {
-        static OlePlotConverter converter;
+        // Never destroyed: a converter unregisters itself from the platform integration,
+        // which is gone by the time statics are destroyed (Qt asserts then), and the
+        // clipboard is flushed while the integration is torn down, which needs it
+        static const auto* const converter = new OlePlotConverter;
+        Q_UNUSED(converter);
     }
 #endif
 }
