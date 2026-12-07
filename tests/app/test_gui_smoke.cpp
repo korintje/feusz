@@ -76,6 +76,8 @@
 #include <QPdfWriter>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -155,6 +157,40 @@ private slots:
         // groups them)
         feusz::Preferences::instance().setValue(QStringLiteral("navtree_grouping"),
                                                 QStringLiteral("none"));
+    }
+
+    // Opening a command-line document must survive initial widget layout and
+    // painting; OLE editors exercise this path rather than File > Open.
+    void commandLineDocument() {
+        QTemporaryDir dir;
+        const QString filename = dir.filePath(QStringLiteral("startup.fsz"));
+        QFile file(filename);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("Add('page', name='page1')\nTo('page1')\n"
+                   "Add('graph', name='graph1')\n");
+        file.close();
+        QString executable =
+            QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("feusz"));
+#ifdef Q_OS_WIN
+        executable += QStringLiteral(".exe");
+#endif
+        QProcess editor;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("FEUSZ_TEST_MODE"), QStringLiteral("1"));
+        editor.setProcessEnvironment(environment);
+        editor.start(executable, {filename});
+        QVERIFY2(editor.waitForStarted(), qPrintable(editor.errorString()));
+        QTest::qWait(2000);
+        const bool running = editor.state() == QProcess::Running;
+        const QByteArray error = editor.readAllStandardError();
+        if (running) {
+            editor.terminate();
+            if (!editor.waitForFinished(3000)) {
+                editor.kill();
+                editor.waitForFinished();
+            }
+        }
+        QVERIFY2(running, error.constData());
     }
 
     void newDocumentAndInsert() {
@@ -3699,8 +3735,7 @@ private slots:
         QCOMPARE(w.findChild<QAction*>(QStringLiteral("EditCopyAsImage"))->shortcut(),
                  QKeySequence(QStringLiteral("Ctrl+Shift+C")));
         // (plan §7.5 stage 2) pasted into Feusz: the page, as widgets
-        QVERIFY(
-            mime->data(QStringLiteral("text/x-vnd.veusz-widget-3")).startsWith("1\npage\n"));
+        QVERIFY(mime->data(QStringLiteral("text/x-vnd.veusz-widget-3")).startsWith("1\npage\n"));
         const size_t pages = w.document()->root()->children().size();
         auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
         tree->setCurrentIndex(tree->model()->index(0, 0));

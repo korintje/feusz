@@ -5,9 +5,14 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QStandardPaths>
+#include <QTimer>
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    const bool testMode = qEnvironmentVariableIsSet("FEUSZ_TEST_MODE");
+    if (testMode)
+        QStandardPaths::setTestModeEnabled(true);
     QApplication::setApplicationName(QStringLiteral("Feusz"));
     QApplication::setOrganizationName(QStringLiteral("Feusz"));
     QApplication::setOrganizationDomain(QStringLiteral("feusz.github.io"));
@@ -26,9 +31,13 @@ int main(int argc, char** argv) {
     feusz::app::applyColorScheme();
     feusz::app::MainWindow w;
     w.show();
-    if (!parser.positionalArguments().isEmpty())
-        w.openFile(parser.positionalArguments().constFirst());
+    if (!parser.positionalArguments().isEmpty()) {
+        // Let initial widget layout finish before replacing its document.
+        const QString file = parser.positionalArguments().constFirst();
+        QTimer::singleShot(0, &w, [&w, file] { w.openFile(file); });
+    }
     // (in the background: the window does not wait for it)
-    w.startUpdateCheck();
+    if (!testMode)
+        w.startUpdateCheck();
     return QApplication::exec();
 }
