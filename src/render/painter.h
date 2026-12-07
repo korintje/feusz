@@ -18,6 +18,8 @@ namespace feusz::render {
 // coordinates) to the device. The painter's state is restored afterwards.
 // Antialiased unless `antialias` is false (Veusz export_antialias).
 void replay(const DisplayList& list, QPainter& painter, bool antialias = true);
+// the brush that paints `fill`
+QBrush toQBrush(const Fill& fill);
 
 // The QPen a Stroke stands for (never cosmetic).
 QPen toQPen(const Stroke& stroke);

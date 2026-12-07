@@ -13,6 +13,7 @@
 #include <QColor>
 #include <QImage>
 #include <QPainterPath>
+#include <QRectF>
 #include <QSizeF>
 #include <QString>
 
@@ -36,8 +37,19 @@ struct Stroke {
     friend bool operator==(const Stroke&, const Stroke&) = default;
 };
 
+// (Feusz, plan §8.4) a fill going from the fill's colour to `color2`
+// across `box` (left to right, top to bottom, or from the centre out)
+struct Gradient {
+    enum class Kind { Horizontal, Vertical, Radial };
+    Kind kind = Kind::Horizontal;
+    QColor color2 = Qt::white;
+    QRectF box;
+    friend bool operator==(const Gradient&, const Gradient&) = default;
+};
+
 struct Fill {
     QColor color = Qt::black;
+    std::optional<Gradient> gradient;
     friend bool operator==(const Fill&, const Fill&) = default;
 };
 

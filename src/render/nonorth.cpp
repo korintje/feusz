@@ -94,6 +94,8 @@ void appendTransformed(DisplayList& out, const DisplayList& part, const QTransfo
     for (Item item : part.items()) {
         if (auto* p = std::get_if<PathItem>(&item)) {
             p->path = t.map(p->path);
+            if (p->fill && p->fill->gradient) // (Feusz: its box, with the path)
+                p->fill->gradient->box = t.mapRect(p->fill->gradient->box);
         } else if (auto* text = std::get_if<TextItem>(&item)) {
             text->origin = t.map(text->origin);
             text->angle += angle;

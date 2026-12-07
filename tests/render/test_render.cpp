@@ -2639,6 +2639,41 @@ private slots:
                  std::vector<int>({fromData[0], circles[0], fromData[0], circles[0]}));
     }
 
+    // (Feusz, plan §8.4) gradient fills: in the display list, on screen
+    // and in SVG
+    void gradientFills() {
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("Set('width', '10cm')\nSet('height', '10cm')\n"
+                                        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                        "Add('rect', name='r', autoadd=False)\nTo('r')\n"
+                                        "Set('xPos', 0.5)\nSet('yPos', 0.5)\nSet('width', 1.0)\n"
+                                        "Set('height', 1.0)\nSet('positioning', 'relative')\n"
+                                        "Set('Border/hide', True)\nSet('Fill/hide', False)\n"
+                                        "Set('Fill/color', 'red')\n"
+                                        "Set('Fill/gradient', 'horizontal')\n"
+                                        "Set('Fill/gradientColor', 'blue')\n"))
+                    .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        const PathItem* rect = nullptr;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->fill && p->fill->gradient)
+                rect = p;
+        QVERIFY(rect);
+        QCOMPARE(rect->fill->color, QColor(Qt::red));
+        QCOMPARE(rect->fill->gradient->color2, QColor(Qt::blue));
+        QCOMPARE(rect->fill->gradient->kind, Gradient::Kind::Horizontal);
+        const QImage image = renderImage(page.list, 20, Qt::white, true);
+        const QColor left = image.pixelColor(3, image.height() / 2);
+        const QColor right = image.pixelColor(image.width() - 4, image.height() / 2);
+        QVERIFY2(left.red() > 200 && left.blue() < 50, qPrintable(left.name()));
+        QVERIFY2(right.blue() > 200 && right.red() < 50, qPrintable(right.name()));
+        const QByteArray svg = writeSvg(page.list);
+        QVERIFY(svg.contains("<linearGradient"));
+        QVERIFY(svg.contains("fill=\"url(#grad"));
+        QVERIFY(svg.contains("stop-color=\"#0000ff\""));
+    }
+
     // a vector field draws a line twice the base length per unit vector
     // through each cell centre; with arrows, a filled head on each
     void vectorFields() {

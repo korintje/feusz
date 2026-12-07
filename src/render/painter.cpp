@@ -47,12 +47,33 @@ QFont itemFont(const TextItem& t, const QPaintDevice* device) {
     return toQFont(f);
 }
 
+} // namespace
+
+QBrush toQBrush(const Fill& fill) {
+    if (!fill.gradient)
+        return QBrush(fill.color);
+    const Gradient& g = *fill.gradient;
+    const QRectF& b = g.box;
+    QGradient grad;
+    if (g.kind == Gradient::Kind::Radial)
+        grad = QRadialGradient(b.center(), std::max(b.width(), b.height()) / 2);
+    else if (g.kind == Gradient::Kind::Vertical)
+        grad = QLinearGradient(b.topLeft(), b.bottomLeft());
+    else
+        grad = QLinearGradient(b.topLeft(), b.topRight());
+    grad.setColorAt(0, fill.color);
+    grad.setColorAt(1, g.color2);
+    return QBrush(grad);
+}
+
+namespace {
+
 struct Replayer {
     QPainter& p;
 
     void operator()(const PathItem& item) const {
         p.setPen(item.stroke ? toQPen(*item.stroke) : QPen(Qt::NoPen));
-        p.setBrush(item.fill ? QBrush(item.fill->color) : QBrush(Qt::NoBrush));
+        p.setBrush(item.fill ? toQBrush(*item.fill) : QBrush(Qt::NoBrush));
         p.drawPath(item.path);
     }
     void operator()(const TextItem& item) const {

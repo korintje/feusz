@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 // Q_INIT_RESOURCE must be used outside of any namespace.
@@ -265,6 +266,40 @@ void Spec::addExtensions(const QByteArray& json) {
                 at = items.insert(at, std::move(n)) + 1;
             }
         }
+    }
+    // settings for every group of a Veusz class (e.g. all ShapeFill)
+    const QJsonObject groups = doc.object().value(QStringLiteral("groups")).toObject();
+    for (auto it = groups.begin(); it != groups.end(); ++it) {
+        int found = 0;
+        std::function<void(std::vector<SpecNode>&)> visit = [&](std::vector<SpecNode>& nodes) {
+            for (SpecNode& node : nodes) {
+                if (!node.isGroup)
+                    continue;
+                visit(node.children);
+                if (node.groupClass != it.key())
+                    continue;
+                ++found;
+                for (const QJsonValue& place : it.value().toArray()) {
+                    const QJsonObject p = place.toObject();
+                    const QString after = p.value(QStringLiteral("after")).toString();
+                    auto at = std::find_if(node.children.begin(), node.children.end(),
+                                           [&](const SpecNode& n) { return n.name() == after; });
+                    if (at == node.children.end())
+                        throw Error(QStringLiteral("Spec extensions: no setting '%1' in class '%2'")
+                                        .arg(after, it.key()));
+                    ++at;
+                    for (const QJsonValue& item : p.value(QStringLiteral("items")).toArray()) {
+                        SpecNode n = parseNode(item.toObject());
+                        n.setting.feuszOnly = true;
+                        at = node.children.insert(at, std::move(n)) + 1;
+                    }
+                }
+            }
+        };
+        for (WidgetTypeSpec& w : m_widgets)
+            visit(w.settings.children);
+        if (!found)
+            throw Error(QStringLiteral("Spec extensions: no group of class '%1'").arg(it.key()));
     }
 }
 

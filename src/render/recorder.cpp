@@ -191,6 +191,8 @@ void appendTransformed(DisplayList& out, const DisplayList& src, const QTransfor
         if (const auto* p = std::get_if<PathItem>(&item)) {
             PathItem q = *p;
             q.path = transform.map(p->path);
+            if (q.fill && q.fill->gradient) // (Feusz: its box, with the path)
+                q.fill->gradient->box = transform.mapRect(q.fill->gradient->box);
             if (q.stroke) {
                 q.stroke->width *= scale;
                 for (double& d : q.stroke->dashes)
