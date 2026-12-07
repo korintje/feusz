@@ -131,6 +131,15 @@ QString OlePlot::edit(const QString& program) {
             return {};
     }
     m_editing = m_dir->filePath(QStringLiteral("plot.fsz"));
+    // The files are the plot as it is, its presentation too: what is read
+    // back from them (when they change, and when the editor ends, saved or
+    // not) is the plot until Feusz saves it again
+    const QString emf = m_dir->filePath(QStringLiteral("plot.emf"));
+    if (m_presentation.isEmpty())
+        QFile::remove(emf);
+    else if (QSaveFile e(emf);
+             !e.open(QIODevice::WriteOnly) || e.write(m_presentation) < 0 || !e.commit())
+        return {};
     QSaveFile f(m_editing);
     if (!f.open(QIODevice::WriteOnly))
         return {};
@@ -140,7 +149,6 @@ QString OlePlot::edit(const QString& program) {
     m_watcher.removePaths(m_watcher.files() + m_watcher.directories());
     m_watcher.addPath(m_editing);
     m_watcher.addPath(m_dir->path());
-    QFile::remove(m_dir->filePath(QStringLiteral("plot.emf")));
     if (!program.isEmpty())
         QProcess::startDetached(program, editorArguments());
     return m_editing;

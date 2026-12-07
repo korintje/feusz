@@ -46,6 +46,12 @@ private slots:
         QCOMPARE(plot.presentation(), emf);
         QCOMPARE(plot.enhancedMetafile(), emf);
         QCOMPARE(plot.pageExtent(), drawn.pageExtent());
+        // (editing: kept, by the edit's files too, until Feusz saves)
+        QSignalSpy edited(&plot, &OlePlot::documentEdited);
+        QVERIFY(!plot.edit({}).isEmpty());
+        plot.reloadEdited();
+        QCOMPARE(plot.presentation(), emf);
+        QCOMPARE(edited.count(), 0);
         plot.setDocument(QStringLiteral("Add('page', name='page1')\n"), QByteArray(100, 'x'));
         QVERIFY(plot.presentation().isEmpty());
         plot.setDocument({}, emf);
