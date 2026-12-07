@@ -4,7 +4,6 @@
 #include "ole/oleplot.h"
 
 #include <QCoreApplication>
-#include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QMessageBox>
@@ -20,13 +19,9 @@
 
 namespace feusz::ole {
 namespace {
-constexpr wchar_t streamName[] = L"FeuszDocument";
-// the first page as the editing Feusz drew it (EMF), if there is one
-constexpr wchar_t presentationStreamName[] = L"FeuszPresentation";
 constexpr auto classKey = "/CLSID/{070e864c-12a9-4515-838f-455fc402f887}";
 constexpr auto progId = "/Feusz.Plot.1";
 bool runningServer = false;
-constexpr DWORD maxDocumentBytes = 64 * 1024 * 1024;
 QString editorProgram;
 QStringList editorArguments;
 
@@ -41,40 +36,6 @@ constexpr const char* legacyKeys[] = {
     "/Interface/{f199a596-9471-45c9-9794-3dc286de6dcf}",
     "/Interface/{31d4c07f-4fd0-4cba-90b4-521ad8477b6a}",
 };
-
-// A stream of `storage`, of at most maxDocumentBytes
-HRESULT readStream(IStorage* storage, const wchar_t* name, QByteArray& bytes) {
-    IStream* stream = nullptr;
-    HRESULT hr = storage->OpenStream(name, nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream);
-    if (FAILED(hr))
-        return hr;
-    STATSTG stat{};
-    hr = stream->Stat(&stat, STATFLAG_NONAME);
-    if (SUCCEEDED(hr) && stat.cbSize.QuadPart <= maxDocumentBytes) {
-        bytes.resize(static_cast<qsizetype>(stat.cbSize.QuadPart));
-        ULONG count = 0;
-        hr = stream->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &count);
-        if (SUCCEEDED(hr) && count != bytes.size())
-            hr = STG_E_READFAULT;
-    } else if (SUCCEEDED(hr))
-        hr = STG_E_INVALIDHEADER;
-    stream->Release();
-    return hr;
-}
-
-HRESULT writeStream(IStorage* storage, const wchar_t* name, const QByteArray& bytes) {
-    if (bytes.size() > maxDocumentBytes)
-        return STG_E_MEDIUMFULL;
-    IStream* stream = nullptr;
-    HRESULT hr =
-        storage->CreateStream(name, STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
-    if (FAILED(hr))
-        return hr;
-    ULONG count = 0;
-    hr = stream->Write(bytes.constData(), static_cast<ULONG>(bytes.size()), &count);
-    stream->Release();
-    return SUCCEEDED(hr) && count != bytes.size() ? STG_E_WRITEFAULT : hr;
-}
 
 template <typename T> void replace(T*& target, T* value) {
     if (value)
@@ -294,7 +255,7 @@ public:
         *out = 0;
         if (aspect != DVASPECT_CONTENT)
             return DV_E_DVASPECT;
-        *out = OLEMISC_SETCLIENTSITEFIRST | OLEMISC_CANTLINKINSIDE;
+        *out = plotMiscStatus;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE SetColorScheme(LOGPALETTE*) override { return S_OK; }
@@ -410,31 +371,17 @@ public:
         trace(QStringLiteral("Load"));
         if (!value)
             return E_POINTER;
-        QByteArray bytes;
-        HRESULT hr = readStream(value, streamName, bytes);
-        if (FAILED(hr))
+        StoredPlot stored;
+        if (const HRESULT hr = readPlot(value, stored); FAILED(hr))
             return hr;
-        QDataStream input(bytes);
-        input.setVersion(QDataStream::Qt_6_8);
-        quint32 magic = 0, length = 0;
-        qint32 x = 0, y = 0;
-        input >> magic >> x >> y >> length;
-        if (input.status() != QDataStream::Ok || magic != 0x46535a31 || x <= 0 || y <= 0 ||
-            bytes.size() < 16 || length != bytes.size() - 16)
-            return STG_E_INVALIDHEADER;
-        const QString text = QString::fromUtf8(bytes.constData() + 16, length);
         OlePlot candidate;
-        candidate.setDocument(text);
+        candidate.setDocument(stored.document);
         if (!candidate.error().isEmpty())
             return STG_E_INVALIDHEADER;
-        // The presentation Feusz drew, if any (plots saved before there
-        // were presentations, or with one that cannot be presented, are
-        // drawn here)
-        QByteArray presentation;
-        if (FAILED(readStream(value, presentationStreamName, presentation)))
-            presentation.clear();
-        // (the size saved is the page's: the document's own is used)
-        plot.setDocument(text, presentation);
+        // (the presentation Feusz drew, if any: plots saved before there
+        // were presentations are drawn here; the size saved is the page's,
+        // and the document's own is used)
+        plot.setDocument(stored.document, stored.presentation);
         replace(storage, value);
         ++revision;
         dirty = false;
@@ -445,23 +392,7 @@ public:
         trace(QStringLiteral("Save"));
         if (!value)
             return E_POINTER;
-        QByteArray bytes;
-        QDataStream output(&bytes, QIODevice::WriteOnly);
-        output.setVersion(QDataStream::Qt_6_8);
-        const SIZEL size = extent();
-        output << quint32(0x46535a31) << qint32(size.cx) << qint32(size.cy)
-               << plot.document().toUtf8();
-        HRESULT hr = writeStream(value, streamName, bytes);
-        if (SUCCEEDED(hr)) {
-            const QByteArray presentation = plot.presentation();
-            if (!presentation.isEmpty())
-                hr = writeStream(value, presentationStreamName, presentation);
-            else if (const HRESULT gone = value->DestroyElement(presentationStreamName);
-                     FAILED(gone) && gone != STG_E_FILENOTFOUND)
-                hr = gone;
-        }
-        if (SUCCEEDED(hr))
-            hr = WriteClassStg(value, plotClassId);
+        const HRESULT hr = writePlot(value, {plot.document(), plot.presentation(), extent()});
         if (SUCCEEDED(hr))
             savedRevision = revision;
         return hr;

@@ -4,6 +4,8 @@
 // or activated in place), presented as the first page's EMF at the
 // page's size, and edited in Feusz through a temporary file.
 #pragma once
+#include "olestorage/plotstorage.h"
+
 #include <QSettings>
 #include <QStringList>
 #include <qt_windows.h>
@@ -11,8 +13,6 @@
 #include <ole2.h>
 
 namespace feusz::ole {
-inline constexpr CLSID plotClassId = {
-    0x070e864c, 0x12a9, 0x4515, {0x83, 0x8f, 0x45, 0x5f, 0xc4, 0x02, 0xf8, 0x87}};
 // Creates an STA object; callers must initialize OLE and run a Qt event loop.
 HRESULT createPlotObject(REFIID iid, void** object);
 // Registration in `settings` (the registry's Software\Classes), removing
