@@ -16,6 +16,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QSaveFile>
+#include <qt_windows.h>
 
 #include <algorithm>
 #include <cmath>
@@ -35,8 +36,14 @@ OlePlot::OlePlot(QWidget* parent) : QWidget(parent), m_doc(std::make_unique<Docu
     setDocument({});
     // (the Feusz window saves with QSaveFile: the file is replaced, so its
     // folder is watched too)
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, &OlePlot::reloadEdited);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &OlePlot::reloadEdited);
+    // (once they are quiet: a save is several changes, a temporary file
+    // written and renamed for each file)
+    m_reloadTimer.setSingleShot(true);
+    m_reloadTimer.setInterval(200);
+    connect(&m_reloadTimer, &QTimer::timeout, this, &OlePlot::reloadEdited);
+    const auto changed = [this] { m_reloadTimer.start(); };
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, changed);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, changed);
 }
 
 OlePlot::~OlePlot() = default;
@@ -89,6 +96,35 @@ void trace(const QString& text) {
         log.write((QDateTime::currentDateTime().toString(Qt::ISODateWithMs) + QLatin1Char(' ') +
                    text + QLatin1Char('\n'))
                       .toUtf8());
+}
+
+std::optional<QByteArray> readFileSharing(const QString& file, qint64 maximum,
+                                          const std::function<void()>& whileOpen) {
+    const std::wstring name = QDir::toNativeSeparators(file).toStdWString();
+    const HANDLE handle = CreateFileW(name.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return std::nullopt;
+    if (whileOpen)
+        whileOpen();
+    QByteArray bytes;
+    char buffer[65536];
+    DWORD count = 0;
+    bool ok = true;
+    while (bytes.size() <= maximum) {
+        if (!ReadFile(handle, buffer, sizeof buffer, &count, nullptr)) {
+            ok = false;
+            break;
+        }
+        if (!count)
+            break;
+        bytes.append(buffer, count);
+    }
+    CloseHandle(handle);
+    if (!ok)
+        return std::nullopt;
+    return bytes.left(maximum + 1);
 }
 
 bool isPresentableMetafile(const QByteArray& bytes) {
@@ -193,18 +229,14 @@ void OlePlot::reloadEdited() {
     // (a replaced file is watched no more: watch it again)
     if (!m_watcher.files().contains(m_editing) && QFile::exists(m_editing))
         m_watcher.addPath(m_editing);
-    QString text;
-    {
-        // (closed before anyone is told: the editor's next save replaces it)
-        QFile f(m_editing);
-        if (!f.open(QIODevice::ReadOnly))
-            return;
-        text = QString::fromUtf8(f.readAll());
-    }
+    const std::optional<QByteArray> document = readFileSharing(m_editing, 64 * 1024 * 1024);
+    if (!document || document->size() > 64 * 1024 * 1024)
+        return;
+    const QString text = QString::fromUtf8(*document);
     // (Feusz writes the presentation first; one it could not write is gone)
-    QByteArray presentation;
-    if (QFile f(m_dir->filePath(QStringLiteral("plot.emf"))); f.open(QIODevice::ReadOnly))
-        presentation = f.read(64 * 1024 * 1024 + 1);
+    QByteArray presentation =
+        readFileSharing(m_dir->filePath(QStringLiteral("plot.emf")), 64 * 1024 * 1024)
+            .value_or(QByteArray());
     if (!isPresentableMetafile(presentation))
         presentation.clear();
     if (text.isEmpty() || (text == m_text && presentation == m_presentation) ||

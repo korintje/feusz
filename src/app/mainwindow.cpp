@@ -77,6 +77,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -1271,6 +1272,26 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
     return true;
 }
 
+namespace {
+// Saves `bytes` to `filename`, replacing it at once. A file another
+// program is reading cannot be replaced on Windows, so a failed save is
+// tried again for a while (as when Feusz' OLE server reads the edited plot
+// just as it is saved).
+bool saveTrying(const QString& filename, const QByteArray& bytes, QString* error = nullptr) {
+    for (int attempt = 0;; ++attempt) {
+        QSaveFile f(filename);
+        if (f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit())
+            return true;
+        if (attempt == 20) {
+            if (error)
+                *error = f.errorString();
+            return false;
+        }
+        QThread::msleep(25);
+    }
+}
+} // namespace
+
 void MainWindow::setPresentationFile(const QString& document, const QString& emf) {
     m_presentedDocument = QFileInfo(document).absoluteFilePath();
     m_presentationFile = emf;
@@ -1282,18 +1303,16 @@ bool MainWindow::saveFile(const QString& filename) {
         // (first: the OLE server reads it when the document changes; one
         // that cannot be written is removed, and the server draws the plot)
         const std::vector<const Widget*> pages = render::pages(*m_doc);
-        QSaveFile emf(m_presentationFile);
-        if (pages.empty() || !emf.open(QIODevice::WriteOnly) ||
-            emf.write(render::writeEmf(render::renderPage(*m_doc, *pages.front()).list)) < 0 ||
-            !emf.commit())
+        if (pages.empty() ||
+            !saveTrying(m_presentationFile,
+                        render::writeEmf(render::renderPage(*m_doc, *pages.front()).list)))
             QFile::remove(m_presentationFile);
     }
-    QSaveFile f(filename);
-    if (!f.open(QIODevice::WriteOnly) ||
-        f.write(documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8()) < 0 ||
-        !f.commit()) {
+    QString error;
+    if (!saveTrying(filename, documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8(),
+                    &error)) {
         QMessageBox::warning(this, tr("Save document"),
-                             tr("Could not save %1:\n%2").arg(filename, f.errorString()));
+                             tr("Could not save %1:\n%2").arg(filename, error));
         return false;
     }
     m_doc->setModified(false);

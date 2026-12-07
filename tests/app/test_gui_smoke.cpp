@@ -56,6 +56,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -97,6 +98,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextEdit>
+#include <QThread>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -107,8 +109,10 @@
 
 #include <cmath>
 #include <functional>
+#include <future>
 #include <numbers>
 #include <optional>
+#include <thread>
 
 using feusz::app::DataBrowser;
 using feusz::app::DataCreateDialog;
@@ -199,6 +203,24 @@ private slots:
         QVERIFY(evaluator);
         QVERIFY(drawn != unevaluated);
 #endif
+        // read by another program (as the OLE server reads it) just as it
+        // is saved: replacing it is tried again until it is closed
+        {
+            const QDateTime before = QFileInfo(emf).lastModified();
+            QThread::msleep(50);
+            std::promise<void> opened;
+            std::thread reader([&] {
+                QFile held(emf); // (on Windows, it cannot be replaced meanwhile)
+                held.open(QIODevice::ReadOnly);
+                opened.set_value();
+                QThread::msleep(200);
+            });
+            opened.get_future().wait();
+            const bool saved = w.saveFile(document);
+            reader.join();
+            QVERIFY(saved);
+            QVERIFY(QFileInfo(emf).lastModified() > before);
+        }
         QVERIFY(QFile::remove(emf));
         QVERIFY(w.saveFile(dir.filePath(QStringLiteral("other.fsz"))));
         QVERIFY(!QFile::exists(emf));

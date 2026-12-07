@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QImage>
 #include <QPainter>
+#include <QSaveFile>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -56,6 +57,50 @@ private slots:
         QVERIFY(plot.presentation().isEmpty());
         plot.setDocument({}, emf);
         QVERIFY(plot.presentation().isEmpty());
+    }
+
+    // The edit's files are read without keeping Feusz from removing them
+    // meanwhile (as it does a presentation it could not write); replacing
+    // one being read fails still, so Feusz tries again (see
+    // test_gui_smoke's olePresentation)
+    void readSharing() {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("plot.emf"));
+        const auto save = [&](const QByteArray& bytes) {
+            QSaveFile f(file);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
+        };
+        QVERIFY(save("old"));
+        bool removed = false;
+        const std::optional<QByteArray> read =
+            feusz::ole::readFileSharing(file, 100, [&] { removed = QFile::remove(file); });
+        QVERIFY(removed);
+        QCOMPARE(read.value_or(QByteArray()), QByteArray("old"));
+        QVERIFY(!feusz::ole::readFileSharing(file, 100));
+        // (at most the maximum and one more)
+        QVERIFY(save("0123456789"));
+        QCOMPARE(feusz::ole::readFileSharing(file, 4).value_or(QByteArray()), QByteArray("01234"));
+    }
+
+    // A save is several changes of the edit's files: read once, when quiet
+    void editReadOnce() {
+        OlePlot plot;
+        const QString file = plot.edit({});
+        QVERIFY(!file.isEmpty());
+        QSignalSpy edited(&plot, &OlePlot::documentEdited);
+        for (int i = 1; i <= 3; ++i) {
+            QSaveFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QStringLiteral("Add('page', name='page1')\nSet('width', '%1cm')\n")
+                        .arg(10 + i)
+                        .toUtf8());
+            QVERIFY(f.commit());
+            QTest::qWait(20);
+        }
+        QTRY_COMPARE(edited.count(), 1);
+        QTest::qWait(500);
+        QCOMPARE(edited.count(), 1);
+        QCOMPARE(plot.pageExtent().width(), 13000);
     }
 
     // An edit read back replaces the document: what it changes, data and
