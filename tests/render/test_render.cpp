@@ -2508,6 +2508,50 @@ private slots:
         QCOMPARE(markers[1]->stroke->width, 2 * markers[0]->stroke->width); // scaleLine
     }
 
+    // (Feusz, plan §8.3) a 2D line coloured by the Color dataset, as Veusz
+    // colours 3D lines: segment i in the colour of value i
+    void coloredLine() {
+        const auto lines = [](const QString& extra) {
+            Document doc;
+            const LoadResult r = loadCommandScript(
+                doc,
+                QStringLiteral(
+                    "Set('width', '10cm')\nSet('height', '5cm')\n"
+                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                    "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                    "Set('min', 0.0)\nSet('max', 4.0)\nTo('..')\n"
+                    "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                    "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+                    "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+                    "Set('xData', [1.0, 2.0, 3.0])\nSet('yData', [0.2, 0.5, 0.8])\n"
+                    "Set('marker', 'none')\nSet('Color/points', [0.0, 5.0, 10.0])\n"
+                    "Set('Color/max', 10.0)\n") +
+                    extra);
+            std::vector<QColor> out;
+            if (!r.ok)
+                return out;
+            const RenderResult page = renderPage(doc, *pages(doc)[0]);
+            for (const Item& item : page.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item);
+                    p && p->stroke && !p->fill && p->path.elementCount() >= 2 &&
+                    p->path.boundingRect().width() > 50 && p->path.boundingRect().width() < 200)
+                    out.push_back(p->stroke->color);
+            return out;
+        };
+        // (Veusz' documents: no colour map for the line, one line)
+        QCOMPARE(lines({}), std::vector<QColor>{QColor(Qt::black)});
+        const std::vector<QColor> colored =
+            lines(QStringLiteral("Set('PlotLine/colorMap', 'grey')\n"));
+        QCOMPARE(colored.size(), size_t(2));
+        QCOMPARE(colored[0], QColor(0, 0, 0));
+        QVERIFY(qAbs(colored[1].red() - 128) <= 1);
+        const std::vector<QColor> inverted = lines(QStringLiteral(
+            "Set('PlotLine/colorMap', 'grey')\nSet('PlotLine/colorMapInvert', True)\n"));
+        QCOMPARE(inverted.size(), size_t(2));
+        QCOMPARE(inverted[0], QColor(255, 255, 255));
+    }
+
     // a vector field draws a line twice the base length per unit vector
     // through each cell centre; with arrows, a filled head on each
     void vectorFields() {

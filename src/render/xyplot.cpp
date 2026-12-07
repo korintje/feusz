@@ -223,7 +223,7 @@ private:
         if (!settingBool(line, QStringLiteral("hide")) ||
             !settingBool(group(m_w, QStringLiteral("FillAbove")), QStringLiteral("hide")) ||
             !settingBool(group(m_w, QStringLiteral("FillBelow")), QStringLiteral("hide")))
-            drawPlotLine(xplt, yplt, xd, yd, steps);
+            drawPlotLine(xplt, yplt, xd, yd, steps, cd ? &cd->data : nullptr);
         if (!filledErrors)
             plotErrors(xpoint, yplt, xd, yd);
         drawMarkers(xpoint, yplt, cd ? &cd->data : nullptr, sd ? &sd->data : nullptr);
@@ -301,7 +301,7 @@ private:
 
     // Veusz _drawPlotLine() and fillPtsToEdge()
     void drawPlotLine(const Vec& x, const Vec& y, const PlotData& xd, const PlotData& yd,
-                      const QString& steps) {
+                      const QString& steps, const Vec* cvals = nullptr) {
         const QPolygonF pts = linePoints(x, y, xd, yd, steps);
         if (pts.size() < 2)
             return;
@@ -330,8 +330,34 @@ private:
         }
         const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
         if (!settingBool(line, QStringLiteral("hide")))
-            if (const auto pen = m_ctx.stroke(line, true))
-                clippedPolyline(pts, *pen);
+            if (const auto pen = m_ctx.stroke(line, true)) {
+                const QString cmapname =
+                    settingString(line, QStringLiteral("colorMap"), QStringLiteral("none"));
+                if (cvals && cmapname != QLatin1String("none"))
+                    coloredLine(x, y, *cvals, *pen, cmapname,
+                                settingBool(line, QStringLiteral("colorMapInvert")));
+                else
+                    clippedPolyline(pts, *pen);
+            }
+    }
+
+    // (Feusz, plan §8.3) the line coloured by the Color dataset, as Veusz
+    // colours 3D lines (PointPlotter3D.dataDrawLine(): PolyLine.setRGBs):
+    // the segment from point i to i + 1 in the colour of value i. The
+    // points are joined straight (no steps or Bezier curves).
+    void coloredLine(const Vec& x, const Vec& y, const Vec& cvals, Stroke pen,
+                     const QString& cmapname, bool invert) {
+        const size_t n = std::min({x.size(), y.size(), cvals.size()});
+        const std::vector<QColor> colors =
+            dataColors(m_ctx, m_w, Vec(cvals.begin(), cvals.begin() + ptrdiff_t(n)), cmapname,
+                       invert, (1 - pen.color.alphaF()) * 100);
+        for (size_t i = 0; i + 1 < n; ++i) {
+            if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(x[i + 1]) ||
+                !std::isfinite(y[i + 1]) || !std::isfinite(cvals[i]))
+                continue;
+            pen.color = colors[i];
+            clippedPolyline(QPolygonF{QPointF(x[i], y[i]), QPointF(x[i + 1], y[i + 1])}, pen);
+        }
     }
 
     // Veusz _plotErrors() and ErrorBarDraw
@@ -455,6 +481,25 @@ private:
 
 } // namespace
 
+// Veusz applyColorMap(cmap, 'linear', vals, 0, 1, trans) of the values
+// scaled by the widget's Color group (min, max, scaling)
+std::vector<QColor> dataColors(const Context& ctx, const Widget& w, const Vec& vals,
+                               const QString& cmapname, bool invert, double transparency) {
+    const SettingsGroup& c = group(w, QStringLiteral("Color"));
+    const QString scaling = settingString(c, QStringLiteral("scaling"), QStringLiteral("linear"));
+    const double cmin = settingNumber(c, QStringLiteral("min"), 0);
+    const double cmax = settingNumber(c, QStringLiteral("max"), 1);
+    const ColorMap cmap =
+        transparentColorMap(colorMap(ctx.document(), cmapname, invert), transparency);
+    std::vector<QColor> colors;
+    colors.reserve(vals.size());
+    for (double v : vals)
+        colors.push_back(colorOfFraction(
+            applyScaling(applyScaling(v, scaling, cmin, cmax), QStringLiteral("linear"), 0, 1),
+            cmap));
+    return colors;
+}
+
 // Veusz PointPlotter.drawLabels(): the texts beside the points
 void drawPointLabels(const Context& ctx, DisplayList& out, const Widget& w, const Vec& x,
                      const Vec& y, const QStringList& texts) {
@@ -506,23 +551,10 @@ void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w, con
     const QString cmapname =
         settingString(mf, QStringLiteral("colorMap"), QStringLiteral("grey"));
     const bool colored = cvals && !fillHidden && cmapname != QLatin1String("none");
-    if (colored) {
-        const SettingsGroup& c = group(w, QStringLiteral("Color"));
-        const QString scaling =
-            settingString(c, QStringLiteral("scaling"), QStringLiteral("linear"));
-        const double cmin = settingNumber(c, QStringLiteral("min"), 0);
-        const double cmax = settingNumber(c, QStringLiteral("max"), 1);
-        // Veusz applyColorMap(cmap, 'linear', vals, 0, 1, trans)
-        const double trans = (1 - style.fill->color.alphaF()) * 100;
-        const ColorMap cmap = transparentColorMap(
-            colorMap(ctx.document(), cmapname,
-                     settingBool(mf, QStringLiteral("colorMapInvert"))),
-            trans);
-        for (double v : thinned(*cvals, thin))
-            colors.push_back(colorOfFraction(
-                applyScaling(applyScaling(v, scaling, cmin, cmax), QStringLiteral("linear"), 0, 1),
-                cmap));
-    }
+    if (colored)
+        colors = dataColors(ctx, w, thinned(*cvals, thin), cmapname,
+                            settingBool(mf, QStringLiteral("colorMapInvert")),
+                            (1 - style.fill->color.alphaF()) * 100);
     const Vec scales = sizes ? thinned(*sizes, thin) : Vec();
     plotMarkers(out, thinned(x, thin), thinned(y, thin), style, clip,
                 sizes ? &scales : nullptr, settingBool(ml, QStringLiteral("scaleLine"), true),

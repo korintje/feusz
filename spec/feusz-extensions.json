@@ -1,7 +1,7 @@
 {
  "format": "feusz-spec-extensions",
  "format_version": 1,
- "comment": "Settings Feusz adds to Veusz' widget types (plan 8.2). Saved only when not at their defaults, so documents not using them stay readable by Veusz.",
+ "comment": "Settings Feusz adds to Veusz' widget types (plan 8.2, 8.3). \"after\" names the setting they follow, as \"Group/setting\" inside a group. Saved only when not at their defaults.",
  "widgets": {
   "rect": [
    {
@@ -284,6 +284,39 @@
       "readonly": false,
       "minval": -10.0,
       "maxval": 10.0
+     }
+    ]
+   }
+  ],
+  "xy": [
+   {
+    "after": "PlotLine/bezierJoin",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "colorMap",
+      "class": "Colormap",
+      "typename": "str",
+      "default": "none",
+      "usertext": "Color map",
+      "descr": "If color markers dataset is given, use this colormap for the line color (as for 3D lines; Feusz)",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "none"
+     },
+     {
+      "kind": "setting",
+      "name": "colorMapInvert",
+      "class": "Bool",
+      "typename": "bool",
+      "default": false,
+      "usertext": "Invert map",
+      "descr": "Invert color map",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "False"
      }
     ]
    }

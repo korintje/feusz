@@ -42,6 +42,11 @@ bool xyAxisLabels(const Context& ctx, const Widget& xy, bool horizontalAxis,
 void drawPointLabels(const Context& ctx, DisplayList& out, const Widget& w,
                      const std::vector<double>& x, const std::vector<double>& y,
                      const QStringList& texts);
+// Veusz applyColorMap(): a colour for each of `vals`, scaled by the Color
+// settings (min, max, scaling) of `w`, from colour map `cmapname`
+std::vector<QColor> dataColors(const Context& ctx, const Widget& w,
+                               const std::vector<double>& vals, const QString& cmapname,
+                               bool invert, double transparency);
 // The markers of the point plotter `w` (its marker, MarkerLine and
 // MarkerFill settings) inside `clip`, coloured by `cvals` (Color
 // settings) and scaled by `sizes` if given; every `thin`th point
