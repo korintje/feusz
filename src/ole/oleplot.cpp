@@ -3,6 +3,7 @@
 
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
+#include "render/emfwriter.h"
 #include "render/painter.h"
 #include "render/renderer.h"
 
@@ -69,6 +70,13 @@ void OlePlot::paintPlot(QPainter& painter, const QRectF& area) const {
     painter.restore();
 }
 
+QByteArray OlePlot::enhancedMetafile() const {
+    const std::vector<const Widget*> pages = render::pages(*m_doc);
+    if (!m_error.isEmpty() || pages.empty())
+        return {};
+    return render::writeEmf(render::renderPage(*m_doc, *pages.front()).list);
+}
+
 void OlePlot::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     paintPlot(painter, rect());
@@ -115,18 +123,6 @@ void OlePlot::reloadEdited() {
     setDocument(text);
     documentChanged();
     emit documentEdited();
-}
-
-void adjustRegistration(QSettings& settings, const QString& clsid) {
-    const QString key = QStringLiteral("/CLSID/") + clsid;
-    settings.remove(key + QStringLiteral("/Control"));
-    settings.setValue(key + QStringLiteral("/."), QStringLiteral("Feusz Plot"));
-    // (the short name containers show, as "Feusz Plot Object")
-    settings.setValue(key + QStringLiteral("/AuxUserType/2/."), QStringLiteral("Feusz Plot"));
-    // OLE's default handler, through which containers embed an object
-    // served by an executable: without it OleCreate fails with
-    // REGDB_E_CLASSNOTREG, and Word reports the server as not installed
-    settings.setValue(key + QStringLiteral("/InprocHandler32/."), QStringLiteral("ole32.dll"));
 }
 
 } // namespace feusz::ole
