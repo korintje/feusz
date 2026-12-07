@@ -330,6 +330,52 @@ private slots:
     // Opening a plot starts its editor; each save there updates the
     // object (a new size included) and asks the container to save it, and
     // the editor's end does too
+    // Editing again, the same object: each session's saves are read, and
+    // the presentation with them
+    void editingAgain() {
+        QTemporaryDir dir;
+        const QString first = smallPlot(dir);
+        const QString second = dir.filePath(QStringLiteral("second.fsz"));
+        {
+            QFile f(second);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Set('width', '8cm')\nSet('height', '4cm')\n");
+        }
+        const QByteArray presentation = editorsPresentation();
+        {
+            QFile f(second + QStringLiteral(".emf"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(presentation);
+        }
+        ComPtr<IOleObject> object;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
+        ComPtr<IPersistStorage> persist;
+        QCOMPARE(object.As(&persist), S_OK);
+        ComPtr<IStorage> storage = newStorage();
+        QCOMPARE(persist->InitNew(storage.Get()), S_OK);
+        Site site;
+        SIZEL size{};
+        // (first: no presentation, drawn here; then the editor's, 12 cm)
+        useStandInEditor(first, 300);
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        QTRY_COMPARE_WITH_TIMEOUT(site.hides, 1, 20000);
+        QCOMPARE(object->GetExtent(DVASPECT_CONTENT, &size), S_OK);
+        QCOMPARE(size.cx, 10000);
+        const int saves = site.saves;
+        useStandInEditor(second, 300);
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        // (read when saved, while the editor is still open)
+        QTRY_VERIFY_WITH_TIMEOUT(site.saves > saves, 20000);
+        QCOMPARE(site.hides, 1);
+        QCOMPARE(presentationOf(object.Get()), presentation);
+        QTRY_COMPARE_WITH_TIMEOUT(site.hides, 2, 20000);
+        QCOMPARE(object->GetExtent(DVASPECT_CONTENT, &size), S_OK);
+        QCOMPARE(size.cx, 12000);
+        QCOMPARE(object->Close(OLECLOSE_NOSAVE), S_OK);
+        setEditor({});
+    }
+
     void editing() {
         QTemporaryDir dir;
         useStandInEditor(smallPlot(dir), 0);
@@ -510,7 +556,10 @@ int main(int argc, char** argv) {
             QFile::copy(source + QStringLiteral(".emf"), emf);
         }
         QFile::remove(document);
-        return QFile::copy(source, document) ? 0 : 1;
+        const bool copied = QFile::copy(source, document);
+        // (open a while after saving, as Feusz would be)
+        QThread::msleep(2000);
+        return copied ? 0 : 1;
     }
     QApplication app(argc, argv);
     TestNativeOle test;

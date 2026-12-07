@@ -8,8 +8,10 @@
 #include "render/renderer.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QProcess>
@@ -74,6 +76,19 @@ void OlePlot::paintPlot(QPainter& painter, const QRectF& area) const {
     painter.scale(scale, scale);
     render::replay(list, painter);
     painter.restore();
+}
+
+void trace(const QString& text) {
+    static const QString file =
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("feusz_ole.log"));
+    static const bool enabled = QFile::exists(file);
+    if (!enabled)
+        return;
+    QFile log(file);
+    if (log.open(QIODevice::Append | QIODevice::Text))
+        log.write((QDateTime::currentDateTime().toString(Qt::ISODateWithMs) + QLatin1Char(' ') +
+                   text + QLatin1Char('\n'))
+                      .toUtf8());
 }
 
 bool isPresentableMetafile(const QByteArray& bytes) {
@@ -162,6 +177,17 @@ QStringList OlePlot::editorArguments() const {
 }
 
 void OlePlot::reloadEdited() {
+    const auto state = [](const QString& file) {
+        const QFileInfo fi(file);
+        return fi.exists() ? QStringLiteral("%1 bytes, %2")
+                                 .arg(fi.size())
+                                 .arg(fi.lastModified().toString(QStringLiteral("HH:mm:ss.zzz")))
+                           : QStringLiteral("none");
+    };
+    if (m_dir)
+        trace(QStringLiteral("reload: document %1; presentation %2; watching %3")
+                  .arg(state(m_editing), state(m_dir->filePath(QStringLiteral("plot.emf"))),
+                       (m_watcher.files() + m_watcher.directories()).join(QLatin1String(", "))));
     if (m_editing.isEmpty())
         return;
     // (a replaced file is watched no more: watch it again)
@@ -182,8 +208,10 @@ void OlePlot::reloadEdited() {
     if (!isPresentableMetafile(presentation))
         presentation.clear();
     if (text.isEmpty() || (text == m_text && presentation == m_presentation) ||
-        !mayChangeDocument())
+        !mayChangeDocument()) {
+        trace(QStringLiteral("reload: unchanged"));
         return;
+    }
     setDocument(text, presentation);
     documentChanged();
     emit documentEdited();

@@ -5,7 +5,6 @@
 
 #include <QCoreApplication>
 #include <QDataStream>
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QMessageBox>
@@ -30,21 +29,6 @@ bool runningServer = false;
 constexpr DWORD maxDocumentBytes = 64 * 1024 * 1024;
 QString editorProgram;
 QStringList editorArguments;
-
-// A record of what containers ask, for finding out how they behave: kept
-// only if a file feusz_ole.log is beside this program (create it to start)
-void trace(const QString& text) {
-    static const QString file =
-        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("feusz_ole.log"));
-    static const bool enabled = QFile::exists(file);
-    if (!enabled)
-        return;
-    QFile log(file);
-    if (log.open(QIODevice::Append | QIODevice::Text))
-        log.write((QDateTime::currentDateTime().toString(Qt::ISODateWithMs) + QLatin1Char(' ') +
-                   text + QLatin1Char('\n'))
-                      .toUtf8());
-}
 
 // What the ActiveQt prototype registered (its ProgIDs, type library,
 // application and interfaces), under the same CLSID
