@@ -61,9 +61,12 @@ FitReport fitWidget(Document& doc, const QString& path, QStringList& log);
 // values and data (not saved in it). Weights are 1 / the errors Veusz
 // assumes; covar is scaled by redchi (lmfit's scale_covar).
 struct FitStatistics {
-    QStringList names; // the parameters, sorted
-    std::vector<double> values, stderrs;
-    std::vector<double> covar, correl; // n * n, row order; empty if singular
+    QStringList names;                   // the parameters, sorted
+    std::vector<double> values, stderrs; // (stderr NaN for fixed ones)
+    std::vector<bool> vary;              // (Feusz: not fixed)
+    QStringList varNames;                // those that vary (lmfit var_names)
+    // of varNames (nvarys * nvarys, row order); empty if singular
+    std::vector<double> covar, correl;
     int ndata = 0, nvarys = 0, nfree = 0;
     double chisqr = 0, redchi = 0, rsquared = 0, aic = 0, bic = 0;
     // the data fitted: x, y (data), weights, the model there (best_fit)

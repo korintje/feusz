@@ -157,8 +157,10 @@ public:
     virtual void toolsPlugin(Document& doc, const QString& name, const QVariantMap& fields);
 
     // Veusz minuitFit(): minimise `chi2` over the parameters `names` from
-    // `start` with iminuit (migrad, hesse, minos). nullopt if iminuit is
-    // not installed. Throws feusz::Error if it fails.
+    // `start` with iminuit (migrad, hesse, minos), (Feusz) those not
+    // `vary`ing fixed and each within `lower` and `upper` (+-inf for no
+    // bound). nullopt if iminuit is not installed. Throws feusz::Error if
+    // it fails.
     struct MinuitResult {
         std::vector<double> values, errors;
         std::vector<double> covariance; // n * n, row order; empty if unknown
@@ -168,10 +170,15 @@ public:
     };
     virtual std::optional<MinuitResult>
     minuitFit(const std::function<double(const std::vector<double>&)>& chi2,
-              const QStringList& names, const std::vector<double>& start) {
+              const QStringList& names, const std::vector<double>& start,
+              const std::vector<bool>& vary, const std::vector<double>& lower,
+              const std::vector<double>& upper) {
         (void)chi2;
         (void)names;
         (void)start;
+        (void)vary;
+        (void)lower;
+        (void)upper;
         return std::nullopt;
     }
 };

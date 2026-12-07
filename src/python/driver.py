@@ -446,7 +446,7 @@ def evaluate_function(expr, variable, values, imports, definitions, trusted,
     except Exception as e:
         return (log, b'', str(e))
 
-def minuit_fit(chi2, names, start):
+def minuit_fit(chi2, names, start, fixed=(), limits=()):
     """Veusz widgets/fit.py minuitFit(): minimise chi2 (a function of the
     list of parameter values) over the named parameters from start with
     iminuit, if installed: migrad, then hesse and minos.
@@ -470,6 +470,14 @@ def minuit_fit(chi2, names, start):
     log.append('Fitting via Minuit:')
     m = iminuit.Minuit(fcn, *[float(v) for v in start], name=[str(n) for n in names])
     m.errordef = 1.0
+    # (Feusz) fixed parameters and limits (None for no bound)
+    for n, f in zip(names, fixed):
+        m.fixed[str(n)] = bool(f)
+    for n, lim in zip(names, limits):
+        lo, hi = lim
+        if lo is not None or hi is not None:
+            m.limits[str(n)] = (-float('inf') if lo is None else float(lo),
+                                float('inf') if hi is None else float(hi))
     m.migrad()
     have_symerr = have_err = False
     try:
@@ -486,6 +494,7 @@ def minuit_fit(chi2, names, start):
         log.append('Fit results:\n' + '\n'.join(
             '    %s = %g ± %g (+%g / %g)' % (
                 n, m.values[n], m.errors[n], m.merrors[n].upper, m.merrors[n].lower)
+            if n in m.merrors else '    %s = %g (fixed)' % (n, m.values[n])
             for n in names))
     elif have_symerr:
         log.append('Fit results:\n' + '\n'.join(
