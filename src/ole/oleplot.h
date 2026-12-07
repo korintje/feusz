@@ -12,9 +12,12 @@
 
 #include <QFileSystemWatcher>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
+#include <optional>
 
 namespace feusz::ole {
 
@@ -82,6 +85,7 @@ private:
     std::unique_ptr<QTemporaryDir> m_dir;
     QString m_editing;
     QFileSystemWatcher m_watcher;
+    QTimer m_reloadTimer; // (a quiet moment after the edit's files change)
 };
 
 // the text of a new plot: a page with a graph
@@ -91,6 +95,14 @@ QString newPlotText();
 // how they behave: kept only if a file feusz_ole.log is beside this
 // program (create it to start)
 void trace(const QString& text);
+
+// The first `maximum` + 1 bytes of `file` (nothing if it cannot be read),
+// read letting others remove it meanwhile (as Feusz removes a
+// presentation it could not write; replacing it still waits until it is
+// closed, and Feusz tries again). `whileOpen` is called while it is open
+// (for tests).
+std::optional<QByteArray> readFileSharing(const QString& file, qint64 maximum,
+                                          const std::function<void()>& whileOpen = {});
 
 // Whether `bytes` are an EMF that can be presented: its header (a
 // header record with the EMF signature, its size the data's) and at most
