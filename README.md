@@ -98,17 +98,24 @@ still to come.
 
 ### OLE plots (Windows prototype)
 
-`-DFEUSZ_BUILD_OLE=ON` (native COM server; no ActiveQt module needed) builds `feusz_ole`,
-which lets Word, PowerPoint and other OLE containers hold Feusz plots
-(plan §7.5 stage 3). Building never registers it: run
-`feusz_ole -regserverperuser` once (`-unregserverperuser` to remove
-it), then use Insert > Object > "Feusz Plot". The plot's document is
-kept in the containing file and read as commands only, never as Python;
-double-clicking opens it in the `feusz` beside `feusz_ole`, and saving
-there updates the plot. The first page is provided as vector EMF, using the
-same renderer as clipboard/export. Existing ActiveQt prototype objects use a
-different storage format and must be inserted again. This remains a technical
-prototype: linking, in-place editing and clipboard OLE transfer are not supported.
+`-DFEUSZ_BUILD_OLE=ON` builds `feusz_ole`, a small local OLE server (no
+ActiveQt) which lets Word, PowerPoint and other OLE containers hold Feusz
+plots (plan §7.5 stage 3). Building never registers it: run
+`feusz_ole -regserverperuser` once (`-unregserverperuser` to remove it;
+both also remove what the earlier ActiveQt prototype registered), then
+use Insert > Object > "Feusz Plot".
+
+- The plot's document is kept in the containing file and read as
+  commands only, never as Python.
+- The container shows the first page as vector EMF (as exported), at the
+  page's size; resizing the object there scales it like a picture, and
+  the page's own size is set in Feusz.
+- Double-clicking opens the plot in the `feusz` beside `feusz_ole`; each
+  save there updates the plot. If the container closes the document
+  meanwhile, later saves no longer reach it (Feusz Plot says so).
+- Plots embedded by the ActiveQt prototype used another format and must
+  be inserted again. Linking, in-place editing and copying the object
+  through the clipboard are not supported.
 
 ## Repository layout
 

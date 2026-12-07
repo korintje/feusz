@@ -6,10 +6,12 @@
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QDir>
+#include <QMessageBox>
 #include <QProcess>
 #include <QTimer>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <shlobj.h>
@@ -22,6 +24,20 @@ constexpr auto classKey = "/CLSID/{070e864c-12a9-4515-838f-455fc402f887}";
 constexpr auto progId = "/Feusz.Plot.1";
 bool runningServer = false;
 constexpr DWORD maxDocumentBytes = 64 * 1024 * 1024;
+QString editorProgram;
+QStringList editorArguments;
+
+// What the ActiveQt prototype registered (its ProgIDs, type library,
+// application and interfaces), under the same CLSID
+constexpr const char* legacyKeys[] = {
+    "/feusz_ole.feuszoleFeuszPlot",
+    "/feusz_ole.feuszoleFeuszPlot.1",
+    "/TypeLib/{0329cf94-1b59-4882-8a44-c52a312215fe}",
+    "/AppID/{6988fe6c-8db1-4b8b-a840-7476b742a3fc}",
+    "/AppID/feusz_ole.EXE",
+    "/Interface/{f199a596-9471-45c9-9794-3dc286de6dcf}",
+    "/Interface/{31d4c07f-4fd0-4cba-90b4-521ad8477b6a}",
+};
 
 template <typename T> void replace(T*& target, T* value) {
     if (value)
@@ -37,12 +53,14 @@ class PlotObject final : public IOleObject,
                          public IViewObject2 {
 public:
     PlotObject() {
-        const QSize natural = plot.sizeHint();
-        extent = {10000, MulDiv(10000, natural.height(), std::max(1, natural.width()))};
         CoAddRefServerProcess();
         QObject::connect(&plot, &OlePlot::documentEdited, &plot, [this] {
             ++revision;
             dirty = true;
+            if (closed) {
+                warnClosed();
+                return;
+            }
             notify();
             if (site)
                 site->SaveObject();
@@ -100,6 +118,9 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetHostNames(LPCOLESTR, LPCOLESTR) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE Close(DWORD option) override {
+        // (an edit saved just now, before its notice arrived)
+        if (editor)
+            plot.reloadEdited();
         if (option != OLECLOSE_NOSAVE && dirty && site) {
             const HRESULT hr = site->SaveObject();
             if (FAILED(hr))
@@ -107,6 +128,18 @@ public:
         }
         if (oleAdvice)
             oleAdvice->SendOnClose();
+        if (editor) {
+            // The container is done with the object, but its editor is
+            // open: later edits reach the container no more (the user is
+            // told), and the container is let go of
+            closed = true;
+            replace(site, static_cast<IOleClientSite*>(nullptr));
+            AddRef();
+            QTimer::singleShot(0, &plot, [this] {
+                CoDisconnectObject(static_cast<IOleObject*>(this), 0);
+                Release();
+            });
+        }
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE SetMoniker(DWORD, IMoniker*) override { return E_NOTIMPL; }
@@ -129,6 +162,8 @@ public:
             return S_OK;
         if (verb != OLEIVERB_PRIMARY && verb != OLEIVERB_SHOW && verb != OLEIVERB_OPEN)
             return OLEOBJ_E_INVALIDVERB;
+        if (closed)
+            return OLE_E_NOTRUNNING;
         if (active)
             SetClientSite(active);
         if (editor)
@@ -149,7 +184,11 @@ public:
             editor = nullptr;
             Release();
         });
-        editor->start(QDir(QCoreApplication::applicationDirPath()).filePath("feusz.exe"), {file});
+        if (editorProgram.isEmpty())
+            editor->start(QDir(QCoreApplication::applicationDirPath()).filePath("feusz.exe"),
+                          {file});
+        else
+            editor->start(editorProgram, editorArguments + QStringList{file});
         if (!editor->waitForStarted(5000)) {
             delete editor;
             editor = nullptr;
@@ -178,25 +217,25 @@ public:
         std::memcpy(*out, name, sizeof(name));
         return S_OK;
     }
+    // The object's size is its page's (owner's decision, 2026-12-07): a
+    // container resizing it scales the presentation, as it does a
+    // picture, and the page's layout (in lengths, as in Veusz) is kept.
+    // OLE lets an object of fixed size refuse other sizes (E_FAIL).
     HRESULT STDMETHODCALLTYPE SetExtent(DWORD aspect, SIZEL* value) override {
         if (!value)
             return E_POINTER;
         if (aspect != DVASPECT_CONTENT)
             return DV_E_DVASPECT;
-        if (value->cx <= 0 || value->cy <= 0)
-            return E_INVALIDARG;
-        extent = *value;
-        ++revision;
-        dirty = true;
-        notify();
-        return S_OK;
+        const SIZEL own = extent();
+        return std::abs(value->cx - own.cx) <= 1 && std::abs(value->cy - own.cy) <= 1 ? S_OK
+                                                                                      : E_FAIL;
     }
     HRESULT STDMETHODCALLTYPE GetExtent(DWORD aspect, SIZEL* out) override {
         if (!out)
             return E_POINTER;
         if (aspect != DVASPECT_CONTENT)
             return DV_E_DVASPECT;
-        *out = extent;
+        *out = extent();
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Advise(IAdviseSink* sink, DWORD* connection) override {
@@ -274,7 +313,8 @@ public:
             DeleteMetaFile(wmf);
             return E_OUTOFMEMORY;
         }
-        *picture = {MM_ANISOTROPIC, extent.cx, extent.cy, wmf};
+        const SIZEL size = extent();
+        *picture = {MM_ANISOTROPIC, size.cx, size.cy, wmf};
         GlobalUnlock(handle);
         out->tymed = TYMED_MFPICT;
         out->hMetaFilePict = handle;
@@ -368,8 +408,8 @@ public:
         candidate.setDocument(text);
         if (!candidate.error().isEmpty())
             return STG_E_INVALIDHEADER;
+        // (the size saved is the page's: the document's own is used)
         plot.setDocument(text);
-        extent = {x, y};
         replace(storage, value);
         ++revision;
         dirty = false;
@@ -382,7 +422,8 @@ public:
         QByteArray bytes;
         QDataStream output(&bytes, QIODevice::WriteOnly);
         output.setVersion(QDataStream::Qt_6_8);
-        output << quint32(0x46535a31) << qint32(extent.cx) << qint32(extent.cy)
+        const SIZEL size = extent();
+        output << quint32(0x46535a31) << qint32(size.cx) << qint32(size.cy)
                << plot.document().toUtf8();
         if (bytes.size() > maxDocumentBytes)
             return STG_E_MEDIUMFULL;
@@ -466,6 +507,25 @@ public:
     }
 
 private:
+    SIZEL extent() const {
+        const QSize size = plot.pageExtent();
+        return {size.width(), size.height()};
+    }
+    // (once: an edit after the container closed the object is kept only
+    // in the editor)
+    void warnClosed() {
+        if (warned)
+            return;
+        warned = true;
+        auto* box = new QMessageBox(
+            QMessageBox::Warning, QCoreApplication::translate("FeuszOle", "Feusz Plot"),
+            QCoreApplication::translate(
+                "FeuszOle", "The document holding this plot was closed, so changes saved "
+                            "now no longer reach it. Save the plot to a file in Feusz with "
+                            "Save As to keep them."));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->show();
+    }
     void notifyView() {
         if (!viewAdvice)
             return;
@@ -490,21 +550,13 @@ private:
         DeleteEnhMetaFile(emf);
         return result ? S_OK : E_FAIL;
     }
-    HENHMETAFILE presentation() {
-        QByteArray bytes = plot.enhancedMetafile();
-        if (bytes.size() < sizeof(ENHMETAHEADER) || bytes.size() > std::numeric_limits<UINT>::max())
+    // The first page as the export writer's EMF, whose frame is the page
+    // and so the object's size
+    HENHMETAFILE presentation() const {
+        const QByteArray bytes = plot.enhancedMetafile();
+        if (bytes.size() < qsizetype(sizeof(ENHMETAHEADER)) ||
+            bytes.size() > std::numeric_limits<UINT>::max())
             return nullptr;
-        // Match the presentation's physical size to IOleObject::GetExtent.
-        // Keep the export writer's vector coordinates; adjust its reference
-        // device's resolution as well as the frame, so GDI does not crop it.
-        ENHMETAHEADER header{};
-        std::memcpy(&header, bytes.constData(), sizeof(header));
-        header.szlDevice.cx = MulDiv(header.rclBounds.right - header.rclBounds.left + 1,
-                                     header.szlMillimeters.cx * 100, extent.cx);
-        header.szlDevice.cy = MulDiv(header.rclBounds.bottom - header.rclBounds.top + 1,
-                                     header.szlMillimeters.cy * 100, extent.cy);
-        header.rclFrame = {0, 0, extent.cx, extent.cy};
-        std::memcpy(bytes.data(), &header, sizeof(header));
         return SetEnhMetaFileBits(static_cast<UINT>(bytes.size()),
                                   reinterpret_cast<const BYTE*>(bytes.constData()));
     }
@@ -517,8 +569,9 @@ private:
     IDataAdviseHolder* dataAdvice = nullptr;
     IAdviseSink* viewAdvice = nullptr;
     DWORD viewFlags = 0;
-    SIZEL extent{10000, 7500};
     bool dirty = true;
+    bool closed = false; // closed by the container while being edited
+    bool warned = false;
     quint64 revision = 0;
     quint64 savedRevision = 0;
 };
@@ -576,9 +629,15 @@ HRESULT registerPlotFactory(DWORD* cookie) {
     factory->Release();
     return hr;
 }
+void setEditor(const QString& program, const QStringList& arguments) {
+    editorProgram = program;
+    editorArguments = arguments;
+}
 void registerNativeServer(QSettings& settings, const QString& executable) {
     const QString key = QString::fromLatin1(classKey);
     settings.remove(key);
+    for (const char* legacy : legacyKeys)
+        settings.remove(QString::fromLatin1(legacy));
     settings.setValue(key + "/.", "Feusz Plot");
     settings.setValue(key + "/LocalServer32/.",
                       '"' + QDir::toNativeSeparators(executable) + "\" -Embedding");
@@ -595,6 +654,8 @@ void registerNativeServer(QSettings& settings, const QString& executable) {
 }
 void unregisterNativeServer(QSettings& settings) {
     settings.remove(QString::fromLatin1(classKey));
+    for (const char* legacy : legacyKeys)
+        settings.remove(QString::fromLatin1(legacy));
     settings.remove(QString::fromLatin1(progId));
     settings.sync();
 }

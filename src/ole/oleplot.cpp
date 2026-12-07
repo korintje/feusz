@@ -15,6 +15,9 @@
 #include <QProcess>
 #include <QSaveFile>
 
+#include <algorithm>
+#include <cmath>
+
 namespace feusz::ole {
 
 QString newPlotText() {
@@ -75,6 +78,16 @@ QByteArray OlePlot::enhancedMetafile() const {
     if (!m_error.isEmpty() || pages.empty())
         return {};
     return render::writeEmf(render::renderPage(*m_doc, *pages.front()).list);
+}
+
+QSize OlePlot::pageExtent() const {
+    const std::vector<const Widget*> pages = render::pages(*m_doc);
+    if (!m_error.isEmpty() || pages.empty())
+        return {10000, 7500};
+    const QSizeF size = render::pageSize(*m_doc, *pages.front());
+    // (as writeEmf's frame)
+    return {std::max(1, int(std::lround(size.width() * 2540 / 72))),
+            std::max(1, int(std::lround(size.height() * 2540 / 72)))};
 }
 
 void OlePlot::paintEvent(QPaintEvent*) {
