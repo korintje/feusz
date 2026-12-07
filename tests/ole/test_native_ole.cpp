@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The native OLE server (plan §7.5 stage 3), called as a container calls
+// it, in this process: registration, storage, presentation, notices and
+// editing (by a stand-in editor: this program, started with --copy).
 #include "ole/nativeserver.h"
 
+#include <QApplication>
 #include <QDataStream>
+#include <QFile>
 #include <QImage>
+#include <QMessageBox>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
 #include <wrl/client.h>
 
@@ -34,6 +41,64 @@ public:
     void STDMETHODCALLTYPE OnClose() override {}
 };
 
+// A container's site, counting what the object asks of it
+class Site final : public IOleClientSite {
+public:
+    ULONG refs = 1;
+    int saves = 0, shows = 0, hides = 0;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out)
+            return E_POINTER;
+        *out = nullptr;
+        if (iid != IID_IUnknown && iid != IID_IOleClientSite)
+            return E_NOINTERFACE;
+        *out = static_cast<IOleClientSite*>(this);
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+    ULONG STDMETHODCALLTYPE Release() override { return --refs; }
+    HRESULT STDMETHODCALLTYPE SaveObject() override {
+        ++saves;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetMoniker(DWORD, DWORD, IMoniker**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetContainer(IOleContainer**) override { return E_NOINTERFACE; }
+    HRESULT STDMETHODCALLTYPE ShowObject() override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnShowWindow(BOOL show) override {
+        ++(show ? shows : hides);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE RequestNewObjectLayout() override { return E_NOTIMPL; }
+};
+
+namespace {
+ComPtr<IStorage> newStorage() {
+    ComPtr<IStorage> storage;
+    StgCreateDocfile(nullptr,
+                     STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE | STGM_DELETEONRELEASE, 0,
+                     &storage);
+    return storage;
+}
+
+// a plot of a 10 cm by 5 cm page, for the stand-in editor to save
+QString smallPlot(const QTemporaryDir& dir) {
+    const QString file = dir.filePath(QStringLiteral("small.fsz"));
+    QFile f(file);
+    if (f.open(QIODevice::WriteOnly))
+        f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                "Set('width', '10cm')\nSet('height', '5cm')\n"
+                "Add('graph', name='graph1')\n");
+    return file;
+}
+
+// edits by the stand-in editor: after `delay` ms, `source` saved over the plot
+void useStandInEditor(const QString& source, int delay) {
+    setEditor(QCoreApplication::applicationFilePath(),
+              {QStringLiteral("--copy"), source, QString::number(delay)});
+}
+} // namespace
+
 class TestNativeOle : public QObject {
     Q_OBJECT
 private slots:
@@ -51,6 +116,19 @@ private slots:
         QCOMPARE(settings.value(key + "/InprocHandler32/.").toString(), "ole32.dll");
         unregisterNativeServer(settings);
         QVERIFY(settings.allKeys().isEmpty());
+        // what the ActiveQt prototype registered (its class name was still
+        // listed by Insert > Object) goes on registering and unregistering
+        for (const QString& legacy :
+             {QStringLiteral("/feusz_ole.feuszoleFeuszPlot.1/Insertable/."),
+              QStringLiteral("/TypeLib/{0329cf94-1b59-4882-8a44-c52a312215fe}/1.0/."),
+              QStringLiteral("/AppID/feusz_ole.EXE/AppID")}) {
+            settings.setValue(legacy, QStringLiteral("x"));
+            registerNativeServer(settings, QStringLiteral("test server.exe"));
+            QVERIFY(!settings.contains(legacy));
+            settings.setValue(legacy, QStringLiteral("x"));
+            unregisterNativeServer(settings);
+            QVERIFY(settings.allKeys().isEmpty());
+        }
     }
     void roundTrip() {
         ComPtr<IOleObject> original;
@@ -64,8 +142,17 @@ private slots:
                                   0, &storage),
                  S_OK);
         QCOMPARE(persist->InitNew(storage.Get()), S_OK);
-        SIZEL size{12000, 8000};
+        // the size is the page's (Veusz' default page: 15 cm square), and
+        // fixed: a container scales the presentation instead
+        SIZEL size{};
+        QCOMPARE(original->GetExtent(DVASPECT_CONTENT, &size), S_OK);
+        QCOMPARE(size.cx, 15000);
+        QCOMPARE(size.cy, 15000);
         QCOMPARE(original->SetExtent(DVASPECT_CONTENT, &size), S_OK);
+        SIZEL resized{12000, 8000};
+        QCOMPARE(original->SetExtent(DVASPECT_CONTENT, &resized), E_FAIL);
+        QCOMPARE(original->GetExtent(DVASPECT_CONTENT, &resized), S_OK);
+        QCOMPARE(resized.cx, size.cx);
         QCOMPARE(persist->IsDirty(), S_OK);
         QCOMPARE(persist->Save(storage.Get(), TRUE), S_OK);
         QCOMPARE(persist->SaveCompleted(nullptr), S_OK);
@@ -87,8 +174,9 @@ private slots:
         QVERIFY(GetEnhMetaFileBits(medium.hEnhMetaFile, 0, nullptr) > 1000);
         ENHMETAHEADER header{};
         QVERIFY(GetEnhMetaFileHeader(medium.hEnhMetaFile, sizeof(header), &header));
-        QCOMPARE(header.rclFrame.right, size.cx);
-        QCOMPARE(header.rclFrame.bottom, size.cy);
+        // (the frame inclusive: one less)
+        QCOMPARE(header.rclFrame.right + 1, size.cx);
+        QCOMPARE(header.rclFrame.bottom + 1, size.cy);
         // Exercise actual GDI playback, including the right edge. An inconsistent
         // frame/reference-device resolution silently crops the presentation.
         BITMAPINFO bitmap{};
@@ -122,6 +210,7 @@ private slots:
         auto* picture = static_cast<METAFILEPICT*>(GlobalLock(medium.hMetaFilePict));
         QVERIFY(picture);
         QVERIFY(GetMetaFileBitsEx(picture->hMF, 0, nullptr) > 1000);
+        QCOMPARE(picture->xExt, size.cx);
         GlobalUnlock(medium.hMetaFilePict);
         ReleaseStgMedium(&medium);
         format.tymed = TYMED_HGLOBAL;
@@ -173,7 +262,7 @@ private slots:
         stream.Reset();
         QCOMPARE(persist->Load(storage.Get()), STG_E_INVALIDHEADER);
     }
-    void notificationsAndPendingSave() {
+    void notifications() {
         ComPtr<IOleObject> object;
         QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
         ComPtr<IViewObject2> view;
@@ -187,27 +276,92 @@ private slots:
         FORMATETC format{CF_ENHMETAFILE, nullptr, DVASPECT_CONTENT, -1, TYMED_ENHMF};
         DWORD connection = 0;
         QCOMPARE(data->DAdvise(&format, ADVF_NODATA, &sink, &connection), S_OK);
-        SIZEL extent{9000, 9000};
-        QCOMPARE(object->SetExtent(DVASPECT_CONTENT, &extent), S_OK);
-        QCOMPARE(sink.changes, 2);
+        QCOMPARE(sink.refs, 2UL);
         QCOMPARE(data->DUnadvise(connection), S_OK);
         QCOMPARE(sink.refs, 1UL);
-        ComPtr<IStorage> storage;
-        QCOMPARE(StgCreateDocfile(nullptr,
-                                  STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE |
-                                      STGM_DELETEONRELEASE,
-                                  0, &storage),
-                 S_OK);
+    }
+
+    // Opening a plot starts its editor; each save there updates the
+    // object (a new size included) and asks the container to save it, and
+    // the editor's end does too
+    void editing() {
+        QTemporaryDir dir;
+        useStandInEditor(smallPlot(dir), 0);
+        ComPtr<IOleObject> object;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
         ComPtr<IPersistStorage> persist;
         QCOMPARE(object.As(&persist), S_OK);
+        ComPtr<IStorage> storage = newStorage();
         QCOMPARE(persist->InitNew(storage.Get()), S_OK);
         QCOMPARE(persist->Save(storage.Get(), TRUE), S_OK);
-        extent.cx = 11000;
-        QCOMPARE(object->SetExtent(DVASPECT_CONTENT, &extent), S_OK);
+        Site site;
+        Sink sink;
+        DWORD connection = 0;
+        QCOMPARE(object->Advise(&sink, &connection), S_OK);
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        QCOMPARE(site.shows, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(site.hides, 1, 20000);
+        QVERIFY(site.saves >= 1);
+        SIZEL size{};
+        QCOMPARE(object->GetExtent(DVASPECT_CONTENT, &size), S_OK);
+        QCOMPARE(size.cx, 10000);
+        QCOMPARE(size.cy, 5000);
+        // (changed during the container's save, which still needs another)
         QCOMPARE(persist->SaveCompleted(nullptr), S_OK);
-        // A change arriving during a container save must still need saving.
         QCOMPARE(persist->IsDirty(), S_OK);
+        QCOMPARE(object->Unadvise(connection), S_OK);
+        QCOMPARE(object->Close(OLECLOSE_NOSAVE), S_OK);
+        object.Reset();
+        persist.Reset();
+        QCOMPARE(site.refs, 1UL);
+        setEditor({});
+    }
+
+    // The container closing a plot while it is being edited: the object
+    // lets go of the container, which later edits do not reach (the user
+    // is told), and stays alive for its editor
+    void closedWhileEditing() {
+        QTemporaryDir dir;
+        useStandInEditor(smallPlot(dir), 1500);
+        ComPtr<IOleObject> object;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
+        ComPtr<IPersistStorage> persist;
+        QCOMPARE(object.As(&persist), S_OK);
+        ComPtr<IStorage> storage = newStorage();
+        QCOMPARE(persist->InitNew(storage.Get()), S_OK);
+        Site site;
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        QCOMPARE(object->Close(OLECLOSE_SAVEIFDIRTY), S_OK);
+        const int saves = site.saves;
+        QCOMPARE(saves, 1); // (new, so dirty)
+        QCOMPARE(site.refs, 1UL);
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr),
+                 OLE_E_NOTRUNNING);
+        object.Reset();
+        persist.Reset();
+        const auto warning = [] {
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (qobject_cast<QMessageBox*>(w) && w->isVisible())
+                    return static_cast<QMessageBox*>(w);
+            return static_cast<QMessageBox*>(nullptr);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(warning(), 20000);
+        QCOMPARE(site.saves, saves);
+        QCOMPARE(site.refs, 1UL);
+        warning()->close();
+        setEditor({});
     }
 };
-QTEST_MAIN(TestNativeOle)
+int main(int argc, char** argv) {
+    // the stand-in editor: --copy <source> <delay ms> <document>
+    if (argc == 5 && QByteArray(argv[1]) == "--copy") {
+        QThread::msleep(static_cast<unsigned long>(QByteArray(argv[3]).toInt()));
+        QFile::remove(QString::fromLocal8Bit(argv[4]));
+        return QFile::copy(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[4])) ? 0
+                                                                                             : 1;
+    }
+    QApplication app(argc, argv);
+    TestNativeOle test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_native_ole.moc"

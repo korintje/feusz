@@ -45,6 +45,10 @@ public:
     QSize sizeHint() const override;
     // Vector presentation, shared with the clipboard/export EMF writer.
     QByteArray enhancedMetafile() const;
+    // The first page's size in 1/100 mm (OLE's HIMETRIC): the EMF's frame,
+    // and the object's size in its container (10 cm by 7.5 cm when the
+    // plot has no page or cannot be read)
+    QSize pageExtent() const;
 
 signals:
     void documentEdited();
