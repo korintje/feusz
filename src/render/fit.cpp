@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace feusz::render {
 
@@ -345,8 +346,36 @@ FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
         }
     };
 
-    log << QStringLiteral("Minuit not available, falling back to simple L-M fitting:");
-    const FitLMResult r = fitLM(evalfunc, params, xvals, yvals, yserr, log);
+    // Veusz: iminuit if installed, else its own fitter; (Feusz) the
+    // fitter setting chooses
+    const QString fitter = settingString(s, QStringLiteral("fitter"), QStringLiteral("auto"));
+    std::optional<ExpressionEvaluator::MinuitResult> minuit;
+    if (fitter != QLatin1String("lm")) {
+        const Vec inve2 = [&] {
+            Vec v;
+            for (double e : yserr)
+                v.push_back(1. / (e * e));
+            return v;
+        }();
+        minuit = evaluator->minuitFit(
+            [&](const Vec& p) { return chi2Of(evalfunc(p, xvals), yvals, inve2); }, names, params);
+        if (!minuit && fitter == QLatin1String("iminuit"))
+            throw Error(QStringLiteral("iminuit is not installed. Not fitting."));
+    }
+    FitLMResult r;
+    if (minuit) {
+        log << minuit->log;
+        r.params = minuit->values;
+        r.chi2 = minuit->chi2;
+        r.dof = int(yvals.size()) - int(params.size());
+        r.converged = minuit->valid;
+        r.covariance = minuit->covariance;
+    } else {
+        log << (fitter == QLatin1String("lm")
+                    ? QStringLiteral("Simple L-M fitting:")
+                    : QStringLiteral("Minuit not available, falling back to simple L-M fitting:"));
+        r = fitLM(evalfunc, params, xvals, yvals, yserr, log);
+    }
 
     FitReport report;
     report.names = names;
@@ -357,9 +386,12 @@ FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
     report.converged = r.converged;
     report.points = int(xvals.size());
     const size_t n = r.params.size();
-    for (size_t i = 0; i < n; ++i)
-        report.errors.push_back(r.covariance.empty() ? std::numeric_limits<double>::quiet_NaN()
-                                                     : std::sqrt(r.covariance[i * n + i]));
+    if (minuit && minuit->errors.size() == n)
+        report.errors = minuit->errors;
+    else
+        for (size_t i = 0; i < n; ++i)
+            report.errors.push_back(r.covariance.empty() ? std::numeric_limits<double>::quiet_NaN()
+                                                         : std::sqrt(r.covariance[i * n + i]));
 
     QVariantMap vals;
     for (int i = 0; i < names.size(); ++i)

@@ -601,6 +601,48 @@ public:
         return out;
     }
 
+    std::optional<MinuitResult>
+    minuitFit(const std::function<double(const std::vector<double>&)>& chi2,
+              const QStringList& names, const std::vector<double>& start) override {
+        QString error;
+        if (!initialize(&error))
+            throw Error(QStringLiteral("Python is not available: %1").arg(error));
+        nb::gil_scoped_acquire gil;
+        try {
+            // (chi2 as a Python function of a list of floats)
+            nb::object fn = nb::cpp_function([&chi2](nb::list params) {
+                std::vector<double> p;
+                for (nb::handle h : params)
+                    p.push_back(nb::cast<double>(h));
+                return chi2(p);
+            });
+            nb::list pyNames, pyStart;
+            for (const QString& n : names)
+                pyNames.append(toPyStr(n));
+            for (double v : start)
+                pyStart.append(v);
+            nb::object r = driverFunction("minuit_fit")(fn, pyNames, pyStart);
+            if (r.is_none())
+                return std::nullopt;
+            const nb::tuple t = nb::borrow<nb::tuple>(r);
+            MinuitResult out;
+            for (nb::handle h : nb::borrow<nb::list>(t[0]))
+                out.values.push_back(nb::cast<double>(h));
+            for (nb::handle h : nb::borrow<nb::list>(t[1]))
+                out.errors.push_back(nb::cast<double>(h));
+            if (!t[2].is_none())
+                for (nb::handle h : nb::borrow<nb::list>(t[2]))
+                    out.covariance.push_back(nb::cast<double>(h));
+            out.chi2 = nb::cast<double>(t[3]);
+            out.valid = nb::cast<bool>(t[4]);
+            for (nb::handle h : nb::borrow<nb::list>(t[5]))
+                out.log << toQString(h);
+            return out;
+        } catch (const nb::python_error& e) {
+            throw Error(QString::fromUtf8(e.what()));
+        }
+    }
+
     Column evaluateGrid(const Document& doc, const QString& expr,
                         const std::vector<std::pair<QString, Column>>& variables, int rows,
                         int cols, QStringList& log) override {

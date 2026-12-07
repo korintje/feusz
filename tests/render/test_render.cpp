@@ -3,6 +3,7 @@
 // QPainter replay, the SVG writer and export.
 #include "core/commandinterface.h"
 #include "core/document.h"
+#include "core/error.h"
 #include "core/operations.h"
 #include "core/pngembed.h"
 #include "core/vszreader.h"
@@ -2828,6 +2829,56 @@ private slots:
                  qPrintable(label));
         doc.undo();
         QCOMPARE(fit->settings().setting(QStringLiteral("dof"))->value(), QVariant(qlonglong(-1)));
+
+        // (Feusz) the fitter chosen: Veusz' own
+        ci.Set(QStringLiteral("/page1/graph1/fit1/fitter"), QStringLiteral("lm"));
+        ci.Action(QStringLiteral("fit"), QStringLiteral("/page1/graph1/fit1"));
+        QVERIFY(ci.lastActionLog().contains(QStringLiteral("Simple L-M fitting:")));
+        QVERIFY(std::abs(fit->settings()
+                             .setting(QStringLiteral("values"))
+                             ->value()
+                             .toMap()
+                             .value(QStringLiteral("b"))
+                             .toDouble() -
+                         1.9914) < 1e-3);
+#endif
+    }
+
+    // (Feusz) iminuit as the fitter, as Veusz uses it when installed:
+    // the same minimum, and its errors
+    void fitMinuit() {
+#ifndef FEUSZ_WITH_PYTHON
+        QSKIP("needs Python");
+#else
+        Document doc;
+        QVERIFY(
+            loadCommandScript(
+                doc, QStringLiteral("SetData('xd', [0, 1, 2, 3, 4, 5])\n"
+                                    "SetData('yd', [1.1, 2.9, 5.2, 6.8, 9.1, 11.0],\n"
+                                    "        symerr=[0.5, 0.5, 0.5, 0.5, 0.5, 0.5])\n"
+                                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                    "Add('fit', name='fit1', autoadd=False)\nTo('fit1')\n"
+                                    "Set('xData', 'xd')\nSet('yData', 'yd')\n"
+                                    "Set('fitter', 'iminuit')\n"))
+                .ok);
+        QStringList log;
+        FitReport report;
+        try {
+            report = fitWidget(doc, QStringLiteral("/page1/graph1/fit1"), log);
+        } catch (const Error& e) {
+            if (e.message().contains(QStringLiteral("not installed")))
+                QSKIP("iminuit is not installed");
+            QFAIL(qPrintable(e.message()));
+        }
+        QVERIFY(log.contains(QStringLiteral("Fitting via Minuit:")));
+        QCOMPARE(report.names, QStringList({QStringLiteral("a"), QStringLiteral("b")}));
+        QVERIFY(std::abs(report.values[0] - 1.0381) < 1e-3);
+        QVERIFY(std::abs(report.values[1] - 1.9914) < 1e-3);
+        // sigma 0.5: errors sqrt(0.25 sxx / det) and sqrt(0.25 n / det)
+        QVERIFY(std::abs(report.errors[0] - std::sqrt(0.25 * 55 / 105.)) < 1e-3);
+        QVERIFY(std::abs(report.errors[1] - std::sqrt(0.25 * 6 / 105.)) < 1e-3);
+        QCOMPARE(report.dof, 4);
 #endif
     }
 

@@ -446,6 +446,56 @@ def evaluate_function(expr, variable, values, imports, definitions, trusted,
     except Exception as e:
         return (log, b'', str(e))
 
+def minuit_fit(chi2, names, start):
+    """Veusz widgets/fit.py minuitFit(): minimise chi2 (a function of the
+    list of parameter values) over the named parameters from start with
+    iminuit, if installed: migrad, then hesse and minos.
+    Returns None without iminuit, else (values, errors, covariance as a
+    flat list or None, minimum chi2, valid, log lines)."""
+    try:
+        import iminuit
+    except ImportError:
+        return None
+    log = []
+    iters = [0, True]
+
+    def fcn(*params):
+        c = float(chi2([float(p) for p in params]))
+        if iters[1]:
+            iters[0] += 1
+            log.append(("%5i " + "%8g " * (len(params) + 1)) %
+                       tuple([iters[0], c] + list(params)))
+        return c
+
+    log.append('Fitting via Minuit:')
+    m = iminuit.Minuit(fcn, *[float(v) for v in start], name=[str(n) for n in names])
+    m.errordef = 1.0
+    m.migrad()
+    have_symerr = have_err = False
+    try:
+        iters[1] = False
+        m.hesse()
+        have_symerr = True
+        m.minos()
+        have_err = True
+    except Exception as e:
+        log.append(str(e))
+        if str(e).startswith('Discovered a new minimum'):
+            raise
+    if have_err:
+        log.append('Fit results:\n' + '\n'.join(
+            '    %s = %g ± %g (+%g / %g)' % (
+                n, m.values[n], m.errors[n], m.merrors[n].upper, m.merrors[n].lower)
+            for n in names))
+    elif have_symerr:
+        log.append('Fit results:\n' + '\n'.join(
+            '    %s = %g ± %g' % (n, m.values[n], m.errors[n]) for n in names))
+    cov = None
+    if have_symerr and m.covariance is not None:
+        cov = [float(m.covariance[i, j]) for i in range(len(names)) for j in range(len(names))]
+    return ([float(v) for v in m.values], [float(e) for e in m.errors], cov,
+            float(m.fval), bool(m.valid), log)
+
 def evaluate_grid(expr, variables, rows, cols, imports, definitions, trusted):
     """Veusz Function3D: expr evaluated in the document's context with the
     (name, float64 bytes) variables as arrays of shape (rows, cols).

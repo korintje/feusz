@@ -9,6 +9,7 @@
 #include <QStringList>
 #include <QVariant>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -154,6 +155,25 @@ public:
     // (the document is then unchanged). Both throw feusz::Error.
     virtual std::vector<PluginInfo> toolsPlugins() { return {}; }
     virtual void toolsPlugin(Document& doc, const QString& name, const QVariantMap& fields);
+
+    // Veusz minuitFit(): minimise `chi2` over the parameters `names` from
+    // `start` with iminuit (migrad, hesse, minos). nullopt if iminuit is
+    // not installed. Throws feusz::Error if it fails.
+    struct MinuitResult {
+        std::vector<double> values, errors;
+        std::vector<double> covariance; // n * n, row order; empty if unknown
+        double chi2 = 0;
+        bool valid = false;
+        QStringList log;
+    };
+    virtual std::optional<MinuitResult>
+    minuitFit(const std::function<double(const std::vector<double>&)>& chi2,
+              const QStringList& names, const std::vector<double>& start) {
+        (void)chi2;
+        (void)names;
+        (void)start;
+        return std::nullopt;
+    }
 };
 
 void setExpressionEvaluator(ExpressionEvaluator* evaluator);
