@@ -92,6 +92,14 @@ QString smallPlot(const QTemporaryDir& dir) {
     return file;
 }
 
+// the warning that the container closed the plot while it was edited
+QMessageBox* closedWarning() {
+    for (QWidget* w : QApplication::topLevelWidgets())
+        if (auto* box = qobject_cast<QMessageBox*>(w); box && box->isVisible())
+            return box;
+    return nullptr;
+}
+
 // edits by the stand-in editor: after `delay` ms, `source` saved over the plot
 void useStandInEditor(const QString& source, int delay) {
     setEditor(QCoreApplication::applicationFilePath(),
@@ -318,8 +326,8 @@ private slots:
     }
 
     // The container closing a plot while it is being edited: the object
-    // lets go of the container, which later edits do not reach (the user
-    // is told), and stays alive for its editor
+    // lets go of the container, which later edits do not reach, tells the
+    // user at once (on top), and stays alive for its editor
     void closedWhileEditing() {
         QTemporaryDir dir;
         useStandInEditor(smallPlot(dir), 1500);
@@ -331,24 +339,57 @@ private slots:
         QCOMPARE(persist->InitNew(storage.Get()), S_OK);
         Site site;
         QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        QVERIFY(!closedWarning());
         QCOMPARE(object->Close(OLECLOSE_SAVEIFDIRTY), S_OK);
         const int saves = site.saves;
         QCOMPARE(saves, 1); // (new, so dirty)
         QCOMPARE(site.refs, 1UL);
+        QVERIFY(closedWarning());
+        QVERIFY(closedWarning()->windowFlags() & Qt::WindowStaysOnTopHint);
         QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr),
                  OLE_E_NOTRUNNING);
         object.Reset();
         persist.Reset();
-        const auto warning = [] {
-            for (QWidget* w : QApplication::topLevelWidgets())
-                if (qobject_cast<QMessageBox*>(w) && w->isVisible())
-                    return static_cast<QMessageBox*>(w);
-            return static_cast<QMessageBox*>(nullptr);
-        };
-        QTRY_VERIFY_WITH_TIMEOUT(warning(), 20000);
+        // (the editor's save, and its end, after the close)
+        QTest::qWait(3000);
         QCOMPARE(site.saves, saves);
+        QCOMPARE(site.hides, 0);
+        closedWarning()->close();
+        QCoreApplication::processEvents();
+        QVERIFY(!closedWarning());
+        setEditor({});
+    }
+
+    // A container done with the plot without closing it: its last strong
+    // connection going (IExternalConnection) is taken as closing
+    void releasedWhileEditing() {
+        QTemporaryDir dir;
+        useStandInEditor(smallPlot(dir), 1500);
+        ComPtr<IOleObject> object;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
+        ComPtr<IExternalConnection> connection;
+        QCOMPARE(object.As(&connection), S_OK);
+        QCOMPARE(connection->AddConnection(EXTCONN_STRONG, 0), 1UL);
+        Site site;
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        QCOMPARE(connection->AddConnection(EXTCONN_WEAK, 0), 1UL);
+        QCOMPARE(connection->ReleaseConnection(EXTCONN_STRONG, 0, TRUE), 0UL);
         QCOMPARE(site.refs, 1UL);
-        warning()->close();
+        QVERIFY(closedWarning());
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr),
+                 OLE_E_NOTRUNNING);
+        connection.Reset();
+        object.Reset();
+        QTest::qWait(3000);
+        QCOMPARE(site.saves, 0);
+        closedWarning()->close();
+        QCoreApplication::processEvents();
+        // (not editing: the connections going changes nothing)
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
+        QCOMPARE(object.As(&connection), S_OK);
+        QCOMPARE(connection->AddConnection(EXTCONN_STRONG, 0), 1UL);
+        QCOMPARE(connection->ReleaseConnection(EXTCONN_STRONG, 0, TRUE), 0UL);
+        QVERIFY(!closedWarning());
         setEditor({});
     }
 };

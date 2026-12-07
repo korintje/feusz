@@ -5,7 +5,9 @@
 
 #include <QCoreApplication>
 #include <QDataStream>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QMessageBox>
 #include <QProcess>
 #include <QTimer>
@@ -26,6 +28,21 @@ bool runningServer = false;
 constexpr DWORD maxDocumentBytes = 64 * 1024 * 1024;
 QString editorProgram;
 QStringList editorArguments;
+
+// A record of what containers ask, for finding out how they behave: kept
+// only if a file feusz_ole.log is beside this program (create it to start)
+void trace(const QString& text) {
+    static const QString file =
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("feusz_ole.log"));
+    static const bool enabled = QFile::exists(file);
+    if (!enabled)
+        return;
+    QFile log(file);
+    if (log.open(QIODevice::Append | QIODevice::Text))
+        log.write((QDateTime::currentDateTime().toString(Qt::ISODateWithMs) + QLatin1Char(' ') +
+                   text + QLatin1Char('\n'))
+                      .toUtf8());
+}
 
 // What the ActiveQt prototype registered (its ProgIDs, type library,
 // application and interfaces), under the same CLSID
@@ -50,17 +67,17 @@ template <typename T> void replace(T*& target, T* value) {
 class PlotObject final : public IOleObject,
                          public IDataObject,
                          public IPersistStorage,
-                         public IViewObject2 {
+                         public IViewObject2,
+                         public IExternalConnection {
 public:
     PlotObject() {
         CoAddRefServerProcess();
         QObject::connect(&plot, &OlePlot::documentEdited, &plot, [this] {
+            trace(QStringLiteral("edited%1").arg(closed ? QStringLiteral(" (closed)") : QString()));
             ++revision;
             dirty = true;
-            if (closed) {
-                warnClosed();
+            if (closed)
                 return;
-            }
             notify();
             if (site)
                 site->SaveObject();
@@ -92,6 +109,8 @@ public:
             *out = static_cast<IPersistStorage*>(this);
         else if (iid == IID_IViewObject || iid == IID_IViewObject2)
             *out = static_cast<IViewObject2*>(this);
+        else if (iid == IID_IExternalConnection)
+            *out = static_cast<IExternalConnection*>(this);
         else
             return E_NOINTERFACE;
         AddRef();
@@ -105,6 +124,7 @@ public:
         return left;
     }
     HRESULT STDMETHODCALLTYPE SetClientSite(IOleClientSite* value) override {
+        trace(QStringLiteral("SetClientSite %1").arg(value ? "site" : "null"));
         replace(site, value);
         return S_OK;
     }
@@ -118,6 +138,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetHostNames(LPCOLESTR, LPCOLESTR) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE Close(DWORD option) override {
+        trace(QStringLiteral("Close %1%2").arg(option).arg(editor ? " (editing)" : ""));
         // (an edit saved just now, before its notice arrived)
         if (editor)
             plot.reloadEdited();
@@ -128,18 +149,8 @@ public:
         }
         if (oleAdvice)
             oleAdvice->SendOnClose();
-        if (editor) {
-            // The container is done with the object, but its editor is
-            // open: later edits reach the container no more (the user is
-            // told), and the container is let go of
-            closed = true;
-            replace(site, static_cast<IOleClientSite*>(nullptr));
-            AddRef();
-            QTimer::singleShot(0, &plot, [this] {
-                CoDisconnectObject(static_cast<IOleObject*>(this), 0);
-                Release();
-            });
-        }
+        if (editor)
+            detach();
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE SetMoniker(DWORD, IMoniker*) override { return E_NOTIMPL; }
@@ -158,6 +169,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE DoVerb(LONG verb, LPMSG, IOleClientSite* active, LONG, HWND,
                                      LPCRECT) override {
+        trace(QStringLiteral("DoVerb %1").arg(verb));
         if (verb == OLEIVERB_HIDE)
             return S_OK;
         if (verb != OLEIVERB_PRIMARY && verb != OLEIVERB_SHOW && verb != OLEIVERB_OPEN)
@@ -175,6 +187,7 @@ public:
         // Keep the document and temporary file alive until its own editor exits.
         AddRef();
         QObject::connect(editor, &QProcess::finished, &plot, [this](int, QProcess::ExitStatus) {
+            trace(QStringLiteral("editor finished"));
             plot.reloadEdited();
             if (site) {
                 site->SaveObject();
@@ -444,6 +457,7 @@ public:
         return hr;
     }
     HRESULT STDMETHODCALLTYPE SaveCompleted(IStorage* value) override {
+        trace(QStringLiteral("SaveCompleted"));
         if (value)
             replace(storage, value);
         dirty = revision != savedRevision;
@@ -452,6 +466,7 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE HandsOffStorage() override {
+        trace(QStringLiteral("HandsOffStorage"));
         replace(storage, static_cast<IStorage*>(nullptr));
         return S_OK;
     }
@@ -506,13 +521,48 @@ public:
         return GetExtent(aspect, out);
     }
 
+    // OLE's count of the container's strong connections (as a running
+    // object's handler keeps one): its last one going means the container
+    // is done with the object, even when it does not call Close
+    DWORD STDMETHODCALLTYPE AddConnection(DWORD type, DWORD) override {
+        if (type & EXTCONN_STRONG)
+            ++connections;
+        trace(QStringLiteral("AddConnection %1 -> %2").arg(type).arg(connections));
+        return connections;
+    }
+    DWORD STDMETHODCALLTYPE ReleaseConnection(DWORD type, DWORD, BOOL lastCloses) override {
+        if ((type & EXTCONN_STRONG) && connections > 0)
+            --connections;
+        trace(QStringLiteral("ReleaseConnection %1 %2 -> %3")
+                  .arg(type)
+                  .arg(lastCloses)
+                  .arg(connections));
+        if (!connections && lastCloses && editor && !closed)
+            detach();
+        return connections;
+    }
+
 private:
+    // The container is done with the object while its editor is open: it
+    // is let go of (its site, and the object disconnected from it), later
+    // edits reach it no more, and the user is told so now
+    void detach() {
+        trace(QStringLiteral("detach"));
+        closed = true;
+        replace(site, static_cast<IOleClientSite*>(nullptr));
+        warnClosed();
+        AddRef();
+        QTimer::singleShot(0, &plot, [this] {
+            CoDisconnectObject(static_cast<IOleObject*>(this), 0);
+            Release();
+        });
+    }
     SIZEL extent() const {
         const QSize size = plot.pageExtent();
         return {size.width(), size.height()};
     }
-    // (once: an edit after the container closed the object is kept only
-    // in the editor)
+    // (once; on top, as this server runs in the background and Windows
+    // brings none of its windows to the front)
     void warnClosed() {
         if (warned)
             return;
@@ -520,11 +570,13 @@ private:
         auto* box = new QMessageBox(
             QMessageBox::Warning, QCoreApplication::translate("FeuszOle", "Feusz Plot"),
             QCoreApplication::translate(
-                "FeuszOle", "The document holding this plot was closed, so changes saved "
-                            "now no longer reach it. Save the plot to a file in Feusz with "
-                            "Save As to keep them."));
+                "FeuszOle", "The document holding this plot was closed while the plot is "
+                            "being edited in Feusz. Changes saved from now on no longer reach "
+                            "it: to keep them, save the plot to a file in Feusz with Save As."));
         box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setWindowFlag(Qt::WindowStaysOnTopHint);
         box->show();
+        box->raise();
     }
     void notifyView() {
         if (!viewAdvice)
@@ -572,6 +624,7 @@ private:
     bool dirty = true;
     bool closed = false; // closed by the container while being edited
     bool warned = false;
+    DWORD connections = 0; // the container's strong connections
     quint64 revision = 0;
     quint64 savedRevision = 0;
 };
