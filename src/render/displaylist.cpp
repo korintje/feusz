@@ -12,6 +12,14 @@ void DisplayList::add(Item item) {
         m_clips.pop_back();
     m_items.push_back(std::move(item));
     m_itemOwners.push_back(m_ownerStack.empty() ? -1 : m_ownerStack.back());
+    // (the stacks repeat: kept once each)
+    if (m_currentStack < 0) {
+        const auto it = std::find(m_stacks.begin(), m_stacks.end(), m_ownerStack);
+        m_currentStack = int(it - m_stacks.begin());
+        if (it == m_stacks.end())
+            m_stacks.push_back(m_ownerStack);
+    }
+    m_itemStacks.push_back(m_currentStack);
 }
 
 void DisplayList::pushOwner(const QString& path) {
@@ -20,16 +28,26 @@ void DisplayList::pushOwner(const QString& path) {
     if (it == m_owners.end())
         it = m_owners.insert(m_owners.end(), path);
     m_ownerStack.push_back(int(it - m_owners.begin()));
+    m_currentStack = -1;
 }
 
 void DisplayList::popOwner() {
     if (!m_ownerStack.empty())
         m_ownerStack.pop_back();
+    m_currentStack = -1;
 }
 
 QString DisplayList::ownerOf(size_t i) const {
     return i < m_itemOwners.size() && m_itemOwners[i] >= 0 ? m_owners[size_t(m_itemOwners[i])]
                                                            : QString();
+}
+
+QStringList DisplayList::ownersOf(size_t i) const {
+    QStringList out;
+    if (i < m_itemStacks.size())
+        for (const int o : m_stacks[size_t(m_itemStacks[i])])
+            out << m_owners[size_t(o)];
+    return out;
 }
 
 void DisplayList::fillPath(const QPainterPath& path, const QColor& color) {
@@ -69,13 +87,13 @@ void DisplayList::endClip() {
 }
 
 void DisplayList::append(const DisplayList& other) {
-    // (items keep their own owner; others get this list's current one)
+    // (items keep their own owners, inside this list's current ones)
     for (size_t i = 0; i < other.m_items.size(); ++i) {
-        const QString owner = other.ownerOf(i);
-        if (!owner.isEmpty())
-            pushOwner(owner);
+        const QStringList owners = other.ownersOf(i);
+        for (const QString& o : owners)
+            pushOwner(o);
         add(other.m_items[i]);
-        if (!owner.isEmpty())
+        for (qsizetype n = 0; n < owners.size(); ++n)
             popOwner();
     }
 }

@@ -15,3 +15,12 @@ if(FEUSZ_WITH_PYTHON)
 endif()
 add_test(NAME test_render COMMAND test_render)
 set_tests_properties(test_render PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# plan §7.5: the copied part of a document
+qt_add_executable(test_excerpt test_excerpt.cpp)
+target_link_libraries(test_excerpt PRIVATE Feusz::render Qt6::Test)
+target_compile_definitions(test_excerpt PRIVATE
+    FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")
+feusz_set_warnings(test_excerpt)
+add_test(NAME test_excerpt COMMAND test_excerpt)
+set_tests_properties(test_excerpt PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -16,6 +16,7 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 #include <variant>
@@ -122,14 +123,21 @@ public:
     void popOwner();
     // The path of the widget that drew item `i` (empty if none was set)
     QString ownerOf(size_t i) const;
+    // The owners item `i` was drawn in, outermost first, ownerOf(i) last:
+    // also a widget drawing another for itself (a graph drawing the axis
+    // of its grid)
+    QStringList ownersOf(size_t i) const;
 
 private:
     QSizeF m_size;
     std::vector<Item> m_items;
-    std::vector<QPainterPath> m_clips; // open clips, outermost first
-    std::vector<QString> m_owners;     // distinct owners
-    std::vector<int> m_ownerStack;     // indices into m_owners
-    std::vector<int> m_itemOwners;     // per item: index into m_owners, or -1
+    std::vector<QPainterPath> m_clips;      // open clips, outermost first
+    std::vector<QString> m_owners;          // distinct owners
+    std::vector<int> m_ownerStack;          // indices into m_owners
+    std::vector<int> m_itemOwners;          // per item: index into m_owners, or -1
+    std::vector<std::vector<int>> m_stacks; // distinct owner stacks
+    std::vector<int> m_itemStacks;          // per item: index into m_stacks
+    int m_currentStack = -1;                // m_ownerStack's, if known
 };
 
 // Sets the owner of a display list's items for a scope
