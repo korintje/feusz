@@ -107,9 +107,13 @@ use Insert > Object > "Feusz Plot".
 
 - The plot's document is kept in the containing file and read as
   commands only, never as Python.
-- The container shows the first page as vector EMF (as exported), at the
-  page's size; resizing the object there scales it like a picture, and
-  the page's own size is set in Feusz.
+- The container shows the first page as vector EMF, drawn by the Feusz
+  that edited the plot (with its expressions, function plots and fits
+  evaluated there) and kept with the plot; `feusz_ole` itself evaluates
+  nothing, and draws plots without such a presentation (new ones, and
+  ones from before it) without expressions.
+- The object's size is the page's; resizing it in the container scales
+  it like a picture, and the page's own size is set in Feusz.
 - Double-clicking opens the plot in the `feusz` beside `feusz_ole`; each
   save there updates the plot. If the container closes the document
   meanwhile, later saves no longer reach it (Feusz Plot says so).

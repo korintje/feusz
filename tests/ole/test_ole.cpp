@@ -29,6 +29,29 @@ class TestOle : public QObject {
     }
 
 private slots:
+    // A presentation (the editing Feusz' EMF) is kept with the document
+    // and drawn instead; one that is no EMF, or with no document, is not
+    void presentation() {
+        OlePlot drawn;
+        drawn.setDocument(QStringLiteral("Add('page', name='page1')\n"));
+        const QByteArray emf = drawn.enhancedMetafile();
+        QVERIFY(feusz::ole::isPresentableMetafile(emf));
+        QVERIFY(!feusz::ole::isPresentableMetafile(emf.left(emf.size() - 4)));
+        QVERIFY(!feusz::ole::isPresentableMetafile(QByteArray(100, 'x')));
+        QByteArray other = emf;
+        other[40] = 'X'; // (not " EMF")
+        QVERIFY(!feusz::ole::isPresentableMetafile(other));
+        OlePlot plot;
+        plot.setDocument(QStringLiteral("Add('page', name='page1')\nSet('width', '3cm')\n"), emf);
+        QCOMPARE(plot.presentation(), emf);
+        QCOMPARE(plot.enhancedMetafile(), emf);
+        QCOMPARE(plot.pageExtent(), drawn.pageExtent());
+        plot.setDocument(QStringLiteral("Add('page', name='page1')\n"), QByteArray(100, 'x'));
+        QVERIFY(plot.presentation().isEmpty());
+        plot.setDocument({}, emf);
+        QVERIFY(plot.presentation().isEmpty());
+    }
+
     // An edit read back replaces the document: what it changes, data and
     // settings alike, is drawn as a document read afresh would be
     void reloadReplaces() {

@@ -46,6 +46,10 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
+    // (Feusz, for its OLE server) Before each save to `document`, the first
+    // page is written to `emf` as EMF, drawn as the window draws it: the
+    // plot's presentation in the container (feusz --ole-presentation)
+    void setPresentationFile(const QString& document, const QString& emf);
     // Veusz dirname: where the open and save dialogs start (the folder last
     // used, or with the preference dirname_usecwd the working directory)
     QString dialogDirectory() const { return m_dirname; }
@@ -206,6 +210,7 @@ private:
     QString m_selectedPath;
     QStringList m_selectedPaths; // all selected (kept across model resets)
     QString m_filename;
+    QString m_presentedDocument, m_presentationFile; // (setPresentationFile)
     // Veusz MainWindow.dirname: where the open and save dialogs start
     QString m_dirname;
     void setDialogDirectory(const QString& dir);
