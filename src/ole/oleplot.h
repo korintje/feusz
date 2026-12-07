@@ -87,6 +87,11 @@ private:
 // the text of a new plot: a page with a graph
 QString newPlotText();
 
+// A record of what containers ask and of the edits read, for finding out
+// how they behave: kept only if a file feusz_ole.log is beside this
+// program (create it to start)
+void trace(const QString& text);
+
 // Whether `bytes` are an EMF that can be presented: its header (a
 // header record with the EMF signature, its size the data's) and at most
 // 64 MiB
