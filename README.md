@@ -96,6 +96,17 @@ or PySide in one Python; pass `-DFEUSZ_WHEEL_REQUIRE_QT_INFIX=ON` to
 refuse any other Qt. Linux and macOS wheels (auditwheel, delocate) are
 still to come.
 
+### OLE plots (Windows prototype)
+
+`-DFEUSZ_BUILD_OLE=ON` (needs Qt's ActiveQt module) builds `feusz_ole`,
+which lets Word, PowerPoint and other OLE containers hold Feusz plots
+(plan §7.5 stage 3). Building never registers it: run
+`feusz_ole -regserverperuser` once (`-unregserverperuser` to remove
+it), then use Insert > Object > "Feusz Plot". The plot's document is
+kept in the containing file and read as commands only, never as Python;
+double-clicking opens it in the `feusz` beside `feusz_ole`, and saving
+there updates the plot.
+
 ## Repository layout
 
 | Path | Contents |
@@ -103,6 +114,7 @@ still to come.
 | `src/core` | Document model: widgets, settings, operations/undo, command interface |
 | `src/python` | Embedded CPython runtime (nanobind) |
 | `src/pymodule` | The `feusz` Python package (`import feusz`) |
+| `src/ole` | OLE plot prototype (ActiveQt, Windows) |
 | `src/app` | Qt Widgets GUI |
 | `spec/` | Veusz compatibility specification (generated, see below) |
 | `tools/spec_extract` | Extracts the spec from a Veusz source checkout |

@@ -1,0 +1,5 @@
+qt_add_executable(test_ole test_ole.cpp)
+target_link_libraries(test_ole PRIVATE Feusz::oleplot Qt6::Test)
+feusz_set_warnings(test_ole)
+add_test(NAME test_ole COMMAND test_ole)
+set_tests_properties(test_ole PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
