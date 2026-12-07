@@ -42,6 +42,32 @@ private slots:
         QCOMPARE(spec->widgetType(QStringLiteral("graph3d"))->defaultChildren.size(), size_t(3));
     }
 
+    // Feusz' settings (spec/feusz-extensions.json), also inside groups
+    void extensionsInGroups() {
+        auto spec = Spec::veusz();
+        const WidgetTypeSpec* xy = spec->widgetType(QStringLiteral("xy"));
+        const SpecNode* line = nullptr;
+        for (const SpecNode& n : xy->settings.children)
+            if (n.isGroup && n.groupName == QLatin1String("PlotLine"))
+                line = &n;
+        QVERIFY(line);
+        QStringList names;
+        for (const SpecNode& n : line->children)
+            names << n.name();
+        QCOMPARE(names.mid(names.indexOf(QStringLiteral("bezierJoin"))),
+                 QStringList({QStringLiteral("bezierJoin"), QStringLiteral("colorMap"),
+                              QStringLiteral("colorMapInvert")}));
+        const SettingSpec& cmap = line->children[size_t(names.indexOf(QStringLiteral("colorMap")))]
+                                      .setting;
+        QVERIFY(cmap.feuszOnly);
+        QCOMPARE(cmap.defaultValue.toString(), QStringLiteral("none"));
+
+        Spec bad = *spec;
+        QVERIFY_THROWS_EXCEPTION(
+            Error, bad.addExtensions(R"({"format": "feusz-spec-extensions", "widgets":
+                {"xy": [{"after": "NoGroup/x", "items": []}]}})"));
+    }
+
     void settingDefaultsKeepPythonTypes() {
         auto spec = Spec::veusz();
         const WidgetTypeSpec* xy = spec->widgetType(QStringLiteral("xy"));

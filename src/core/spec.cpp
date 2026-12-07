@@ -237,10 +237,22 @@ void Spec::addExtensions(const QByteArray& json) {
         auto w = m_widgets.find(it.key());
         if (w == m_widgets.end())
             throw Error(QStringLiteral("Spec extensions: no widget type '%1'").arg(it.key()));
-        std::vector<SpecNode>& items = w->settings.children;
         for (const QJsonValue& place : it.value().toArray()) {
             const QJsonObject p = place.toObject();
-            const QString after = p.value(QStringLiteral("after")).toString();
+            // "after": a setting, or in a group "Group/setting"
+            QStringList path = p.value(QStringLiteral("after")).toString().split(u'/');
+            const QString after = path.takeLast();
+            std::vector<SpecNode>* within = &w->settings.children;
+            for (const QString& g : path) {
+                auto grp = std::find_if(within->begin(), within->end(), [&](const SpecNode& n) {
+                    return n.isGroup && n.groupName == g;
+                });
+                if (grp == within->end())
+                    throw Error(
+                        QStringLiteral("Spec extensions: no group '%1' in '%2'").arg(g, it.key()));
+                within = &grp->children;
+            }
+            std::vector<SpecNode>& items = *within;
             auto at = std::find_if(items.begin(), items.end(),
                                    [&](const SpecNode& n) { return n.name() == after; });
             if (at == items.end())
