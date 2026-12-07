@@ -10,3 +10,6 @@ set_tests_properties(test_gui_smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offs
 target_compile_definitions(test_gui_smoke PRIVATE
     FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden"
     FEUSZ_SELFTEST_DIR="${PROJECT_SOURCE_DIR}/tests/data/selftests")
+
+# The startup regression test launches the application beside the test binary.
+add_dependencies(test_gui_smoke feusz)
