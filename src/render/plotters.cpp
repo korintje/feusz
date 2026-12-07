@@ -19,6 +19,7 @@ bool isPlotter(const Widget& w) {
         QStringLiteral("bar"),       QStringLiteral("boxplot"),    QStringLiteral("contour"),
         QStringLiteral("covariance"), QStringLiteral("fit"),       QStringLiteral("function"),
         QStringLiteral("function3d"), QStringLiteral("histo"),     QStringLiteral("image"),
+        QStringLiteral("implicit"),
         QStringLiteral("point3d"),   QStringLiteral("surface3d"),  QStringLiteral("vectorfield"),
         QStringLiteral("volume3d"),  QStringLiteral("xy")};
     return plotters.contains(w.typeName());
@@ -66,6 +67,8 @@ std::vector<std::pair<QString, QString>> affectedAxes(const Widget& p) {
     }
     if (t == QLatin1String("covariance") || t.endsWith(QLatin1String("3d")))
         return {}; // drawn in their own coordinates
+    if (t == QLatin1String("implicit"))
+        return {}; // (Feusz) drawn over the axes' ranges, as a function
     return {{x, QStringLiteral("sx")}, {y, QStringLiteral("sy")}};
 }
 

@@ -100,10 +100,11 @@ const QList<InsertGroup>& insertGroups() {
          {QStringLiteral("page"), QStringLiteral("graph"), QStringLiteral("grid"),
           QStringLiteral("axis"), QStringLiteral("axis-broken"), QStringLiteral("axis-function")}},
         {QT_TRANSLATE_NOOP("MainWindow", "Plotting widgets"),
-         {QStringLiteral("xy"), QStringLiteral("function"), QStringLiteral("bar"),
-          QStringLiteral("histo"), QStringLiteral("boxplot"), QStringLiteral("fit"),
-          QStringLiteral("image"), QStringLiteral("contour"), QStringLiteral("vectorfield"),
-          QStringLiteral("covariance"), QStringLiteral("colorbar"), QStringLiteral("key")}},
+         {QStringLiteral("xy"), QStringLiteral("function"), QStringLiteral("implicit"),
+          QStringLiteral("bar"), QStringLiteral("histo"), QStringLiteral("boxplot"),
+          QStringLiteral("fit"), QStringLiteral("image"), QStringLiteral("contour"),
+          QStringLiteral("vectorfield"), QStringLiteral("covariance"), QStringLiteral("colorbar"),
+          QStringLiteral("key")}},
         {QT_TRANSLATE_NOOP("MainWindow", "Non-orthogonal"),
          {QStringLiteral("polar"), QStringLiteral("ternary"), QStringLiteral("nonorthpoint"),
           QStringLiteral("nonorthfunc")}},
@@ -840,7 +841,10 @@ void MainWindow::createActions() {
             a->setData(type);
             a->setToolTip(t->description);
             a->setStatusTip(t->description);
-            a->setIcon(icon(QStringLiteral("button_") + type));
+            // (Feusz' implicit functions: the function's icon)
+            a->setIcon(
+                icon(QStringLiteral("button_") +
+                     (type == QLatin1String("implicit") ? QStringLiteral("function") : type)));
             m_insertActions << a;
         }
     }

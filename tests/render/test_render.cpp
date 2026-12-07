@@ -2950,6 +2950,65 @@ private slots:
 #endif
     }
 
+    // (Feusz, plan §8.4) implicit functions F(x, y) = 0: the zero contour
+    // on a grid, refined where it crosses (quadtree), joined into lines
+    void implicitCircle() {
+#ifndef FEUSZ_WITH_PYTHON
+        QSKIP("needs Python");
+#else
+        // the stroked lines and how far their points are from the unit circle
+        // (in data units: the axes from -2 to 2 over 10cm)
+        const auto trace = [](const QString& extra, int& lines, double& error) {
+            Document doc;
+            if (!loadCommandScript(
+                     doc,
+                     QStringLiteral("Set('width', '10cm')\nSet('height', '10cm')\n"
+                                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                    "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+                                    "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+                                    "Set('Border/hide', True)\n"
+                                    "Add('axis', name='x', autoadd=False)\n"
+                                    "Add('axis', name='y', autoadd=False)\n"
+                                    "Set('x/min', -2.0)\nSet('x/max', 2.0)\n"
+                                    "Set('y/min', -2.0)\nSet('y/max', 2.0)\n"
+                                    "Set('y/direction', 'vertical')\n"
+                                    "Set('x/hide', True)\nSet('y/hide', True)\n"
+                                    "Add('implicit', name='c', autoadd=False)\nTo('c')\n"
+                                    "Set('function', 'x**2 + y**2 - 1')\nSet('steps', 10)\n") +
+                         extra)
+                     .ok)
+                return false;
+            const RenderResult page = renderPage(doc, *pages(doc)[0]);
+            if (!page.skippedTypes.isEmpty())
+                return false;
+            const double cm = 720.0 / 25.4;
+            lines = 0;
+            error = 0;
+            for (const Item& item : page.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item); p && p->stroke) {
+                    ++lines;
+                    for (int i = 0; i < p->path.elementCount(); ++i) {
+                        const double x = p->path.elementAt(i).x / (2.5 * cm) - 2;
+                        const double y = 2 - p->path.elementAt(i).y / (2.5 * cm);
+                        error = std::max(error, std::abs(std::hypot(x, y) - 1));
+                    }
+                }
+            return true;
+        };
+        int lines = 0;
+        double grid = 0, fine = 0;
+        QVERIFY(trace({}, lines, grid));
+        QCOMPARE(lines, 1);
+        QVERIFY2(grid > 0.005 && grid < 0.05, qPrintable(QString::number(grid)));
+        QVERIFY(
+            trace(QStringLiteral("Set('precision', 'quadtree')\nSet('depth', 4)\n"), lines, fine));
+        // (one closed line from the cells' pieces)
+        QCOMPARE(lines, 1);
+        QVERIFY2(fine < grid / 20, qPrintable(QString::number(fine)));
+#endif
+    }
+
     // (Feusz) iminuit as the fitter, as Veusz uses it when installed:
     // the same minimum, and its errors
     void fitMinuit() {
