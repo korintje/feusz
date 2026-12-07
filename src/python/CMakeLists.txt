@@ -6,7 +6,11 @@ add_library(feusz_python STATIC
     runtime.h runtime.cpp
 )
 add_library(Feusz::python ALIAS feusz_python)
-target_link_libraries(feusz_python PUBLIC Feusz::core PRIVATE nanobind-static Python::Python)
+# Python::Module only: the feusz extension (src/pymodule) must not link
+# libpython, which on Linux and macOS the Python importing it may not have
+# (it is built into the interpreter); programs that embed Python add
+# Python::Python (feusz_use_python, feusz_gui).
+target_link_libraries(feusz_python PUBLIC Feusz::core PRIVATE nanobind-static Python::Module)
 feusz_set_warnings(feusz_python)
 qt_add_resources(feusz_python "feusz_python_driver"
     PREFIX "/feusz/python"
@@ -32,7 +36,7 @@ function(feusz_copy_python_dll target)
 endfunction()
 
 function(feusz_use_python target)
-    target_link_libraries(${target} PRIVATE Feusz::python)
+    target_link_libraries(${target} PRIVATE Feusz::python Python::Python)
     target_compile_definitions(${target} PRIVATE FEUSZ_WITH_PYTHON)
     feusz_copy_python_dll(${target})
 endfunction()
