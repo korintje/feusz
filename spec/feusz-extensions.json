@@ -449,6 +449,31 @@
      }
     ]
    }
+  ],
+  "fit": [
+   {
+    "after": "defErr",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "fitter",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "auto",
+      "usertext": "Fitter",
+      "descr": "How to fit: iminuit if installed, else Levenberg-Marquardt (auto, as Veusz); Levenberg-Marquardt (lm); or iminuit (Feusz)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "auto",
+       "lm",
+       "iminuit"
+      ],
+      "uitext": "auto"
+     }
+    ]
+   }
   ]
  },
  "groups": {
