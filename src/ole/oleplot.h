@@ -9,16 +9,14 @@
 #pragma once
 
 #include "core/document.h"
+#include "olelink/editlink.h"
 #include "olestorage/plotstorage.h"
 
-#include <QFileSystemWatcher>
-#include <QTemporaryDir>
-#include <QTimer>
 #include <QWidget>
 
-#include <functional>
 #include <memory>
-#include <optional>
+
+class QLocalServer;
 
 namespace feusz::ole {
 
@@ -38,19 +36,23 @@ public:
     // why the document could not be read, or empty
     QString error() const { return m_error; }
 
-    // Writes the document to a file of its own and opens it in Feusz
-    // (`program`, with editorArguments()); saving it there changes this
-    // plot. Returns the file.
-    QString edit(const QString& program);
-    // the file being edited, or empty
-    QString editedFile() const { return m_editing; }
-    // What Feusz is started with to edit the plot: the file, and the EMF
-    // it writes the first page to before each save of it
-    // (--ole-presentation).
+    // Listens for the Feusz that is to edit the plot (started with
+    // editorArguments()); what it saves becomes the plot. False if it
+    // cannot listen.
+    bool edit();
+    // What Feusz is started with to edit the plot: where it connects and
+    // the key it proves itself with (--ole-edit, --ole-key; see
+    // olelink/editlink.h); empty once it is linked
     QStringList editorArguments() const;
-    // Takes the edited file's text and presentation, as when Feusz saved
-    // them.
-    void reloadEdited();
+    // whether the Feusz editing the plot is linked to it
+    bool isLinked() const;
+    // Takes what Feusz saved that has not been handled yet (as when the
+    // container closes the plot before the event loop runs)
+    void readPendingEdits();
+    // Ends the edit: the link is closed, and Feusz is told
+    void endEdit();
+    // what the plot is in, told to Feusz (IOleObject::SetHostNames)
+    void setHostName(const QString& name) { m_hostName = name; }
 
     // Draws the first page, scaled to fit `area` and centred.
     void paintPlot(QPainter& painter, const QRectF& area) const;
@@ -74,19 +76,21 @@ signals:
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
-    // Hooks for hosts observing an edit made through the temporary file.
-    virtual bool mayChangeDocument() { return true; }
+    // Hooks for hosts observing an edit saved in Feusz.
     virtual void documentChanged() {}
 
 private:
+    void accept();
+    void receive(EditChannel* link, const EditMessage& message);
+
     QString m_text;
     QByteArray m_presentation;
     QString m_error;
     std::unique_ptr<Document> m_doc;
-    std::unique_ptr<QTemporaryDir> m_dir;
-    QString m_editing;
-    QFileSystemWatcher m_watcher;
-    QTimer m_reloadTimer; // (a quiet moment after the edit's files change)
+    std::unique_ptr<QLocalServer> m_server; // (until Feusz is linked)
+    QString m_key;
+    EditChannel* m_link = nullptr;
+    QString m_hostName;
 };
 
 // the text of a new plot: a page with a graph
@@ -96,13 +100,5 @@ QString newPlotText();
 // how they behave: kept only if a file feusz_ole.log is beside this
 // program (create it to start)
 void trace(const QString& text);
-
-// The first `maximum` + 1 bytes of `file` (nothing if it cannot be read),
-// read letting others remove it meanwhile (as Feusz removes a
-// presentation it could not write; replacing it still waits until it is
-// closed, and Feusz tries again). `whileOpen` is called while it is open
-// (for tests).
-std::optional<QByteArray> readFileSharing(const QString& file, qint64 maximum,
-                                          const std::function<void()>& whileOpen = {});
 
 } // namespace feusz::ole

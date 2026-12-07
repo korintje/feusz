@@ -13,3 +13,8 @@ target_compile_definitions(test_gui_smoke PRIVATE
 
 # The startup regression test launches the application beside the test binary.
 add_dependencies(test_gui_smoke feusz)
+
+qt_add_executable(test_editlink test_editlink.cpp)
+target_link_libraries(test_editlink PRIVATE Feusz::olelink Qt6::Test)
+feusz_set_warnings(test_editlink)
+add_test(NAME test_editlink COMMAND test_editlink)

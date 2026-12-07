@@ -12,11 +12,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QProcess>
-#include <QSaveFile>
-#include <qt_windows.h>
+#include <QRandomGenerator>
 
 #include <algorithm>
 #include <cmath>
@@ -34,16 +35,6 @@ QString newPlotText() {
 
 OlePlot::OlePlot(QWidget* parent) : QWidget(parent), m_doc(std::make_unique<Document>()) {
     setDocument({});
-    // (the Feusz window saves with QSaveFile: the file is replaced, so its
-    // folder is watched too)
-    // (once they are quiet: a save is several changes, a temporary file
-    // written and renamed for each file)
-    m_reloadTimer.setSingleShot(true);
-    m_reloadTimer.setInterval(200);
-    connect(&m_reloadTimer, &QTimer::timeout, this, &OlePlot::reloadEdited);
-    const auto changed = [this] { m_reloadTimer.start(); };
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, changed);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, changed);
 }
 
 OlePlot::~OlePlot() = default;
@@ -98,35 +89,6 @@ void trace(const QString& text) {
                       .toUtf8());
 }
 
-std::optional<QByteArray> readFileSharing(const QString& file, qint64 maximum,
-                                          const std::function<void()>& whileOpen) {
-    const std::wstring name = QDir::toNativeSeparators(file).toStdWString();
-    const HANDLE handle = CreateFileW(name.c_str(), GENERIC_READ,
-                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE)
-        return std::nullopt;
-    if (whileOpen)
-        whileOpen();
-    QByteArray bytes;
-    char buffer[65536];
-    DWORD count = 0;
-    bool ok = true;
-    while (bytes.size() <= maximum) {
-        if (!ReadFile(handle, buffer, sizeof buffer, &count, nullptr)) {
-            ok = false;
-            break;
-        }
-        if (!count)
-            break;
-        bytes.append(buffer, count);
-    }
-    CloseHandle(handle);
-    if (!ok)
-        return std::nullopt;
-    return bytes.left(maximum + 1);
-}
-
 QByteArray OlePlot::enhancedMetafile() const {
     if (!m_presentation.isEmpty())
         return m_presentation;
@@ -156,82 +118,117 @@ void OlePlot::paintEvent(QPaintEvent*) {
 }
 
 void OlePlot::mouseDoubleClickEvent(QMouseEvent* event) {
-    edit(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("feusz.exe")));
+    if (edit())
+        QProcess::startDetached(
+            QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("feusz.exe")),
+            editorArguments());
     event->accept();
 }
 
-QString OlePlot::edit(const QString& program) {
-    if (!m_dir) {
-        m_dir = std::make_unique<QTemporaryDir>();
-        if (!m_dir->isValid())
-            return {};
+bool OlePlot::edit() {
+    if (m_server || m_link)
+        return true;
+    auto server = std::make_unique<QLocalServer>();
+    // (this user's only; a name and key no one can guess)
+    server->setSocketOptions(QLocalServer::UserAccessOption);
+    QRandomGenerator* random = QRandomGenerator::system();
+    const auto token = [random] {
+        QByteArray bytes(16, Qt::Uninitialized);
+        random->fillRange(reinterpret_cast<quint32*>(bytes.data()), 4);
+        return QString::fromLatin1(bytes.toHex());
+    };
+    if (!server->listen(QStringLiteral("feusz-ole-") + token()))
+        return false;
+    m_key = token();
+    connect(server.get(), &QLocalServer::newConnection, this, &OlePlot::accept);
+    m_server = std::move(server);
+    return true;
+}
+
+void OlePlot::accept() {
+    while (QLocalSocket* socket = m_server ? m_server->nextPendingConnection() : nullptr) {
+        // (one Feusz edits the plot: others are refused until it says who
+        // it is, and then all)
+        auto* link = new EditChannel(socket, this);
+        connect(link, &EditChannel::closed, this, [this, link] {
+            trace(QStringLiteral("edit link closed"));
+            if (link == m_link)
+                m_link = nullptr;
+            link->deleteLater();
+        });
+        connect(link, &EditChannel::received, this,
+                [this, link](const EditMessage& message) { receive(link, message); });
     }
-    m_editing = m_dir->filePath(QStringLiteral("plot.fsz"));
-    // The files are the plot as it is, its presentation too: what is read
-    // back from them (when they change, and when the editor ends, saved or
-    // not) is the plot until Feusz saves it again
-    const QString emf = m_dir->filePath(QStringLiteral("plot.emf"));
-    if (m_presentation.isEmpty())
-        QFile::remove(emf);
-    else if (QSaveFile e(emf);
-             !e.open(QIODevice::WriteOnly) || e.write(m_presentation) < 0 || !e.commit())
-        return {};
-    QSaveFile f(m_editing);
-    if (!f.open(QIODevice::WriteOnly))
-        return {};
-    f.write(m_text.toUtf8());
-    if (!f.commit())
-        return {};
-    m_watcher.removePaths(m_watcher.files() + m_watcher.directories());
-    m_watcher.addPath(m_editing);
-    m_watcher.addPath(m_dir->path());
-    if (!program.isEmpty())
-        QProcess::startDetached(program, editorArguments());
-    return m_editing;
+}
+
+void OlePlot::receive(EditChannel* link, const EditMessage& message) {
+    if (link != m_link) {
+        if (message.type != EditMessage::Hello || message.text != m_key ||
+            message.value != editLinkVersion || !m_server) {
+            trace(QStringLiteral("edit link refused"));
+            link->close();
+            link->deleteLater();
+            return;
+        }
+        trace(QStringLiteral("edit link opened"));
+        m_link = link;
+        m_server.reset();
+        link->send({EditMessage::Plot, m_text, {}, 0, m_hostName});
+        return;
+    }
+    if (message.type != EditMessage::Save) {
+        link->close();
+        m_link = nullptr;
+        link->deleteLater();
+        return;
+    }
+    // What is kept must be read again (plan §6: a document this program
+    // cannot read, as a Python program, is refused when loaded)
+    OlePlot candidate;
+    candidate.setDocument(message.text);
+    QString refused;
+    if (message.text.isEmpty())
+        refused = tr("The plot is empty.");
+    else if (!candidate.error().isEmpty())
+        refused = tr("The plot cannot be embedded: %1").arg(candidate.error());
+    trace(QStringLiteral("edit saved%1").arg(refused.isEmpty() ? QString() : " (refused)"));
+    if (!refused.isEmpty()) {
+        link->send({EditMessage::Saved, {}, {}, 0, refused});
+        return;
+    }
+    const QString text = m_text;
+    const QByteArray presentation = m_presentation;
+    setDocument(message.text, message.presentation);
+    link->send({EditMessage::Saved, {}, {}, 1, {}});
+    if (m_text != text || m_presentation != presentation) {
+        documentChanged();
+        emit documentEdited();
+    }
+}
+
+void OlePlot::readPendingEdits() {
+    if (m_link)
+        m_link->readPending();
+}
+
+void OlePlot::endEdit() {
+    m_server.reset();
+    if (m_link) {
+        m_link->close();
+        m_link->deleteLater();
+        m_link = nullptr;
+    }
+}
+
+bool OlePlot::isLinked() const {
+    return m_link && m_link->isOpen();
 }
 
 QStringList OlePlot::editorArguments() const {
-    if (m_editing.isEmpty())
+    if (!m_server)
         return {};
-    return {QStringLiteral("--ole-presentation"), m_dir->filePath(QStringLiteral("plot.emf")),
-            m_editing};
-}
-
-void OlePlot::reloadEdited() {
-    const auto state = [](const QString& file) {
-        const QFileInfo fi(file);
-        return fi.exists() ? QStringLiteral("%1 bytes, %2")
-                                 .arg(fi.size())
-                                 .arg(fi.lastModified().toString(QStringLiteral("HH:mm:ss.zzz")))
-                           : QStringLiteral("none");
-    };
-    if (m_dir)
-        trace(QStringLiteral("reload: document %1; presentation %2; watching %3")
-                  .arg(state(m_editing), state(m_dir->filePath(QStringLiteral("plot.emf"))),
-                       (m_watcher.files() + m_watcher.directories()).join(QLatin1String(", "))));
-    if (m_editing.isEmpty())
-        return;
-    // (a replaced file is watched no more: watch it again)
-    if (!m_watcher.files().contains(m_editing) && QFile::exists(m_editing))
-        m_watcher.addPath(m_editing);
-    const std::optional<QByteArray> document = readFileSharing(m_editing, 64 * 1024 * 1024);
-    if (!document || document->size() > 64 * 1024 * 1024)
-        return;
-    const QString text = QString::fromUtf8(*document);
-    // (Feusz writes the presentation first; one it could not write is gone)
-    QByteArray presentation =
-        readFileSharing(m_dir->filePath(QStringLiteral("plot.emf")), 64 * 1024 * 1024)
-            .value_or(QByteArray());
-    if (!isPresentableMetafile(presentation))
-        presentation.clear();
-    if (text.isEmpty() || (text == m_text && presentation == m_presentation) ||
-        !mayChangeDocument()) {
-        trace(QStringLiteral("reload: unchanged"));
-        return;
-    }
-    setDocument(text, presentation);
-    documentChanged();
-    emit documentEdited();
+    return {QStringLiteral("--ole-edit"), m_server->serverName(), QStringLiteral("--ole-key"),
+            m_key};
 }
 
 } // namespace feusz::ole

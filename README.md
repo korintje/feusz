@@ -114,12 +114,17 @@ use Insert > Object > "Feusz Plot".
   ones from before it) without expressions.
 - The object's size is the page's; resizing it in the container scales
   it like a picture, and the page's own size is set in Feusz.
-- Double-clicking opens the plot in the `feusz` beside `feusz_ole`; each
-  save there updates the plot. If the container closes the document
-  meanwhile, later saves no longer reach it (Feusz Plot says so).
-- Plots embedded by the ActiveQt prototype used another format and must
-  be inserted again. Linking, in-place editing and copying the object
-  through the clipboard are not supported.
+- Double-clicking opens the plot in the `feusz` beside `feusz_ole`,
+  linked to the plot by a local socket (a named pipe, this user's only;
+  `src/olelink`): each Save there puts the document and its picture into
+  the plot, and says so only once the plot has taken it. If the container
+  closes the document meanwhile, Feusz says that saves no longer reach it.
+- Edit > Copy in Feusz also puts a plot on the clipboard that Word pastes
+  as an object to edit (for now the whole document, shown as its first
+  page).
+- The plot's storage carries its format's version (`src/olestorage`).
+  Plots embedded by the ActiveQt prototype used another format and must
+  be inserted again. Linking and in-place editing are not supported.
 
 ## Repository layout
 
@@ -129,6 +134,8 @@ use Insert > Object > "Feusz Plot".
 | `src/python` | Embedded CPython runtime (nanobind) |
 | `src/pymodule` | The `feusz` Python package (`import feusz`) |
 | `src/ole` | OLE plot prototype (native COM, Windows) |
+| `src/olestorage` | How OLE stores plots, and the clipboard's objects (Windows) |
+| `src/olelink` | The link between the OLE server and the Feusz editing a plot |
 | `src/app` | Qt Widgets GUI |
 | `spec/` | Veusz compatibility specification (generated, see below) |
 | `tools/spec_extract` | Extracts the spec from a Veusz source checkout |

@@ -5,8 +5,6 @@
 
 #include <QCoreApplication>
 #include <QDir>
-#include <QFile>
-#include <QMessageBox>
 #include <QProcess>
 #include <QTimer>
 
@@ -117,12 +115,19 @@ public:
             site->AddRef();
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE SetHostNames(LPCOLESTR, LPCOLESTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE SetHostNames(LPCOLESTR application, LPCOLESTR document) override {
+        // (told to Feusz when it edits the plot: "Document1 - Microsoft Word")
+        const QString app = application ? QString::fromWCharArray(application) : QString();
+        const QString doc = document ? QString::fromWCharArray(document) : QString();
+        plot.setHostName(doc.isEmpty() || app.isEmpty() ? doc + app
+                                                        : doc + QStringLiteral(" - ") + app);
+        return S_OK;
+    }
     HRESULT STDMETHODCALLTYPE Close(DWORD option) override {
         trace(QStringLiteral("Close %1%2").arg(option).arg(editor ? " (editing)" : ""));
-        // (an edit saved just now, before its notice arrived)
+        // (an edit saved just now, not yet handled)
         if (editor)
-            plot.reloadEdited();
+            plot.readPendingEdits();
         if (option != OLECLOSE_NOSAVE && dirty && site) {
             const HRESULT hr = site->SaveObject();
             if (FAILED(hr))
@@ -161,15 +166,15 @@ public:
             SetClientSite(active);
         if (editor)
             return S_OK;
-        const QString file = plot.edit({});
-        if (file.isEmpty())
+        if (!plot.edit())
             return E_FAIL;
         editor = new QProcess(&plot);
-        // Keep the document and temporary file alive until its own editor exits.
+        // (kept until its editor exits)
         AddRef();
         QObject::connect(editor, &QProcess::finished, &plot, [this](int, QProcess::ExitStatus) {
             trace(QStringLiteral("editor finished"));
-            plot.reloadEdited();
+            plot.readPendingEdits();
+            plot.endEdit();
             if (site) {
                 site->SaveObject();
                 site->OnShowWindow(FALSE);
@@ -184,6 +189,7 @@ public:
         else
             editor->start(editorProgram, editorArguments + plot.editorArguments());
         if (!editor->waitForStarted(5000)) {
+            plot.endEdit();
             delete editor;
             editor = nullptr;
             Release();
@@ -485,13 +491,14 @@ public:
 
 private:
     // The container is done with the object while its editor is open: it
-    // is let go of (its site, and the object disconnected from it), later
-    // edits reach it no more, and the user is told so now
+    // is let go of (its site, and the object disconnected from it), and
+    // the link to Feusz is closed (Feusz tells the user that saves reach
+    // the plot no more)
     void detach() {
         trace(QStringLiteral("detach"));
         closed = true;
         replace(site, static_cast<IOleClientSite*>(nullptr));
-        warnClosed();
+        plot.endEdit();
         AddRef();
         QTimer::singleShot(0, &plot, [this] {
             CoDisconnectObject(static_cast<IOleObject*>(this), 0);
@@ -501,23 +508,6 @@ private:
     SIZEL extent() const {
         const QSize size = plot.pageExtent();
         return {size.width(), size.height()};
-    }
-    // (once; on top, as this server runs in the background and Windows
-    // brings none of its windows to the front)
-    void warnClosed() {
-        if (warned)
-            return;
-        warned = true;
-        auto* box = new QMessageBox(
-            QMessageBox::Warning, QCoreApplication::translate("FeuszOle", "Feusz Plot"),
-            QCoreApplication::translate(
-                "FeuszOle", "The document holding this plot was closed while the plot is "
-                            "being edited in Feusz. Changes saved from now on no longer reach "
-                            "it: to keep them, save the plot to a file in Feusz with Save As."));
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        box->setWindowFlag(Qt::WindowStaysOnTopHint);
-        box->show();
-        box->raise();
     }
     void notifyView() {
         if (!viewAdvice)
@@ -563,8 +553,7 @@ private:
     IAdviseSink* viewAdvice = nullptr;
     DWORD viewFlags = 0;
     bool dirty = true;
-    bool closed = false; // closed by the container while being edited
-    bool warned = false;
+    bool closed = false;   // closed by the container while being edited
     DWORD connections = 0; // the container's strong connections
     quint64 revision = 0;
     quint64 savedRevision = 0;
