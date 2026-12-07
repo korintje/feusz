@@ -221,6 +221,14 @@ void keep(Vec& v, const std::vector<bool>& mask) {
     v = std::move(out);
 }
 
+struct FitData {
+    QStringList names; // the parameters, sorted
+    Vec params;        // their values
+    Vec x, y, err;     // the data to fit
+    FitFunction func;
+    QString function, variable;
+};
+
 // Veusz getPlottedRange() of the axis named `name` of the fit
 std::array<double, 2> plottedRange(const Document& doc, const Widget& fit, const QString& name) {
     const Widget* axis = lookupAxis(fit, name);
@@ -238,11 +246,13 @@ std::array<double, 2> plottedRange(const Document& doc, const Widget& fit, const
     throw Error(QStringLiteral("Cannot find the plotted range of axis '%1' to fit in").arg(name));
 }
 
-} // namespace
-
-FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
-    const Widget* w = doc.resolveWidget(doc.root(), path);
-    const SettingsGroup& s = w->settings();
+// Veusz Fit.actionFit() up to the fitting: the parameters and the data
+// to fit (masked by `range`, the axis' plotted range, if fitRange), with
+// the function of the parameters. Throws feusz::Error.
+FitData fitData(const Document& doc, const Widget& w,
+                const std::function<std::array<double, 2>(const QString& axis)>& range,
+                QStringList& log) {
+    const SettingsGroup& s = w.settings();
     ExpressionEvaluator* evaluator = expressionEvaluator();
     if (!evaluator)
         throw Error(QStringLiteral("Fitting needs Python, which this build of Feusz lacks"));
@@ -303,8 +313,8 @@ FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
         keep(yserr, m);
     };
     if (settingBool(s, QStringLiteral("fitRange"))) {
-        const auto drange = plottedRange(
-            doc, *w, settingString(s, varX ? QStringLiteral("xAxis") : QStringLiteral("yAxis")));
+        const auto drange =
+            range(settingString(s, varX ? QStringLiteral("xAxis") : QStringLiteral("yAxis")));
         mask(varX ? xvals : yvals, [&](double v) { return v >= drange[0] && v <= drange[1]; });
         log << QStringLiteral("Fitting %1 from %2 to %3").arg(variable, g(drange[0]), g(drange[1]));
     }
@@ -334,7 +344,8 @@ FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
 
     // Veusz evalfunc(): the function with the fit's values and the
     // parameters set
-    const FitFunction evalfunc = [&](const Vec& p, const Vec& x) -> Vec {
+    const FitFunction evalfunc = [&doc, evaluator, function, variable, names](const Vec& p,
+                                                                              const Vec& x) -> Vec {
         std::vector<std::pair<QString, double>> constants;
         for (int i = 0; i < names.size(); ++i)
             constants.emplace_back(names[i], p[size_t(i)]);
@@ -345,6 +356,23 @@ FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
             return Vec(x.size(), std::numeric_limits<double>::quiet_NaN());
         }
     };
+    return FitData{names, params, xvals, yvals, yserr, evalfunc, function, variable};
+}
+
+} // namespace
+
+FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
+    const Widget* w = doc.resolveWidget(doc.root(), path);
+    const SettingsGroup& s = w->settings();
+    ExpressionEvaluator* evaluator = expressionEvaluator();
+    const FitData d =
+        fitData(doc, *w, [&](const QString& axis) { return plottedRange(doc, *w, axis); }, log);
+    const QStringList& names = d.names;
+    const Vec& params = d.params;
+    const Vec &xvals = d.x, &yvals = d.y, &yserr = d.err;
+    const FitFunction& evalfunc = d.func;
+    const QString& function = d.function;
+    const bool varX = d.variable == QLatin1String("x");
 
     // Veusz: iminuit if installed, else its own fitter; (Feusz) the
     // fitter setting chooses
@@ -449,6 +477,193 @@ FitReport fitWidget(Document& doc, const QString& path, QStringList& log) {
     }
     doc.applyOperation(std::move(ops));
     return report;
+}
+
+namespace {
+
+// the regularised incomplete beta function I_x(a, b) (by Lentz' continued
+// fraction)
+double betaContinuedFraction(double a, double b, double x) {
+    constexpr double tiny = 1e-300;
+    double c = 1, d = 1 - (a + b) * x / (a + 1);
+    d = 1 / (std::abs(d) < tiny ? tiny : d);
+    double h = d;
+    for (int m = 1; m < 300; ++m) {
+        const double m2 = 2. * m;
+        double aa = m * (b - m) * x / ((a + m2 - 1) * (a + m2));
+        d = 1 + aa * d;
+        d = 1 / (std::abs(d) < tiny ? tiny : d);
+        c = 1 + aa / c;
+        c = std::abs(c) < tiny ? tiny : c;
+        h *= d * c;
+        aa = -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1));
+        d = 1 + aa * d;
+        d = 1 / (std::abs(d) < tiny ? tiny : d);
+        c = 1 + aa / c;
+        c = std::abs(c) < tiny ? tiny : c;
+        const double del = d * c;
+        h *= del;
+        if (std::abs(del - 1) < 1e-15)
+            break;
+    }
+    return h;
+}
+
+double incompleteBeta(double a, double b, double x) {
+    if (x <= 0)
+        return 0;
+    if (x >= 1)
+        return 1;
+    const double front = std::exp(std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) +
+                                  a * std::log(x) + b * std::log1p(-x));
+    if (x < (a + 1) / (a + b + 2))
+        return front * betaContinuedFraction(a, b, x) / a;
+    return 1 - front * betaContinuedFraction(b, a, 1 - x) / b;
+}
+
+// Student's t distribution function
+double studentTCdf(double t, double dof) {
+    const double tail = 0.5 * incompleteBeta(dof / 2, 0.5, dof / (dof + t * t));
+    return t > 0 ? 1 - tail : tail;
+}
+
+} // namespace
+
+double studentTQuantile(double p, double dof) {
+    if (!(p > 0 && p < 1) || !(dof > 0))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (p < 0.5)
+        return -studentTQuantile(1 - p, dof);
+    double lo = 0, hi = 1;
+    while (studentTCdf(hi, dof) < p && hi < 1e12)
+        hi *= 2;
+    for (int i = 0; i < 200 && hi - lo > 1e-14 * std::max(1., hi); ++i) {
+        const double mid = 0.5 * (lo + hi);
+        (studentTCdf(mid, dof) < p ? lo : hi) = mid;
+    }
+    return 0.5 * (lo + hi);
+}
+
+namespace {
+
+// the model's derivatives by the parameters at `x` (n vectors), by
+// central differences
+std::vector<Vec> jacobian(const FitFunction& func, const Vec& params, const Vec& x) {
+    std::vector<Vec> out;
+    for (size_t i = 0; i < params.size(); ++i) {
+        const double h = 1e-6 * std::max(std::abs(params[i]), 1e-3);
+        Vec up = params, down = params;
+        up[i] += h;
+        down[i] -= h;
+        const Vec fu = func(up, x), fd = func(down, x);
+        Vec d(x.size(), std::numeric_limits<double>::quiet_NaN());
+        if (fu.size() == x.size() && fd.size() == x.size())
+            for (size_t k = 0; k < x.size(); ++k)
+                d[k] = (fu[k] - fd[k]) / (2 * h);
+        out.push_back(std::move(d));
+    }
+    return out;
+}
+
+} // namespace
+
+FitStatistics fitStatistics(const Document& doc, const QString& path,
+                            const std::function<std::array<double, 2>(const QString&)>& range,
+                            QStringList* log) {
+    const Widget* w = doc.resolveWidget(doc.root(), path);
+    QStringList ownLog;
+    FitData d =
+        fitData(doc, *w,
+                range ? range
+                      : std::function<std::array<double, 2>(const QString&)>(
+                            [&](const QString& axis) { return plottedRange(doc, *w, axis); }),
+                log ? *log : ownLog);
+    FitStatistics st;
+    st.names = d.names;
+    st.values = d.params;
+    st.ndata = int(d.x.size());
+    st.nvarys = int(d.params.size());
+    st.nfree = st.ndata - st.nvarys;
+    st.x = d.x;
+    st.data = d.y;
+    for (double e : d.err)
+        st.weights.push_back(1. / e);
+    st.best_fit = d.func(d.params, d.x);
+    if (st.best_fit.size() != d.x.size())
+        throw Error(QStringLiteral("The fit's function cannot be evaluated"));
+    double mean = 0;
+    for (double y : d.y)
+        mean += y / double(d.y.size());
+    double sstot = 0;
+    for (size_t i = 0; i < d.x.size(); ++i) {
+        const double r = (st.best_fit[i] - d.y[i]) * st.weights[i];
+        st.residual.push_back(r);
+        st.chisqr += r * r;
+        sstot += (d.y[i] - mean) * (d.y[i] - mean) * st.weights[i] * st.weights[i];
+    }
+    st.redchi = st.chisqr / std::max(1, st.nfree);
+    st.rsquared = 1 - st.chisqr / std::max(sstot, std::numeric_limits<double>::min());
+    const double n = st.ndata;
+    st.aic = n * std::log(st.chisqr / n) + 2 * st.nvarys;
+    st.bic = n * std::log(st.chisqr / n) + std::log(n) * st.nvarys;
+
+    // covariance: (J^T W J)^-1, scaled by redchi
+    const size_t np = d.params.size();
+    const std::vector<Vec> jac = jacobian(d.func, d.params, d.x);
+    std::vector<double> alpha(np * np);
+    for (size_t j = 0; j < np; ++j)
+        for (size_t k = 0; k <= j; ++k) {
+            double v = 0;
+            for (size_t p = 0; p < d.x.size(); ++p)
+                v += jac[j][p] * jac[k][p] * st.weights[p] * st.weights[p];
+            alpha[j * np + k] = alpha[k * np + j] = v;
+        }
+    std::vector<double> cov(np * np);
+    bool ok = np > 0;
+    for (size_t c = 0; c < np && ok; ++c) {
+        Vec e(np, 0.);
+        e[c] = 1;
+        ok = solve(alpha, e);
+        for (size_t r = 0; r < np; ++r)
+            cov[r * np + c] = e[r] * st.redchi;
+    }
+    if (ok) {
+        st.covar = cov;
+        for (size_t i = 0; i < np; ++i)
+            st.stderrs.push_back(std::sqrt(cov[i * np + i]));
+        for (size_t i = 0; i < np; ++i)
+            for (size_t j = 0; j < np; ++j)
+                st.correl.push_back(cov[i * np + j] / (st.stderrs[i] * st.stderrs[j]));
+    } else {
+        st.stderrs.assign(np, std::numeric_limits<double>::quiet_NaN());
+    }
+    st.func = d.func;
+    return st;
+}
+
+std::vector<double> fitBand(const FitStatistics& st, const std::vector<double>& x, double sigma,
+                            bool prediction) {
+    std::vector<double> out(x.size(), std::numeric_limits<double>::quiet_NaN());
+    const size_t np = st.values.size();
+    if (st.covar.size() != np * np || np == 0 || st.nfree <= 0 || !st.func)
+        return out;
+    // lmfit: prob = erf(sigma / sqrt(2)); scale = t.ppf((prob + 1) / 2, nfree)
+    const double prob = std::erf(sigma / std::sqrt(2.));
+    const double scale = studentTQuantile((prob + 1) / 2, st.nfree);
+    double meanErr2 = 0;
+    for (double w : st.weights)
+        meanErr2 += 1. / (w * w) / double(st.weights.size());
+    const std::vector<Vec> jac = jacobian(st.func, st.values, x);
+    for (size_t k = 0; k < x.size(); ++k) {
+        double df2 = 0;
+        for (size_t i = 0; i < np; ++i)
+            for (size_t j = 0; j < np; ++j)
+                df2 += jac[i][k] * jac[j][k] * st.covar[i * np + j];
+        if (prediction)
+            df2 += st.redchi * meanErr2;
+        out[k] = scale * std::sqrt(df2);
+    }
+    return out;
 }
 
 void registerWidgetActions() {

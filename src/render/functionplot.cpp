@@ -3,6 +3,7 @@
 
 #include "render/axis.h"
 #include "render/clip.h"
+#include "render/fit.h"
 #include "render/picker.h"
 #include "render/style.h"
 
@@ -15,6 +16,8 @@
 #include <QPainterPath>
 #include <QPolygonF>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 
@@ -226,6 +229,48 @@ QString drawFunction(const Context& ctx, DisplayList& out, const Widget& f, Axis
         QPainterPath path;
         path.addPolygon(clipPolygon(pts, clip));
         ctx.fillPath(out, fillGroup(below), path, std::nullopt);
+    }
+
+    // (Feusz, plan §8.4) a fit's confidence or prediction band (lmfit
+    // eval_uncertainty()), from its statistics at its values
+    if (f.typeName() == QLatin1String("fit") && axispts.size() >= 2) {
+        const SettingsGroup& band = group(f, QStringLiteral("Band"));
+        if (!settingBool(band, QStringLiteral("hide"), true)) {
+            try {
+                const FitStatistics st =
+                    fitStatistics(ctx.document(), f.path(), [&](const QString&) {
+                        const auto r = a1.plottedRange();
+                        return std::array<double, 2>{std::min(r[0], r[1]), std::max(r[0], r[1])};
+                    });
+                const Vec dely =
+                    fitBand(st, axispts, settingNumber(band, QStringLiteral("sigma"), 1),
+                            settingString(band, QStringLiteral("kind")) ==
+                                QLatin1String("prediction"));
+                Vec upper, lower;
+                for (size_t i = 0; i < axispts.size(); ++i) {
+                    upper.push_back((*results)[i] + dely[i]);
+                    lower.push_back((*results)[i] - dely[i]);
+                }
+                const Vec pu = a2.dataToPlotter(upper), pl = a2.dataToPlotter(lower);
+                QPolygonF pts;
+                bool finite = true;
+                const auto add = [&](double along, double across) {
+                    finite = finite && std::isfinite(along) && std::isfinite(across);
+                    pts << (isX ? QPointF(along, across) : QPointF(across, along));
+                };
+                for (size_t i = 0; i < plotpts.size(); ++i)
+                    add(plotpts[i], pu[i]);
+                for (size_t i = plotpts.size(); i-- > 0;)
+                    add(plotpts[i], pl[i]);
+                if (finite) {
+                    QPainterPath path;
+                    path.addPolygon(clipPolygon(pts, clip));
+                    ctx.fillPath(out, band, path, std::nullopt);
+                }
+            } catch (const Error&) {
+                // (no band where the statistics cannot be found)
+            }
+        }
     }
 
     // Veusz _plotLine(): broken where points are far off the page or jump

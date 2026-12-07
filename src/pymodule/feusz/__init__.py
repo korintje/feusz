@@ -16,6 +16,7 @@ In Jupyter a document shows itself as SVG (its first page).
 """
 
 import os
+import posixpath
 import sys
 
 if sys.platform == "win32":
@@ -89,6 +90,26 @@ class Document:
         """Replace the document by the one in `filename` (a program in it
         is run: load only files you trust)."""
         self._doc.load(os.fspath(filename))
+
+    def _widget_path(self, widget):
+        if widget.startswith('/'):
+            return widget
+        return posixpath.normpath(posixpath.join(self.CurrentPath(), widget))
+
+    def FitStatistics(self, widget='.'):
+        """(Feusz) The statistics of the fit widget at its current values,
+        as lmfit's ModelResult names them: params (value, stderr),
+        var_names, covar, correl, ndata, nvarys, nfree, chisqr, redchi,
+        rsquared, aic, bic, x, data, weights, best_fit, residual. They are
+        computed when asked, not saved in the document; covar is scaled by
+        redchi (lmfit's scale_covar)."""
+        return self._doc.fit_statistics(self._widget_path(widget))
+
+    def FitBand(self, widget, x, sigma=1.0, prediction=False):
+        """(Feusz) lmfit's eval_uncertainty(): the half-widths at `x` of the
+        fit's confidence band (or with prediction=True, of new data's)."""
+        return self._doc.fit_band(self._widget_path(widget), [float(v) for v in x],
+                                  float(sigma), bool(prediction))
 
     @property
     def page_count(self):

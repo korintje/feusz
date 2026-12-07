@@ -68,6 +68,30 @@ private slots:
                 {"xy": [{"after": "NoGroup/x", "items": []}]}})"));
     }
 
+    // (plan §8.4) a group added to a widget: the fit's Band, all of its
+    // settings Feusz' own, with the gradient settings of its class
+    void extensionGroup() {
+        auto spec = Spec::veusz();
+        const WidgetTypeSpec* fit = spec->widgetType(QStringLiteral("fit"));
+        QStringList top;
+        const SpecNode* band = nullptr;
+        for (const SpecNode& n : fit->settings.children) {
+            top << n.name();
+            if (n.isGroup && n.groupName == QLatin1String("Band"))
+                band = &n;
+        }
+        QVERIFY(band);
+        QCOMPARE(top.indexOf(QStringLiteral("Band")), top.indexOf(QStringLiteral("FillAbove")) + 1);
+        QVERIFY(top.contains(QStringLiteral("fitter")));
+        QStringList names;
+        for (const SpecNode& n : band->children) {
+            names << n.name();
+            QVERIFY2(n.setting.feuszOnly, qPrintable(n.name()));
+        }
+        for (const char* n : {"hide", "kind", "sigma", "color", "gradient"})
+            QVERIFY2(names.contains(QLatin1String(n)), n);
+    }
+
     void settingDefaultsKeepPythonTypes() {
         auto spec = Spec::veusz();
         const WidgetTypeSpec* xy = spec->widgetType(QStringLiteral("xy"));

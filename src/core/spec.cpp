@@ -142,6 +142,14 @@ SpecNode parseNode(const QJsonObject& o) {
     return n;
 }
 
+// a setting added by Feusz, or all those of a group it adds
+void markFeuszOnly(SpecNode& n) {
+    if (!n.isGroup)
+        n.setting.feuszOnly = true;
+    for (SpecNode& c : n.children)
+        markFeuszOnly(c);
+}
+
 SpecNode parseGroup(const QJsonObject& o) {
     QJsonObject g = o;
     g.insert(QStringLiteral("kind"), QStringLiteral("settings"));
@@ -262,7 +270,7 @@ void Spec::addExtensions(const QByteArray& json) {
             ++at;
             for (const QJsonValue& item : p.value(QStringLiteral("items")).toArray()) {
                 SpecNode n = parseNode(item.toObject());
-                n.setting.feuszOnly = true;
+                markFeuszOnly(n);
                 at = items.insert(at, std::move(n)) + 1;
             }
         }
