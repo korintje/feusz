@@ -29,6 +29,37 @@ class TestOle : public QObject {
     }
 
 private slots:
+    // An edit read back replaces the document: what it changes, data and
+    // settings alike, is drawn as a document read afresh would be
+    void reloadReplaces() {
+        const auto plot = [](const char* y, const char* marker) {
+            return QString::fromLatin1(
+                       "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                       "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                       "Add('axis', name='x', autoadd=False)\n"
+                       "Add('axis', name='y', autoadd=False)\nSet('y/direction', 'vertical')\n"
+                       "ImportString('x(numeric)','''\n1\n2\n3\n''')\n"
+                       "ImportString('y(numeric)','''\n%1\n''')\n"
+                       "Add('xy', name='xy1', autoadd=False)\nTo('xy1')\n"
+                       "Set('marker', '%2')\n")
+                .arg(QString::fromLatin1(y), QString::fromLatin1(marker));
+        };
+        OlePlot edited;
+        edited.setDocument(plot("2\n4\n8", "circle"));
+        QVERIFY(edited.error().isEmpty());
+        edited.setDocument(plot("1\n1\n5", "square"));
+        QVERIFY2(edited.error().isEmpty(), qPrintable(edited.error()));
+        OlePlot fresh;
+        fresh.setDocument(plot("1\n1\n5", "square"));
+        QCOMPARE(edited.enhancedMetafile(), fresh.enhancedMetafile());
+        // (a widget the edit removed goes)
+        const QString without = plot("1\n1\n5", "square").section(QStringLiteral("Add('xy'"), 0, 0);
+        edited.setDocument(without);
+        OlePlot none;
+        none.setDocument(without);
+        QCOMPARE(edited.enhancedMetafile(), none.enhancedMetafile());
+    }
+
     void newPlot() {
         OlePlot plot;
         QVERIFY(plot.document().contains(QLatin1String("Add('graph'")));
