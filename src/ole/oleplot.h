@@ -11,6 +11,7 @@
 #include "core/document.h"
 
 #include <QFileSystemWatcher>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QWidget>
 
@@ -66,5 +67,11 @@ private:
 
 // the text of a new plot: a page with a graph
 QString newPlotText();
+
+// After ActiveQt registers the class `clsid` ("{...}") in `settings` (the
+// registry's Classes): its name "Feusz Plot", and not marked as an ActiveX
+// control, since Insert > Object in Word and PowerPoint (OleUIInsertObject
+// without IOF_SHOWINSERTCONTROL) does not list controls
+void adjustRegistration(QSettings& settings, const QString& clsid);
 
 } // namespace feusz::ole

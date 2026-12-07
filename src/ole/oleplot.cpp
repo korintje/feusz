@@ -117,4 +117,12 @@ void OlePlot::reloadEdited() {
     emit documentEdited();
 }
 
+void adjustRegistration(QSettings& settings, const QString& clsid) {
+    const QString key = QStringLiteral("/CLSID/") + clsid;
+    settings.remove(key + QStringLiteral("/Control"));
+    settings.setValue(key + QStringLiteral("/."), QStringLiteral("Feusz Plot"));
+    // (the short name containers show, as "Feusz Plot Object")
+    settings.setValue(key + QStringLiteral("/AuxUserType/2/."), QStringLiteral("Feusz Plot"));
+}
+
 } // namespace feusz::ole

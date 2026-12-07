@@ -6,7 +6,9 @@
 #include <QFile>
 #include <QImage>
 #include <QPainter>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 using feusz::ole::OlePlot;
@@ -27,6 +29,23 @@ class TestOle : public QObject {
     }
 
 private slots:
+    // the registration: named, and not an ActiveX control (else Word's
+    // Insert > Object does not list it)
+    void registration() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(QStringLiteral("reg.ini")), QSettings::IniFormat);
+        const QString clsid = QStringLiteral("{070e864c-12a9-4515-838f-455fc402f887}");
+        const QString key = QStringLiteral("/CLSID/") + clsid;
+        settings.setValue(key + QStringLiteral("/."), QStringLiteral("feuszoleFeuszPlot Class"));
+        settings.setValue(key + QStringLiteral("/Control/."), QString());
+        settings.setValue(key + QStringLiteral("/Insertable/."), QString());
+        feusz::ole::adjustRegistration(settings, clsid);
+        QVERIFY(!settings.contains(key + QStringLiteral("/Control/.")));
+        QVERIFY(settings.contains(key + QStringLiteral("/Insertable/.")));
+        QCOMPARE(settings.value(key + QStringLiteral("/.")).toString(),
+                 QStringLiteral("Feusz Plot"));
+    }
+
     void newPlot() {
         OlePlot plot;
         QVERIFY(plot.document().contains(QLatin1String("Add('graph'")));

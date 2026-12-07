@@ -34,9 +34,33 @@ protected:
 
 } // namespace feusz::ole
 
-QAXFACTORY_BEGIN("{0329cf94-1b59-4882-8a44-c52a312215fe}", "{6988fe6c-8db1-4b8b-a840-7476b742a3fc}")
-QAXCLASS(feusz::ole::FeuszPlot)
-QAXFACTORY_END()
+namespace feusz::ole {
+
+// ActiveQt's factory of FeuszPlot (QAXCLASS), with its registration
+// adjusted for Insert > Object
+class FeuszPlotFactory : public QAxClass<FeuszPlot> {
+public:
+    FeuszPlotFactory(const QUuid& lib, const QUuid& app)
+        : QAxClass<FeuszPlot>(lib.toString(), app.toString()) {
+        qRegisterMetaType<FeuszPlot*>("FeuszPlot*");
+    }
+
+    void registerClass(const QString& key, QSettings* settings) const override {
+        QAxClass<FeuszPlot>::registerClass(key, settings);
+        adjustRegistration(*settings, classID(key).toString());
+    }
+
+    void unregisterClass(const QString& key, QSettings* settings) const override {
+        QAxClass<FeuszPlot>::unregisterClass(key, settings);
+        settings->remove(QStringLiteral("/CLSID/") + classID(key).toString() +
+                         QStringLiteral("/AuxUserType"));
+    }
+};
+
+} // namespace feusz::ole
+
+QAXFACTORY_EXPORT(feusz::ole::FeuszPlotFactory, "{0329cf94-1b59-4882-8a44-c52a312215fe}",
+                  "{6988fe6c-8db1-4b8b-a840-7476b742a3fc}")
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
