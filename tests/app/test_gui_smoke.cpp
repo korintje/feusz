@@ -12,6 +12,7 @@
 #include "core/preferences.h"
 #include "core/pyrepr.h"
 #include "core/readhdf5.h"
+#include "core/vszreader.h"
 #include "databrowser.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
@@ -33,6 +34,7 @@
 #include "importdialog.h"
 #include "importtreemodel.h"
 #include "mainwindow.h"
+#include "oleclipboard.h"
 #include "olelink/editlink.h"
 #include "pageview.h"
 #include "plugindialog.h"
@@ -57,6 +59,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDataStream>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -3866,6 +3869,91 @@ private slots:
         for (const char* k : {"toolbar_size", "geometry_mainwindow", "geometry_mainwindowstate",
                               "menugrp_ViewZoomMenu"})
             prefs.reset(QLatin1String(k));
+    }
+
+    // Plan §7.5 stage 3: copied, the part copied also goes as a plot for
+    // OLE containers (Word): one page of it, drawn as its picture; none
+    // for widgets of several pages
+    void copyOlePlot() {
+#ifndef Q_OS_WIN
+        QSKIP("OLE containers are on Windows");
+#else
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("copied.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("SetData('x', [1.0, 2.0, 3.0])\nSetData('y', [3.0, 1.0, 2.0])\n"
+                    "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1')\nTo('graph1')\n"
+                    "Add('xy', name='xy1', autoadd=False)\nTo('..')\nTo('..')\n"
+                    "Add('page', name='page2', autoadd=False)\nTo('page2')\n"
+                    "Add('graph', name='graph1')\nTo('graph1')\n"
+                    "Set('leftMargin', '3cm')\n"
+                    "Add('xy', name='xy1', autoadd=False)\nTo('..')\n"
+                    "Add('label', name='label1', autoadd=False)\n"
+                    "Set('label1/label', 'not copied')\nTo('..')\n");
+        }
+        MainWindow w;
+        QVERIFY(w.openFile(file, false));
+        auto* copy = w.findChild<QAction*>(QStringLiteral("EditCopy"));
+        const auto copied = [&](QString& document, QByteArray& presentation) {
+            const QMimeData* mime = QApplication::clipboard()->mimeData();
+            if (!mime || !mime->hasFormat(QStringLiteral("text/x-vnd.veusz-widget-3")))
+                return false;
+            const QByteArray bytes = mime->data(QLatin1String(feusz::app::kOlePlotMimeType));
+            if (bytes.isEmpty())
+                return false;
+            QDataStream input(bytes);
+            input.setVersion(QDataStream::Qt_6_8);
+            input >> document >> presentation;
+            return mime->data(QStringLiteral("image/x-emf")) == presentation;
+        };
+
+        // the graph of the second page: a page as large as what it draws
+        w.selectWidget(QStringLiteral("/page2/graph1"), QStringLiteral("new"));
+        copy->trigger();
+        QString document;
+        QByteArray presentation;
+        QVERIFY(copied(document, presentation));
+        feusz::Document plot;
+        QVERIFY(feusz::loadCommandScript(plot, document).ok);
+        const auto pages = feusz::render::pages(plot);
+        QCOMPARE(pages.size(), size_t(1));
+        QCOMPARE(pages.front()->name(), QStringLiteral("page2"));
+        const QSizeF size = feusz::render::pageSize(plot, *pages.front());
+        const QSizeF whole = feusz::render::pageSize(
+            *w.document(), *w.document()->resolveWidget(nullptr, QStringLiteral("/page2")));
+        QVERIFY(size.width() < whole.width() && size.height() < whole.height());
+        // (what was not copied hidden)
+        QVERIFY(plot.resolveWidget(nullptr, QStringLiteral("/page2/label1"))
+                    ->settings()
+                    .setting(QStringLiteral("hide"))
+                    ->value()
+                    .toBool());
+        QCOMPARE(presentation,
+                 feusz::render::writeEmf(feusz::render::renderPage(plot, *pages.front()).list));
+
+        // a page: as it is
+        w.selectWidget(QStringLiteral("/page1"), QStringLiteral("new"));
+        copy->trigger();
+        QVERIFY(copied(document, presentation));
+        feusz::Document page;
+        QVERIFY(feusz::loadCommandScript(page, document).ok);
+        QCOMPARE(page.root()->childNames(), QStringList{QStringLiteral("page1")});
+
+        // widgets of two pages: copied, but not as a plot
+        w.selectWidget(QStringLiteral("/page1/graph1"), QStringLiteral("new"));
+        w.selectWidget(QStringLiteral("/page2/graph1"), QStringLiteral("add"));
+        QCOMPARE(w.selectedWidgets().size(), size_t(2));
+        copy->trigger();
+        QVERIFY(!copied(document, presentation));
+        QVERIFY(QApplication::clipboard()
+                    ->mimeData()
+                    ->data(QStringLiteral("text/x-vnd.veusz-widget-3"))
+                    .startsWith("2\n"));
+#endif
     }
 
     // Veusz edit.copy_as_image (with PR #842): the page as SVG, PNG, a

@@ -120,8 +120,10 @@ use Insert > Object > "Feusz Plot".
   the plot, and says so only once the plot has taken it. If the container
   closes the document meanwhile, Feusz says that saves no longer reach it.
 - Edit > Copy in Feusz also puts a plot on the clipboard that Word pastes
-  as an object to edit (for now the whole document, shown as its first
-  page).
+  as an object to edit: the part copied as a document of one page
+  (`src/render/excerpt.h`). A page copied is that page; widgets of one
+  page are their part of it, the rest hidden. Data read from files and
+  pictures are put in the plot. Widgets of several pages give no plot.
 - The plot's storage carries its format's version (`src/olestorage`).
   Plots embedded by the ActiveQt prototype used another format and must
   be inserted again. Linking and in-place editing are not supported.
