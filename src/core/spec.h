@@ -87,6 +87,7 @@ struct WidgetTypeSpec {
     QString description;
     bool allowUserCreation = false;
     bool isPlotter = false;
+    bool feuszOnly = false; // (a type of Feusz' own, not Veusz')
     QStringList allowedParents;
     SpecNode settings; // root settings group
     std::vector<DefaultChild> defaultChildren;

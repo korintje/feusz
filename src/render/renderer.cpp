@@ -12,6 +12,7 @@
 #include "render/functionplot.h"
 #include "render/histo.h"
 #include "render/image.h"
+#include "render/implicit.h"
 #include "render/key.h"
 #include "render/nonorth.h"
 #include "render/plotters.h"
@@ -128,7 +129,7 @@ public:
             type == QLatin1String("fit") || type == QLatin1String("boxplot") ||
             type == QLatin1String("histo") || type == QLatin1String("bar") ||
             type == QLatin1String("vectorfield") || type == QLatin1String("image") ||
-            type == QLatin1String("contour")) {
+            type == QLatin1String("contour") || type == QLatin1String("implicit")) {
             drawPlotter(w, parent);
             return;
         }
@@ -617,6 +618,8 @@ private:
             why = drawBoxPlot(m_ctx, m_out, w, *xa, *ya, posn);
         else if (w.typeName() == QLatin1String("histo"))
             why = drawHisto(m_ctx, m_out, w, *xa, *ya, posn);
+        else if (w.typeName() == QLatin1String("implicit"))
+            why = drawImplicit(m_ctx, m_out, w, *xa, *ya, posn);
         else
             why = drawXY(m_ctx, m_out, w, *xa, *ya, posn, &pick);
         m_ctx.setAutoColor(QStringLiteral("foreground"));
@@ -684,7 +687,8 @@ private:
             m_ctx.setAutoColor(index < 0 ? QStringLiteral("foreground")
                                          : m_ctx.colors().indexName(index + 1));
             QString why;
-            if (p.typeName() == QLatin1String("function") || p.typeName() == QLatin1String("fit"))
+            if (p.typeName() == QLatin1String("function") || p.typeName() == QLatin1String("fit") ||
+                p.typeName() == QLatin1String("implicit"))
                 drawFunctionKeySymbol(m_ctx, out, p, x, y, width, height);
             else if (p.typeName() == QLatin1String("histo"))
                 drawHistoKeySymbol(m_ctx, out, p, x, y, width, height);

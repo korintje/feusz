@@ -2,6 +2,258 @@
  "format": "feusz-spec-extensions",
  "format_version": 1,
  "comment": "Settings Feusz adds to Veusz' widget types (plan 8.2, 8.3). \"after\" names the setting they follow, as \"Group/setting\" inside a group. Saved only when not at their defaults.",
+ "newWidgets": {
+  "implicit": {
+   "class": "ImplicitPlotter",
+   "description": "Plot the curve F(x, y) = 0 (Feusz)",
+   "allowusercreation": true,
+   "allowedparents": [
+    "graph"
+   ],
+   "isplotter": true,
+   "compat_defaults": {},
+   "settings": {
+    "name": "Widget_implicit",
+    "class": "Settings",
+    "usertext": "",
+    "pixmap": "",
+    "items": [
+     {
+      "kind": "setting",
+      "name": "function",
+      "class": "Str",
+      "typename": "str",
+      "default": "x**2 + y**2 - 1",
+      "usertext": "Function",
+      "descr": "Function of x and y whose zeros are drawn: F(x, y) = 0",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "x**2 + y**2 - 1"
+     },
+     {
+      "kind": "setting",
+      "name": "color",
+      "class": "Color",
+      "typename": "color",
+      "default": "auto",
+      "usertext": "Color",
+      "descr": "Master color",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [],
+      "uitext": "auto"
+     },
+     {
+      "kind": "setting",
+      "name": "steps",
+      "class": "Int",
+      "typename": "int",
+      "default": 100,
+      "usertext": "Steps",
+      "descr": "Number of grid cells across each axis",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "minval": 3,
+      "maxval": 1000000,
+      "uitext": "100"
+     },
+     {
+      "kind": "setting",
+      "name": "precision",
+      "class": "Choice",
+      "typename": "choice",
+      "default": "grid",
+      "usertext": "Precision",
+      "descr": "Trace the zeros on the grid, or refine the grid cells they cross (quadtree)",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "vallist": [
+       "grid",
+       "quadtree"
+      ],
+      "uitext": "grid"
+     },
+     {
+      "kind": "setting",
+      "name": "depth",
+      "class": "Int",
+      "typename": "int",
+      "default": 3,
+      "usertext": "Depth",
+      "descr": "Quadtree levels: cells crossed are divided 2^depth times across",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "minval": 1,
+      "maxval": 6,
+      "uitext": "3"
+     },
+     {
+      "kind": "setting",
+      "name": "hide",
+      "class": "Bool",
+      "typename": "bool",
+      "default": false,
+      "usertext": "Hide",
+      "descr": "Hide object",
+      "formatting": true,
+      "hidden": false,
+      "readonly": false,
+      "uitext": "False"
+     },
+     {
+      "kind": "setting",
+      "name": "key",
+      "class": "Str",
+      "typename": "str",
+      "default": "",
+      "usertext": "Key text",
+      "descr": "Description of the plotted data to appear in key",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "uitext": ""
+     },
+     {
+      "kind": "setting",
+      "name": "xAxis",
+      "class": "Axis",
+      "typename": "axis",
+      "default": "x",
+      "usertext": "X axis",
+      "descr": "Name of X-axis to use",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "direction": "horizontal",
+      "uitext": "x"
+     },
+     {
+      "kind": "setting",
+      "name": "yAxis",
+      "class": "Axis",
+      "typename": "axis",
+      "default": "y",
+      "usertext": "Y axis",
+      "descr": "Name of Y-axis to use",
+      "formatting": false,
+      "hidden": false,
+      "readonly": false,
+      "direction": "vertical",
+      "uitext": "y"
+     },
+     {
+      "kind": "settings",
+      "name": "Line",
+      "class": "Line",
+      "usertext": "Plot line",
+      "pixmap": "settings_plotline",
+      "items": [
+       {
+        "kind": "setting",
+        "name": "color",
+        "class": "Color",
+        "typename": "color",
+        "default": {
+         "ref": "../color"
+        },
+        "usertext": "Color",
+        "descr": "Color of line",
+        "formatting": false,
+        "hidden": false,
+        "readonly": false,
+        "reference": "../color",
+        "vallist": [],
+        "uitext": "auto"
+       },
+       {
+        "kind": "setting",
+        "name": "width",
+        "class": "DistancePt",
+        "typename": "distance",
+        "default": {
+         "ref": "/StyleSheet/Line/width"
+        },
+        "usertext": "Width",
+        "descr": "Width of line",
+        "formatting": false,
+        "hidden": false,
+        "readonly": false,
+        "reference": "/StyleSheet/Line/width"
+       },
+       {
+        "kind": "setting",
+        "name": "style",
+        "class": "LineStyle",
+        "typename": "line-style",
+        "default": "solid",
+        "usertext": "Style",
+        "descr": "Line style",
+        "formatting": false,
+        "hidden": false,
+        "readonly": false,
+        "vallist": [
+         "solid",
+         "dashed",
+         "dotted",
+         "dash-dot",
+         "dash-dot-dot",
+         "dotted-fine",
+         "dashed-fine",
+         "dash-dot-fine",
+         "dot1",
+         "dot2",
+         "dot3",
+         "dot4",
+         "dash1",
+         "dash2",
+         "dash3",
+         "dash4",
+         "dash5",
+         "dashdot1",
+         "dashdot2",
+         "dashdot3"
+        ],
+        "uitext": "solid"
+       },
+       {
+        "kind": "setting",
+        "name": "transparency",
+        "class": "Int",
+        "typename": "int",
+        "default": 0,
+        "usertext": "Transparency",
+        "descr": "Transparency percentage",
+        "formatting": false,
+        "hidden": false,
+        "readonly": false,
+        "minval": 0,
+        "maxval": 100,
+        "uitext": "0"
+       },
+       {
+        "kind": "setting",
+        "name": "hide",
+        "class": "Bool",
+        "typename": "bool",
+        "default": false,
+        "usertext": "Hide",
+        "descr": "Hide the line",
+        "formatting": false,
+        "hidden": false,
+        "readonly": false,
+        "uitext": "False"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
  "widgets": {
   "rect": [
    {

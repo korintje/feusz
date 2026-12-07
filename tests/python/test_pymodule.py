@@ -151,6 +151,26 @@ class TestFit(unittest.TestCase):
             d.Action('fit', widget='fit1')
 
 
+class TestImplicit(unittest.TestCase):
+    """(Feusz, plan §8.4) the implicit widget: drawn, saved and read back"""
+
+    def test_round_trip(self):
+        d = feusz.Document()
+        d.Add('page')
+        d.To('page1')
+        d.Add('graph')
+        d.To('graph1')
+        d.Add('implicit', name='c', function='x**2 - y', precision='quadtree')
+        self.assertIn('<path', d.svg(0))
+        with tempfile.TemporaryDirectory() as tmp:
+            name = os.path.join(tmp, 'implicit.vsz')
+            d.Save(name)
+            e = feusz.Document(name)
+        self.assertEqual(e.WidgetType('/page1/graph1/c'), 'implicit')
+        self.assertEqual(e.Get('/page1/graph1/c/precision'), 'quadtree')
+        self.assertEqual(e.Get('/page1/graph1/c/function'), 'x**2 - y')
+
+
 class TestEmbed(unittest.TestCase):
     """Veusz' embedding interface (plan §5.5)."""
 

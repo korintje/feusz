@@ -16,8 +16,8 @@ private slots:
         QCOMPARE(spec->veuszVersion(), QStringLiteral("4.2.1"));
         // counts come from the extraction, not hard-coded expectations
         // elsewhere; check a few well-known types exist
-        for (const char* t : {"document", "page", "graph", "axis", "xy", "function",
-                              "label", "key", "grid", "scene3d", "graph3d", "point3d"})
+        for (const char* t : {"document", "page", "graph", "axis", "xy", "function", "label", "key",
+                              "grid", "scene3d", "graph3d", "point3d"})
             QVERIFY2(spec->widgetType(QString::fromLatin1(t)), t);
         QVERIFY(spec->commands().contains(QStringLiteral("Add")));
         QVERIFY(spec->commands().contains(QStringLiteral("SetToReference")));
@@ -57,14 +57,14 @@ private slots:
         QCOMPARE(names.mid(names.indexOf(QStringLiteral("bezierJoin"))),
                  QStringList({QStringLiteral("bezierJoin"), QStringLiteral("colorMap"),
                               QStringLiteral("colorMapInvert")}));
-        const SettingSpec& cmap = line->children[size_t(names.indexOf(QStringLiteral("colorMap")))]
-                                      .setting;
+        const SettingSpec& cmap =
+            line->children[size_t(names.indexOf(QStringLiteral("colorMap")))].setting;
         QVERIFY(cmap.feuszOnly);
         QCOMPARE(cmap.defaultValue.toString(), QStringLiteral("none"));
 
         Spec bad = *spec;
-        QVERIFY_THROWS_EXCEPTION(
-            Error, bad.addExtensions(R"({"format": "feusz-spec-extensions", "widgets":
+        QVERIFY_THROWS_EXCEPTION(Error,
+                                 bad.addExtensions(R"({"format": "feusz-spec-extensions", "widgets":
                 {"xy": [{"after": "NoGroup/x", "items": []}]}})"));
     }
 
@@ -90,6 +90,22 @@ private slots:
         }
         for (const char* n : {"hide", "kind", "sigma", "color", "gradient"})
             QVERIFY2(names.contains(QLatin1String(n)), n);
+    }
+
+    // (plan §8.4, D20) a widget type of Feusz' own
+    void extensionWidgetType() {
+        auto spec = Spec::veusz();
+        const WidgetTypeSpec* implicit = spec->widgetType(QStringLiteral("implicit"));
+        QVERIFY(implicit);
+        QVERIFY(implicit->feuszOnly);
+        QVERIFY(implicit->isPlotter);
+        QVERIFY(implicit->allowUserCreation);
+        QCOMPARE(implicit->allowedParents, QStringList{QStringLiteral("graph")});
+        QVERIFY(!spec->widgetType(QStringLiteral("function"))->feuszOnly);
+        Spec bad = *spec;
+        QVERIFY_THROWS_EXCEPTION(
+            Error, bad.addExtensions(R"({"format": "feusz-spec-extensions", "newWidgets":
+                {"xy": {"settings": {"name": "x", "items": []}}}})"));
     }
 
     void settingDefaultsKeepPythonTypes() {

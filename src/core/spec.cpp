@@ -156,6 +156,27 @@ SpecNode parseGroup(const QJsonObject& o) {
     return parseNode(g);
 }
 
+// a widget type of the spec's "widgets" (or the extensions' "newWidgets")
+WidgetTypeSpec parseWidgetType(const QString& name, const QJsonObject& w) {
+    WidgetTypeSpec t;
+    t.name = name;
+    t.className = w.value(QStringLiteral("class")).toString();
+    t.description = w.value(QStringLiteral("description")).toString();
+    t.allowUserCreation = w.value(QStringLiteral("allowusercreation")).toBool();
+    t.isPlotter = w.value(QStringLiteral("isplotter")).toBool();
+    for (const QJsonValue& p : w.value(QStringLiteral("allowedparents")).toArray())
+        t.allowedParents.append(p.toString());
+    t.settings = parseGroup(w.value(QStringLiteral("settings")).toObject());
+    const QJsonObject compat = w.value(QStringLiteral("compat_defaults")).toObject();
+    for (auto lv = compat.begin(); lv != compat.end(); ++lv) {
+        QHash<QString, DefaultSpec>& level = t.compatDefaults[lv.key().toInt()];
+        const QJsonObject entries = lv.value().toObject();
+        for (auto e = entries.begin(); e != entries.end(); ++e)
+            level.insert(e.key(), parseDefault(e.value()));
+    }
+    return t;
+}
+
 } // namespace
 
 std::shared_ptr<const Spec> Spec::fromJson(const QByteArray& json) {
@@ -174,23 +195,7 @@ std::shared_ptr<const Spec> Spec::fromJson(const QByteArray& json) {
     const QJsonObject widgets = top.value(QStringLiteral("widgets")).toObject();
     const QJsonObject subw = top.value(QStringLiteral("default_subwidgets")).toObject();
     for (auto it = widgets.begin(); it != widgets.end(); ++it) {
-        const QJsonObject w = it.value().toObject();
-        WidgetTypeSpec t;
-        t.name = it.key();
-        t.className = w.value(QStringLiteral("class")).toString();
-        t.description = w.value(QStringLiteral("description")).toString();
-        t.allowUserCreation = w.value(QStringLiteral("allowusercreation")).toBool();
-        t.isPlotter = w.value(QStringLiteral("isplotter")).toBool();
-        for (const QJsonValue& p : w.value(QStringLiteral("allowedparents")).toArray())
-            t.allowedParents.append(p.toString());
-        t.settings = parseGroup(w.value(QStringLiteral("settings")).toObject());
-        const QJsonObject compat = w.value(QStringLiteral("compat_defaults")).toObject();
-        for (auto lv = compat.begin(); lv != compat.end(); ++lv) {
-            QHash<QString, DefaultSpec>& level = t.compatDefaults[lv.key().toInt()];
-            const QJsonObject entries = lv.value().toObject();
-            for (auto e = entries.begin(); e != entries.end(); ++e)
-                level.insert(e.key(), parseDefault(e.value()));
-        }
+        WidgetTypeSpec t = parseWidgetType(it.key(), it.value().toObject());
         const QJsonValue kids = subw.value(t.name);
         if (kids.isArray()) {
             for (const QJsonValue& k : kids.toArray()) {
@@ -241,6 +246,15 @@ void Spec::addExtensions(const QByteArray& json) {
     if (doc.isNull() || doc.object().value(QStringLiteral("format")).toString() !=
                             QLatin1String("feusz-spec-extensions"))
         throw Error(QStringLiteral("Invalid spec extensions: %1").arg(err.errorString()));
+    // widget types of Feusz' own (plan D20: Veusz cannot read them)
+    const QJsonObject added = doc.object().value(QStringLiteral("newWidgets")).toObject();
+    for (auto it = added.begin(); it != added.end(); ++it) {
+        if (m_widgets.contains(it.key()))
+            throw Error(QStringLiteral("Spec extensions: widget type '%1' exists").arg(it.key()));
+        WidgetTypeSpec t = parseWidgetType(it.key(), it.value().toObject());
+        t.feuszOnly = true;
+        m_widgets.insert(t.name, std::move(t));
+    }
     const QJsonObject widgets = doc.object().value(QStringLiteral("widgets")).toObject();
     for (auto it = widgets.begin(); it != widgets.end(); ++it) {
         auto w = m_widgets.find(it.key());

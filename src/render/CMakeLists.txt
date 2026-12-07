@@ -24,6 +24,7 @@ add_library(feusz_render STATIC
     fit.h fit.cpp
     functionplot.h functionplot.cpp
     histo.h histo.cpp
+    implicit.h implicit.cpp
     contour.h contour.cpp
     contourtrace.h contourtrace.cpp
     nonorth.h nonorth.cpp
