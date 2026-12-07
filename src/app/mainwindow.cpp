@@ -35,6 +35,7 @@
 #include "propertyeditor.h"
 #include "reloaddialog.h"
 #include "render/colormap.h"
+#include "render/emfwriter.h"
 #include "render/export.h"
 #include "render/fit.h"
 #include "render/style.h"
@@ -1270,7 +1271,23 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
     return true;
 }
 
+void MainWindow::setPresentationFile(const QString& document, const QString& emf) {
+    m_presentedDocument = QFileInfo(document).absoluteFilePath();
+    m_presentationFile = emf;
+}
+
 bool MainWindow::saveFile(const QString& filename) {
+    if (!m_presentationFile.isEmpty() && QFileInfo(filename).absoluteFilePath().compare(
+                                             m_presentedDocument, Qt::CaseInsensitive) == 0) {
+        // (first: the OLE server reads it when the document changes; one
+        // that cannot be written is removed, and the server draws the plot)
+        const std::vector<const Widget*> pages = render::pages(*m_doc);
+        QSaveFile emf(m_presentationFile);
+        if (pages.empty() || !emf.open(QIODevice::WriteOnly) ||
+            emf.write(render::writeEmf(render::renderPage(*m_doc, *pages.front()).list)) < 0 ||
+            !emf.commit())
+            QFile::remove(m_presentationFile);
+    }
     QSaveFile f(filename);
     if (!f.open(QIODevice::WriteOnly) ||
         f.write(documentSaveText(*m_doc, QFileInfo(filename).absolutePath()).toUtf8()) < 0 ||

@@ -38,6 +38,8 @@
 #include "preferencesdialog.h"
 #include "propertyeditor.h"
 #include "reloaddialog.h"
+#include "render/emfwriter.h"
+#include "render/renderer.h"
 #include "render/style.h"
 #include "render/text.h"
 #include "settingicons.h"
@@ -157,6 +159,49 @@ private slots:
         // groups them)
         feusz::Preferences::instance().setValue(QStringLiteral("navtree_grouping"),
                                                 QStringLiteral("none"));
+    }
+
+    // (Feusz, for its OLE server) feusz --ole-presentation: before each
+    // save to the document, the first page as EMF, drawn as the window
+    // draws it (expressions evaluated); a save elsewhere leaves it
+    void olePresentation() {
+        QTemporaryDir dir;
+        const QString document = dir.filePath(QStringLiteral("plot.fsz"));
+        const QString emf = dir.filePath(QStringLiteral("plot.emf"));
+        const auto write = [](const QString& name, const QByteArray& text) {
+            QFile f(name);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        QVERIFY(write(document, "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                "Add('graph', name='graph1')\nTo('graph1')\n"
+                                "Add('xy', name='xy1', autoadd=False)\nTo('xy1')\n"
+                                "Set('xData', '[1, 2, 3]')\nSet('yData', '[2, 4, 8]')\n"));
+        MainWindow w;
+        w.setPresentationFile(document, emf);
+        QVERIFY(w.openFile(document, false));
+        QVERIFY(!QFile::exists(emf));
+        QVERIFY(w.saveFile(document));
+        QFile f(emf);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray drawn = f.readAll();
+        f.close();
+        QCOMPARE(drawn.mid(40, 4), QByteArray(" EMF"));
+        const auto* page = feusz::render::pages(*w.document()).front();
+        QCOMPARE(drawn,
+                 feusz::render::writeEmf(feusz::render::renderPage(*w.document(), *page).list));
+#ifdef FEUSZ_WITH_PYTHON
+        // (the expressions are evaluated: drawn otherwise without them)
+        feusz::ExpressionEvaluator* evaluator = feusz::expressionEvaluator();
+        feusz::setExpressionEvaluator(nullptr);
+        const QByteArray unevaluated =
+            feusz::render::writeEmf(feusz::render::renderPage(*w.document(), *page).list);
+        feusz::setExpressionEvaluator(evaluator);
+        QVERIFY(evaluator);
+        QVERIFY(drawn != unevaluated);
+#endif
+        QVERIFY(QFile::remove(emf));
+        QVERIFY(w.saveFile(dir.filePath(QStringLiteral("other.fsz"))));
+        QVERIFY(!QFile::exists(emf));
     }
 
     // Opening a command-line document must survive initial widget layout and

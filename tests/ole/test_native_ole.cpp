@@ -3,6 +3,7 @@
 // it, in this process: registration, storage, presentation, notices and
 // editing (by a stand-in editor: this program, started with --copy).
 #include "ole/nativeserver.h"
+#include "ole/oleplot.h"
 
 #include <QApplication>
 #include <QDataStream>
@@ -73,6 +74,32 @@ public:
 };
 
 namespace {
+// the EMF the object presents (IDataObject::GetData)
+QByteArray presentationOf(IOleObject* object) {
+    ComPtr<IDataObject> data;
+    if (FAILED(object->QueryInterface(IID_PPV_ARGS(&data))))
+        return {};
+    FORMATETC format{CF_ENHMETAFILE, nullptr, DVASPECT_CONTENT, -1, TYMED_ENHMF};
+    STGMEDIUM medium{};
+    if (FAILED(data->GetData(&format, &medium)))
+        return {};
+    QByteArray bytes(GetEnhMetaFileBits(medium.hEnhMetaFile, 0, nullptr), Qt::Uninitialized);
+    GetEnhMetaFileBits(medium.hEnhMetaFile, static_cast<UINT>(bytes.size()),
+                       reinterpret_cast<BYTE*>(bytes.data()));
+    ReleaseStgMedium(&medium);
+    return bytes;
+}
+
+// the plot in `file`, as this server draws it
+QByteArray drawnHere(const QString& file) {
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    feusz::ole::OlePlot plot;
+    plot.setDocument(QString::fromUtf8(f.readAll()));
+    return plot.enhancedMetafile();
+}
+
 ComPtr<IStorage> newStorage() {
     ComPtr<IStorage> storage;
     StgCreateDocfile(nullptr,
@@ -100,7 +127,18 @@ QMessageBox* closedWarning() {
     return nullptr;
 }
 
-// edits by the stand-in editor: after `delay` ms, `source` saved over the plot
+// The EMF of a plot of a 12 cm by 6 cm page with a label: a presentation
+// Feusz could have drawn (not the 10 cm by 5 cm plot this server draws)
+QByteArray editorsPresentation() {
+    feusz::ole::OlePlot plot;
+    plot.setDocument(QStringLiteral("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                    "Set('width', '12cm')\nSet('height', '6cm')\n"
+                                    "Add('label', name='label1')\nSet('label1/label', 'X')\n"));
+    return plot.enhancedMetafile();
+}
+
+// edits by the stand-in editor: after `delay` ms, `source` saved over the
+// plot (and `source`.emf, if there is one, over its presentation first)
 void useStandInEditor(const QString& source, int delay) {
     setEditor(QCoreApplication::applicationFilePath(),
               {QStringLiteral("--copy"), source, QString::number(delay)});
@@ -314,6 +352,7 @@ private slots:
         QCOMPARE(object->GetExtent(DVASPECT_CONTENT, &size), S_OK);
         QCOMPARE(size.cx, 10000);
         QCOMPARE(size.cy, 5000);
+        QCOMPARE(presentationOf(object.Get()), drawnHere(smallPlot(dir)));
         // (changed during the container's save, which still needs another)
         QCOMPARE(persist->SaveCompleted(nullptr), S_OK);
         QCOMPARE(persist->IsDirty(), S_OK);
@@ -322,6 +361,60 @@ private slots:
         object.Reset();
         persist.Reset();
         QCOMPARE(site.refs, 1UL);
+        setEditor({});
+    }
+
+    // (plan §7.5, option A) The editor's presentation: what the plot
+    // shows and keeps, at its size; Feusz' saves without one are drawn here
+    void editorsPresentationShown() {
+        QTemporaryDir dir;
+        const QString source = smallPlot(dir);
+        const QByteArray presentation = editorsPresentation();
+        QVERIFY(feusz::ole::isPresentableMetafile(presentation));
+        QFile emf(source + QStringLiteral(".emf"));
+        QVERIFY(emf.open(QIODevice::WriteOnly));
+        emf.write(presentation);
+        emf.close();
+        useStandInEditor(source, 0);
+        ComPtr<IOleObject> object;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
+        ComPtr<IPersistStorage> persist;
+        QCOMPARE(object.As(&persist), S_OK);
+        ComPtr<IStorage> storage = newStorage();
+        QCOMPARE(persist->InitNew(storage.Get()), S_OK);
+        Site site;
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        QTRY_COMPARE_WITH_TIMEOUT(site.hides, 1, 20000);
+        QCOMPARE(presentationOf(object.Get()), presentation);
+        SIZEL size{};
+        QCOMPARE(object->GetExtent(DVASPECT_CONTENT, &size), S_OK);
+        QCOMPARE(size.cx, 12000);
+        QCOMPARE(size.cy, 6000);
+        // kept in the container's storage
+        QCOMPARE(persist->Save(storage.Get(), TRUE), S_OK);
+        QCOMPARE(persist->SaveCompleted(nullptr), S_OK);
+        QCOMPARE(object->Close(OLECLOSE_NOSAVE), S_OK);
+        ComPtr<IOleObject> restored;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&restored)), S_OK);
+        ComPtr<IPersistStorage> other;
+        QCOMPARE(restored.As(&other), S_OK);
+        QCOMPARE(other->Load(storage.Get()), S_OK);
+        QCOMPARE(presentationOf(restored.Get()), presentation);
+        // one that cannot be presented is drawn here instead
+        ComPtr<IStream> stream;
+        QCOMPARE(storage->CreateStream(L"FeuszPresentation",
+                                       STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0,
+                                       &stream),
+                 S_OK);
+        QCOMPARE(stream->Write("bad", 3, nullptr), S_OK);
+        stream.Reset();
+        QCOMPARE(other->Load(storage.Get()), S_OK);
+        QCOMPARE(presentationOf(restored.Get()), drawnHere(smallPlot(dir)));
+        // a plot without one keeps none
+        QCOMPARE(other->Save(storage.Get(), TRUE), S_OK);
+        QCOMPARE(storage->OpenStream(L"FeuszPresentation", nullptr,
+                                     STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream),
+                 STG_E_FILENOTFOUND);
         setEditor({});
     }
 
@@ -394,12 +487,20 @@ private slots:
     }
 };
 int main(int argc, char** argv) {
-    // the stand-in editor: --copy <source> <delay ms> <document>
-    if (argc == 5 && QByteArray(argv[1]) == "--copy") {
+    // the stand-in editor: --copy <source> <delay ms> --ole-presentation
+    // <emf> <document>
+    if (argc == 7 && QByteArray(argv[1]) == "--copy" &&
+        QByteArray(argv[4]) == "--ole-presentation") {
         QThread::msleep(static_cast<unsigned long>(QByteArray(argv[3]).toInt()));
-        QFile::remove(QString::fromLocal8Bit(argv[4]));
-        return QFile::copy(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[4])) ? 0
-                                                                                             : 1;
+        const QString source = QString::fromLocal8Bit(argv[2]);
+        const QString emf = QString::fromLocal8Bit(argv[5]);
+        const QString document = QString::fromLocal8Bit(argv[6]);
+        if (QFile::exists(source + QStringLiteral(".emf"))) {
+            QFile::remove(emf);
+            QFile::copy(source + QStringLiteral(".emf"), emf);
+        }
+        QFile::remove(document);
+        return QFile::copy(source, document) ? 0 : 1;
     }
     QApplication app(argc, argv);
     TestNativeOle test;

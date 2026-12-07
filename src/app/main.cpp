@@ -26,6 +26,12 @@ int main(int argc, char** argv) {
     parser.addPositionalArgument(QStringLiteral("file"),
                                  QStringLiteral("Document to open (.fsz or .vsz)."),
                                  QStringLiteral("[file]"));
+    // (for Feusz' OLE server, which starts Feusz to edit a plot: see
+    // MainWindow::setPresentationFile)
+    QCommandLineOption presentation(QStringLiteral("ole-presentation"), QString(),
+                                    QStringLiteral("emf"));
+    presentation.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(presentation);
     parser.process(app);
 
     feusz::app::applyColorScheme();
@@ -38,6 +44,8 @@ int main(int argc, char** argv) {
         // pending layout was applied to deleted docks, crashing Feusz when
         // started with a document from the OLE server)
         const QString file = parser.positionalArguments().constFirst();
+        if (parser.isSet(presentation))
+            w.setPresentationFile(file, parser.value(presentation));
         QTimer::singleShot(0, &w, [&w, file] { w.openFile(file); });
     }
     // (in the background: the window does not wait for it)

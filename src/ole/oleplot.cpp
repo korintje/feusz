@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace feusz::ole {
 
@@ -38,8 +39,10 @@ OlePlot::OlePlot(QWidget* parent) : QWidget(parent), m_doc(std::make_unique<Docu
 
 OlePlot::~OlePlot() = default;
 
-void OlePlot::setDocument(const QString& text) {
+void OlePlot::setDocument(const QString& text, const QByteArray& presentation) {
     m_text = text.isEmpty() ? newPlotText() : text;
+    m_presentation =
+        !text.isEmpty() && isPresentableMetafile(presentation) ? presentation : QByteArray();
     const LoadResult r = loadCommandScript(*m_doc, m_text);
     m_error = r.ok ? QString() : r.error;
     update();
@@ -73,7 +76,22 @@ void OlePlot::paintPlot(QPainter& painter, const QRectF& area) const {
     painter.restore();
 }
 
+bool isPresentableMetafile(const QByteArray& bytes) {
+    // (EMR_HEADER: type 1, its size, the frames, " EMF" at 40, the file's
+    // size at 48)
+    if (bytes.size() < 88 || bytes.size() > 64 * 1024 * 1024)
+        return false;
+    const auto u32 = [&](int at) {
+        quint32 v = 0;
+        std::memcpy(&v, bytes.constData() + at, sizeof v);
+        return v;
+    };
+    return u32(0) == 1 && u32(40) == 0x464D4520 && u32(48) == quint32(bytes.size());
+}
+
 QByteArray OlePlot::enhancedMetafile() const {
+    if (!m_presentation.isEmpty())
+        return m_presentation;
     const std::vector<const Widget*> pages = render::pages(*m_doc);
     if (!m_error.isEmpty() || pages.empty())
         return {};
@@ -81,6 +99,12 @@ QByteArray OlePlot::enhancedMetafile() const {
 }
 
 QSize OlePlot::pageExtent() const {
+    if (!m_presentation.isEmpty()) {
+        // (the presentation's frame: rclFrame, inclusive, at 24)
+        qint32 frame[4];
+        std::memcpy(frame, m_presentation.constData() + 24, sizeof frame);
+        return {std::max(1, frame[2] - frame[0] + 1), std::max(1, frame[3] - frame[1] + 1)};
+    }
     const std::vector<const Widget*> pages = render::pages(*m_doc);
     if (!m_error.isEmpty() || pages.empty())
         return {10000, 7500};
@@ -116,9 +140,17 @@ QString OlePlot::edit(const QString& program) {
     m_watcher.removePaths(m_watcher.files() + m_watcher.directories());
     m_watcher.addPath(m_editing);
     m_watcher.addPath(m_dir->path());
+    QFile::remove(m_dir->filePath(QStringLiteral("plot.emf")));
     if (!program.isEmpty())
-        QProcess::startDetached(program, {m_editing});
+        QProcess::startDetached(program, editorArguments());
     return m_editing;
+}
+
+QStringList OlePlot::editorArguments() const {
+    if (m_editing.isEmpty())
+        return {};
+    return {QStringLiteral("--ole-presentation"), m_dir->filePath(QStringLiteral("plot.emf")),
+            m_editing};
 }
 
 void OlePlot::reloadEdited() {
@@ -135,9 +167,16 @@ void OlePlot::reloadEdited() {
             return;
         text = QString::fromUtf8(f.readAll());
     }
-    if (text.isEmpty() || text == m_text || !mayChangeDocument())
+    // (Feusz writes the presentation first; one it could not write is gone)
+    QByteArray presentation;
+    if (QFile f(m_dir->filePath(QStringLiteral("plot.emf"))); f.open(QIODevice::ReadOnly))
+        presentation = f.read(64 * 1024 * 1024 + 1);
+    if (!isPresentableMetafile(presentation))
+        presentation.clear();
+    if (text.isEmpty() || (text == m_text && presentation == m_presentation) ||
+        !mayChangeDocument())
         return;
-    setDocument(text);
+    setDocument(text, presentation);
     documentChanged();
     emit documentEdited();
 }

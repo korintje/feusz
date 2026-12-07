@@ -28,23 +28,37 @@ public:
     // the document as Feusz saves it; empty: a new plot (a page and a
     // graph)
     QString document() const { return m_text; }
-    void setDocument(const QString& text);
+    // (with `presentation`, the first page as drawn by the Feusz that saved
+    // the document, if it is an EMF: see presentation())
+    void setDocument(const QString& text, const QByteArray& presentation = {});
     // why the document could not be read, or empty
     QString error() const { return m_error; }
 
     // Writes the document to a file of its own and opens it in Feusz
-    // (`program`); saving it there changes this plot. Returns the file.
+    // (`program`, with editorArguments()); saving it there changes this
+    // plot. Returns the file.
     QString edit(const QString& program);
     // the file being edited, or empty
     QString editedFile() const { return m_editing; }
-    // Takes the edited file's text, as when Feusz saved it.
+    // What Feusz is started with to edit the plot: the file, and the EMF
+    // it writes the first page to before each save of it
+    // (--ole-presentation).
+    QStringList editorArguments() const;
+    // Takes the edited file's text and presentation, as when Feusz saved
+    // them.
     void reloadEdited();
 
     // Draws the first page, scaled to fit `area` and centred.
     void paintPlot(QPainter& painter, const QRectF& area) const;
     QSize sizeHint() const override;
-    // Vector presentation, shared with the clipboard/export EMF writer.
+    // The first page as EMF: the presentation if there is one, else drawn
+    // here (as Feusz exports it, but with no expressions evaluated: this
+    // program evaluates none)
     QByteArray enhancedMetafile() const;
+    // The first page as drawn by the Feusz that last saved the document,
+    // with its expressions evaluated as there (as the plan's option A,
+    // 2026-12-08), or empty
+    QByteArray presentation() const { return m_presentation; }
     // The first page's size in 1/100 mm (OLE's HIMETRIC): the EMF's frame,
     // and the object's size in its container (10 cm by 7.5 cm when the
     // plot has no page or cannot be read)
@@ -62,6 +76,7 @@ protected:
 
 private:
     QString m_text;
+    QByteArray m_presentation;
     QString m_error;
     std::unique_ptr<Document> m_doc;
     std::unique_ptr<QTemporaryDir> m_dir;
@@ -71,5 +86,10 @@ private:
 
 // the text of a new plot: a page with a graph
 QString newPlotText();
+
+// Whether `bytes` are an EMF that can be presented: its header (a
+// header record with the EMF signature, its size the data's) and at most
+// 64 MiB
+bool isPresentableMetafile(const QByteArray& bytes);
 
 } // namespace feusz::ole

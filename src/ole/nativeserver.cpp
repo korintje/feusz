@@ -22,6 +22,8 @@
 namespace feusz::ole {
 namespace {
 constexpr wchar_t streamName[] = L"FeuszDocument";
+// the first page as the editing Feusz drew it (EMF), if there is one
+constexpr wchar_t presentationStreamName[] = L"FeuszPresentation";
 constexpr auto classKey = "/CLSID/{070e864c-12a9-4515-838f-455fc402f887}";
 constexpr auto progId = "/Feusz.Plot.1";
 bool runningServer = false;
@@ -55,6 +57,40 @@ constexpr const char* legacyKeys[] = {
     "/Interface/{f199a596-9471-45c9-9794-3dc286de6dcf}",
     "/Interface/{31d4c07f-4fd0-4cba-90b4-521ad8477b6a}",
 };
+
+// A stream of `storage`, of at most maxDocumentBytes
+HRESULT readStream(IStorage* storage, const wchar_t* name, QByteArray& bytes) {
+    IStream* stream = nullptr;
+    HRESULT hr = storage->OpenStream(name, nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream);
+    if (FAILED(hr))
+        return hr;
+    STATSTG stat{};
+    hr = stream->Stat(&stat, STATFLAG_NONAME);
+    if (SUCCEEDED(hr) && stat.cbSize.QuadPart <= maxDocumentBytes) {
+        bytes.resize(static_cast<qsizetype>(stat.cbSize.QuadPart));
+        ULONG count = 0;
+        hr = stream->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &count);
+        if (SUCCEEDED(hr) && count != bytes.size())
+            hr = STG_E_READFAULT;
+    } else if (SUCCEEDED(hr))
+        hr = STG_E_INVALIDHEADER;
+    stream->Release();
+    return hr;
+}
+
+HRESULT writeStream(IStorage* storage, const wchar_t* name, const QByteArray& bytes) {
+    if (bytes.size() > maxDocumentBytes)
+        return STG_E_MEDIUMFULL;
+    IStream* stream = nullptr;
+    HRESULT hr =
+        storage->CreateStream(name, STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    if (FAILED(hr))
+        return hr;
+    ULONG count = 0;
+    hr = stream->Write(bytes.constData(), static_cast<ULONG>(bytes.size()), &count);
+    stream->Release();
+    return SUCCEEDED(hr) && count != bytes.size() ? STG_E_WRITEFAULT : hr;
+}
 
 template <typename T> void replace(T*& target, T* value) {
     if (value)
@@ -199,9 +235,9 @@ public:
         });
         if (editorProgram.isEmpty())
             editor->start(QDir(QCoreApplication::applicationDirPath()).filePath("feusz.exe"),
-                          {file});
+                          plot.editorArguments());
         else
-            editor->start(editorProgram, editorArguments + QStringList{file});
+            editor->start(editorProgram, editorArguments + plot.editorArguments());
         if (!editor->waitForStarted(5000)) {
             delete editor;
             editor = nullptr;
@@ -387,25 +423,11 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Load(IStorage* value) override {
+        trace(QStringLiteral("Load"));
         if (!value)
             return E_POINTER;
-        IStream* stream = nullptr;
-        HRESULT hr =
-            value->OpenStream(streamName, nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream);
-        if (FAILED(hr))
-            return hr;
-        STATSTG stat{};
-        hr = stream->Stat(&stat, STATFLAG_NONAME);
         QByteArray bytes;
-        if (SUCCEEDED(hr) && stat.cbSize.QuadPart <= maxDocumentBytes) {
-            bytes.resize(static_cast<qsizetype>(stat.cbSize.QuadPart));
-            ULONG count = 0;
-            hr = stream->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &count);
-            if (SUCCEEDED(hr) && count != bytes.size())
-                hr = STG_E_READFAULT;
-        } else if (SUCCEEDED(hr))
-            hr = STG_E_INVALIDHEADER;
-        stream->Release();
+        HRESULT hr = readStream(value, streamName, bytes);
         if (FAILED(hr))
             return hr;
         QDataStream input(bytes);
@@ -421,8 +443,14 @@ public:
         candidate.setDocument(text);
         if (!candidate.error().isEmpty())
             return STG_E_INVALIDHEADER;
+        // The presentation Feusz drew, if any (plots saved before there
+        // were presentations, or with one that cannot be presented, are
+        // drawn here)
+        QByteArray presentation;
+        if (FAILED(readStream(value, presentationStreamName, presentation)))
+            presentation.clear();
         // (the size saved is the page's: the document's own is used)
-        plot.setDocument(text);
+        plot.setDocument(text, presentation);
         replace(storage, value);
         ++revision;
         dirty = false;
@@ -430,6 +458,7 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Save(IStorage* value, BOOL) override {
+        trace(QStringLiteral("Save"));
         if (!value)
             return E_POINTER;
         QByteArray bytes;
@@ -438,18 +467,15 @@ public:
         const SIZEL size = extent();
         output << quint32(0x46535a31) << qint32(size.cx) << qint32(size.cy)
                << plot.document().toUtf8();
-        if (bytes.size() > maxDocumentBytes)
-            return STG_E_MEDIUMFULL;
-        IStream* stream = nullptr;
-        HRESULT hr = value->CreateStream(
-            streamName, STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
-        if (FAILED(hr))
-            return hr;
-        ULONG count = 0;
-        hr = stream->Write(bytes.constData(), static_cast<ULONG>(bytes.size()), &count);
-        stream->Release();
-        if (SUCCEEDED(hr) && count != bytes.size())
-            hr = STG_E_WRITEFAULT;
+        HRESULT hr = writeStream(value, streamName, bytes);
+        if (SUCCEEDED(hr)) {
+            const QByteArray presentation = plot.presentation();
+            if (!presentation.isEmpty())
+                hr = writeStream(value, presentationStreamName, presentation);
+            else if (const HRESULT gone = value->DestroyElement(presentationStreamName);
+                     FAILED(gone) && gone != STG_E_FILENOTFOUND)
+                hr = gone;
+        }
         if (SUCCEEDED(hr))
             hr = WriteClassStg(value, plotClassId);
         if (SUCCEEDED(hr))
