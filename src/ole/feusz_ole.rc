@@ -1,5 +1,0 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// A place for the type library: Qt's idc replaces this resource with the
-// one it makes after linking, so that registering finds it in the
-// executable (as ActiveQt's examples do).
-1 TYPELIB "feusz_ole.rc"

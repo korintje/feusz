@@ -11,7 +11,6 @@
 #include "core/document.h"
 
 #include <QFileSystemWatcher>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QWidget>
 
@@ -44,6 +43,8 @@ public:
     // Draws the first page, scaled to fit `area` and centred.
     void paintPlot(QPainter& painter, const QRectF& area) const;
     QSize sizeHint() const override;
+    // Vector presentation, shared with the clipboard/export EMF writer.
+    QByteArray enhancedMetafile() const;
 
 signals:
     void documentEdited();
@@ -51,8 +52,7 @@ signals:
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
-    // Asked before an edit changes the document; the ActiveX object asks
-    // its container (QAxBindable::requestPropertyChange).
+    // Hooks for hosts observing an edit made through the temporary file.
     virtual bool mayChangeDocument() { return true; }
     virtual void documentChanged() {}
 
@@ -67,12 +67,5 @@ private:
 
 // the text of a new plot: a page with a graph
 QString newPlotText();
-
-// After ActiveQt registers the class `clsid` ("{...}") in `settings` (the
-// registry's Classes): its name "Feusz Plot", and not marked as an ActiveX
-// control, since Insert > Object in Word and PowerPoint (OleUIInsertObject
-// without IOF_SHOWINSERTCONTROL) does not list controls; and with OLE's default
-// handler (InprocHandler32), which embedding needs
-void adjustRegistration(QSettings& settings, const QString& clsid);
 
 } // namespace feusz::ole

@@ -17,7 +17,7 @@ option(FEUSZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(FEUSZ_WITH_PYTHON "Embed CPython (needed for documents that are Python programs)" ON)
 option(FEUSZ_WITH_HDF5 "Read HDF5 files (Veusz ImportFileHDF5; needs the HDF5 C library)" ON)
 option(FEUSZ_BUILD_PYMODULE "Build the feusz Python package (import feusz)" ON)
-option(FEUSZ_BUILD_OLE "Build the OLE plot prototype (Windows, needs Qt ActiveQt)" OFF)
+option(FEUSZ_BUILD_OLE "Build the native OLE plot prototype (Windows)" OFF)
 
 # Minimum supported Qt (D10: CI and releases track the latest stable Qt)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
