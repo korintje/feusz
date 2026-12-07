@@ -27,8 +27,12 @@ QString widgetSaveText(const Widget& widget, bool saveAll = false);
 // The data part of a saved document: datasets, preserved statements,
 // dataset tags and custom definitions (Veusz saveToFile order).
 // Linked files are written relative to `saveDir`, the directory of the
-// saved file, if given.
-QString dataSaveText(const Document& doc, const QString& saveDir = {});
+// saved file, if given. With `LinkedData::Embedded`, the datasets read
+// from files are written as their values instead (Veusz returnCopy()),
+// so the text needs no file (plan §7.5: a plot copied to Word).
+enum class LinkedData { Linked, Embedded };
+QString dataSaveText(const Document& doc, const QString& saveDir = {},
+                     LinkedData linked = LinkedData::Linked);
 
 // Veusz Evaluate.saveCustomDefinitions(): AddCustom() commands for the
 // custom definitions (imports, definitions, colors, colormaps)
@@ -43,6 +47,7 @@ QString styleSheetFileText(const Document& doc);
 
 // Complete document file text. `generator` names the writing program in
 // the header comment.
-QString documentSaveText(const Document& doc, const QString& saveDir = {});
+QString documentSaveText(const Document& doc, const QString& saveDir = {},
+                         LinkedData linked = LinkedData::Linked);
 
 } // namespace feusz

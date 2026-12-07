@@ -1877,6 +1877,10 @@ private slots:
         QCOMPARE(list.ownerOf(3), QStringLiteral("/p/g/inner"));
         QCOMPARE(list.ownerOf(5), QStringLiteral("/p"));
         QCOMPARE(list.ownerOf(99), QString());
+        // (and those it was drawn in)
+        QCOMPARE(list.ownersOf(3), (QStringList{QStringLiteral("/p"), QStringLiteral("/p/g"),
+                                                QStringLiteral("/p/g/inner")}));
+        QCOMPARE(list.ownersOf(0), QStringList());
 
         // the last widget drawing there
         QCOMPARE(render::widgetAt(list, QPointF(30, 20), 1), QStringLiteral("/p/g"));
@@ -1895,6 +1899,29 @@ private slots:
         QVERIFY(g.contains(QRectF(20, 20, 60, 60)));
         QVERIFY(!g.contains(QPointF(85, 15)));
         QCOMPARE(render::drawnBounds(list, QStringLiteral("/q")), QRectF());
+        // as far as it shows: in its clip and on the page
+        {
+            DisplayList far(QSizeF(100, 100));
+            const OwnerScope o(far, QStringLiteral("/p/g"));
+            QPainterPath clip, huge;
+            clip.addRect(10, 20, 30, 40);
+            huge.addRect(-1e5, 30, 2e5, 1e5);
+            far.beginClip(clip);
+            far.fillPath(huge, Qt::red);
+            far.endClip();
+            huge.translate(1e5 + 90, 0);
+            far.fillPath(huge, Qt::red);
+            QCOMPARE(render::drawnBounds(far, QStringLiteral("/p/g")), QRectF(10, 30, 90, 70));
+            // with what it drew of another (a graph drawing its grid's axis)
+            {
+                const OwnerScope axis(far, QStringLiteral("/p/x"));
+                QPainterPath tick;
+                tick.addRect(5, 5, 2, 2);
+                far.fillPath(tick, Qt::red);
+            }
+            QCOMPARE(render::drawnBounds(far, QStringLiteral("/p/g")), QRectF(5, 5, 95, 95));
+            QCOMPARE(render::drawnBounds(far, QStringLiteral("/p/x")), QRectF(5, 5, 2, 2));
+        }
 
         // the renderer sets them: plotters, and axes drawn by their graph
         Document doc;

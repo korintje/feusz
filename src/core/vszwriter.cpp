@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/vszwriter.h"
 
+#include "core/datasetedit.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/expression.h"
@@ -87,7 +88,7 @@ QString widgetSaveText(const Widget& widget, bool saveAll) {
     return text;
 }
 
-QString documentSaveText(const Document& doc, const QString& saveDir) {
+QString documentSaveText(const Document& doc, const QString& saveDir, LinkedData linked) {
     QString text;
     // Veusz Document._writeFileHeader(); the version comment is informative.
     text += QStringLiteral("# Feusz saved document (version %1, Veusz %2 compatible)\n")
@@ -98,21 +99,25 @@ QString documentSaveText(const Document& doc, const QString& saveDir) {
     text += QStringLiteral("# Saved at %1\n\n")
                 .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
     text += QStringLiteral("SetCompatLevel(%1)\n").arg(doc.compatLevel());
-    text += dataSaveText(doc, saveDir);
+    text += dataSaveText(doc, saveDir, linked);
     text += widgetSaveText(*doc.root());
     return text;
 }
 
-QString dataSaveText(const Document& doc, const QString& saveDir) {
+QString dataSaveText(const Document& doc, const QString& saveDir, LinkedData linked) {
     // Veusz Document.saveToFile(): linked files, then datasets sorted by
     // name, dataset tags, then custom definitions.
     QString text;
     std::set<const LinkedFile*> savedLinks;
+    const bool embedded = linked == LinkedData::Embedded;
     for (const auto& [name, entry] : doc.datasets())
-        if (entry.link && savedLinks.insert(entry.link.get()).second)
+        if (entry.link && !embedded && savedLinks.insert(entry.link.get()).second)
             text += entry.link->saveText(saveDir);
     for (const auto& [name, entry] : doc.datasets())
-        if (!entry.link) {
+        if (entry.link && embedded) {
+            if (const auto values = datasetCopy(doc, name))
+                text += values->saveText(name);
+        } else if (!entry.link) {
             const auto* derived = dynamic_cast<const DerivedDataset*>(entry.dataset.get());
             text += derived ? derived->saveTextIn(doc, name) : entry.dataset->saveText(name);
         }
@@ -120,7 +125,8 @@ QString dataSaveText(const Document& doc, const QString& saveDir) {
     // Statements Feusz does not model are kept verbatim in their
     // original order; custom definitions go last as in Veusz.
     auto isCustom = [](const QString& s) {
-        return s.startsWith(QLatin1String("AddCustom")) || s.startsWith(QLatin1String("RemoveCustom"));
+        return s.startsWith(QLatin1String("AddCustom")) ||
+               s.startsWith(QLatin1String("RemoveCustom"));
     };
     auto emitStatement = [&text](const QString& stmt) {
         text += stmt;

@@ -201,10 +201,11 @@ QStringList widgetsAt(const DisplayList& list, QPointF point, double scale,
     return found;
 }
 
-QStringList widgetsWithin(const DisplayList& list, const QRectF& rect, const QString& parent) {
-    // each widget's drawing, with its children's, as far as it shows (in
-    // its clip and on the page)
-    std::map<QString, QRectF> bounds;
+namespace {
+
+// Each item of `list` with an owner, as far as it shows (in its clips and
+// on the page): fn(item, bounds)
+template <typename F> void forEachShown(const DisplayList& list, F&& fn) {
     std::vector<QRectF> clips{QRectF(QPointF(0, 0), list.pageSize())};
     const auto& items = list.items();
     for (size_t i = 0; i < items.size(); ++i) {
@@ -217,18 +218,25 @@ QStringList widgetsWithin(const DisplayList& list, const QRectF& rect, const QSt
                 clips.pop_back();
             continue;
         }
-        QString owner = list.ownerOf(i);
-        if (owner.isEmpty())
-            continue;
         const QRectF b = itemBounds(items[i]).intersected(clips.back());
-        if (b.isEmpty())
-            continue;
+        if (!b.isEmpty())
+            fn(i, b);
+    }
+}
+
+} // namespace
+
+QStringList widgetsWithin(const DisplayList& list, const QRectF& rect, const QString& parent) {
+    // each widget's drawing, with its children's, as far as it shows
+    std::map<QString, QRectF> bounds;
+    forEachShown(list, [&](size_t i, const QRectF& b) {
+        QString owner = list.ownerOf(i);
         while (!owner.isEmpty() && owner != QLatin1String("/")) {
             QRectF& r = bounds[owner];
             r = r.isNull() ? b : r.united(b);
             owner = owner.section(QLatin1Char('/'), 0, -2);
         }
-    }
+    });
     QStringList out;
     const QString below = parent == QLatin1String("/") ? parent : parent + QLatin1Char('/');
     for (const auto& [path, b] : bounds) {
@@ -248,12 +256,13 @@ QStringList widgetsWithin(const DisplayList& list, const QRectF& rect, const QSt
 QRectF drawnBounds(const DisplayList& list, const QString& path) {
     QRectF out;
     const QString prefix = path + QLatin1Char('/');
-    const auto& items = list.items();
-    for (size_t i = 0; i < items.size(); ++i) {
-        const QString owner = list.ownerOf(i);
-        if (owner == path || owner.startsWith(prefix))
-            out = out.united(itemBounds(items[i]));
-    }
+    forEachShown(list, [&](size_t i, const QRectF& b) {
+        const QStringList owners = list.ownersOf(i);
+        if (std::any_of(owners.begin(), owners.end(), [&](const QString& owner) {
+                return owner == path || owner.startsWith(prefix);
+            }))
+            out = out.united(b);
+    });
     return out;
 }
 

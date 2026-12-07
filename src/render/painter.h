@@ -42,8 +42,9 @@ QStringList widgetsAt(const DisplayList& list, QPointF point, double scale,
 // inside another one listed (plan §8.2: selecting by a rectangle)
 QStringList widgetsWithin(const DisplayList& list, const QRectF& rect, const QString& parent);
 
-// The box (in points) of what the widget at `path` and its children drew;
-// empty if they drew nothing.
+// The box (in points) of what the widget at `path` and its children drew
+// (with what they drew of others: a graph the axes of its grid), as far
+// as it shows (in its clips and on the page); empty if nothing.
 QRectF drawnBounds(const DisplayList& list, const QString& path);
 
 } // namespace feusz::render
