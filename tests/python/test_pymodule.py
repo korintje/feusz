@@ -59,6 +59,74 @@ class TestModule(unittest.TestCase):
             self.assertEqual(back.Get("/page1/graph1/function1/function"), "x**2")
             self.assertEqual(back.svg().count("<path"), doc.svg().count("<path"))
 
+    def test_export_pages(self):
+        doc = self.make()
+        doc.Add("page", widget="/")
+        with tempfile.TemporaryDirectory() as tmp:
+            # (Veusz Export: a list of pages; one file each with %PAGE%)
+            doc.Export(os.path.join(tmp, "p%PAGE%.png"), page=[0, 1], dpi=20)
+            self.assertEqual(sorted(os.listdir(tmp)), ["p1.png", "p2.png"])
+            doc.Export(os.path.join(tmp, "both.pdf"), page=[0, 1])
+            with open(os.path.join(tmp, "both.pdf"), "rb") as f:
+                pdf = f.read()
+            self.assertIn(b"/Count 2", pdf)
+            with self.assertRaises(NotImplementedError):
+                doc.Export(os.path.join(tmp, "x.svg"), svgtextastext=True)
+
+
+class TestEmbed(unittest.TestCase):
+    """Veusz' embedding interface (plan §5.5)."""
+
+    def test_embedded(self):
+        from feusz.embed import Embedded
+        g = Embedded("test", hidden=True)
+        g.To(g.Add("page"))
+        graph = g.Root.page1.Add("graph")
+        self.assertEqual(graph.path, "/page1/graph1")
+        graph.x.label.val = "Time"
+        self.assertEqual(g.Get("/page1/graph1/x/label"), "Time")
+        self.assertEqual(graph.x.label.val, "Time")
+        self.assertEqual(graph.widgettype, "graph")
+        self.assertIn("x", graph.childnames_widgets)
+        self.assertEqual([w.name for w in g.Root.WalkWidgets("axis")], ["x", "y"])
+        with self.assertRaises(AttributeError):
+            g.Root.page1.nothing
+        graph.Rename("plot")
+        self.assertEqual(g.Root.page1.childnames_widgets, ["plot"])
+        # a second view: the same document
+        second = g.StartSecondView()
+        self.assertEqual(second.Get("/page1/plot/x/label"), "Time")
+        g.Zoom(2)
+        g.WaitForClose()
+        self.assertEqual(g._apiVersion(), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            g.Export(os.path.join(tmp, "plot.svg"))
+            self.assertTrue(os.path.exists(os.path.join(tmp, "plot.svg")))
+
+    def test_window_warning(self):
+        import warnings
+        from feusz import embed
+        embed._warned_window = False
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            embed.Embedded()
+            embed.Embedded()
+        self.assertEqual(len(caught), 1)
+
+    def test_as_veusz(self):
+        import importlib.util
+        from feusz import embed
+        if importlib.util.find_spec("veusz") is not None:
+            self.assertFalse(embed.install_as_veusz())
+            return
+        try:
+            self.assertTrue(embed.install_as_veusz())
+            import veusz.embed
+            self.assertIs(veusz.embed.Embedded, embed.Embedded)
+        finally:
+            sys.modules.pop("veusz", None)
+            sys.modules.pop("veusz.embed", None)
+
 
 def _has_infix_qt():
     folder = os.path.dirname(feusz.__file__)

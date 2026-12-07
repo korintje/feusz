@@ -39,7 +39,7 @@ _plugins = os.path.join(os.path.dirname(__file__), "plugins")
 if os.path.isdir(_plugins):
     _core._add_library_path(_plugins)
 
-__all__ = ["Document"]
+__all__ = ["Document", "embed"]
 
 
 class Document:
@@ -60,10 +60,26 @@ class Document:
             return command
         raise AttributeError(name)
 
-    def Export(self, filename, page=0, dpi=100, antialias=True, backcolor="#ffffff00"):
-        """Write page `page` (from 0) to `filename`; the format follows its
-        extension (pdf, svg, emf, png, jpg, ...)."""
-        self._doc.export(os.fspath(filename), page, float(dpi), antialias, backcolor)
+    def Export(self, filename, color=True, page=0, dpi=100, antialias=True, quality=85,
+               backcolor="#ffffff00", pdfdpi=150, svgdpi=96, svgtextastext=False):
+        """Write page `page` (from 0), or the pages in a list, to
+        `filename`; the format follows its extension (pdf, svg, emf, png,
+        jpg, ...). Several pages go to one PDF file, or with %PAGE% (or
+        %PAGE00%, %PAGE000%, %PAGENAME%) in the name to one file each.
+
+        As Veusz' Export, except that `color`, `pdfdpi`, `svgdpi` and
+        `svgtextastext` are not supported yet: other values than these
+        defaults raise NotImplementedError."""
+        if not color or pdfdpi != 150 or svgdpi != 96 or svgtextastext:
+            raise NotImplementedError(
+                "Feusz does not export in grey, at other PDF or SVG resolutions, or SVG "
+                "text as text yet")
+        try:
+            pages = [int(p) for p in page]
+        except TypeError:
+            pages = [int(page)]
+        self._doc.export(os.fspath(filename), pages, float(dpi), bool(antialias), int(quality),
+                         backcolor)
 
     def Save(self, filename):
         """Save the document as a Veusz-compatible command script."""
@@ -86,3 +102,6 @@ class Document:
 
     def _repr_svg_(self):
         return self._doc.svg(0) if self._doc.page_count() else None
+
+
+from . import embed  # noqa: E402 (it uses Document)

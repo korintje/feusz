@@ -15,7 +15,10 @@ target_link_libraries(feusz_pymodule PRIVATE Feusz::render Feusz::python Qt6::Gu
 feusz_set_warnings(feusz_pymodule)
 
 # the package beside it; in a development build, where Qt's DLLs are
-configure_file(feusz/__init__.py "${CMAKE_BINARY_DIR}/python/feusz/__init__.py" COPYONLY)
+set(FEUSZ_PACKAGE_FILES feusz/__init__.py feusz/embed.py)
+foreach(f ${FEUSZ_PACKAGE_FILES})
+    configure_file(${f} "${CMAKE_BINARY_DIR}/python/${f}" COPYONLY)
+endforeach()
 if(WIN32)
     get_target_property(_qtcorefile Qt6::Core IMPORTED_LOCATION_RELEASE)
     if(NOT _qtcorefile)
@@ -65,7 +68,7 @@ if(SKBUILD)
     else()
         install(TARGETS feusz_pymodule LIBRARY DESTINATION feusz COMPONENT python)
     endif()
-    install(FILES feusz/__init__.py DESTINATION feusz COMPONENT python)
+    install(FILES ${FEUSZ_PACKAGE_FILES} DESTINATION feusz COMPONENT python)
     # Qt's plugins: drawing on a screen or none, and image formats
     foreach(plugin QWindowsIntegrationPlugin QCocoaIntegrationPlugin QXcbIntegrationPlugin
             QWaylandIntegrationPlugin QOffscreenIntegrationPlugin)
