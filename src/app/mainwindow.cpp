@@ -38,6 +38,7 @@
 #include "reloaddialog.h"
 #include "render/colormap.h"
 #include "render/emfwriter.h"
+#include "render/excerpt.h"
 #include "render/export.h"
 #include "render/fit.h"
 #include "render/style.h"
@@ -1856,16 +1857,15 @@ void MainWindow::copySelected() {
     if (widgets.empty())
         return;
     auto* mime = new QMimeData;
-    // For OLE containers (Word), a plot to embed, first, with its picture
-    // (plan §7.5 stage 3; a first version: the whole document, presented
-    // as its first page)
-    if (const std::vector<const Widget*> pages = render::pages(*m_doc); !pages.empty()) {
+    // For OLE containers (Word), first, the copied part as a plot to embed,
+    // with its picture (plan §7.5 stage 3): a page, or the part of one
+    // holding the widgets copied (none for widgets of several pages)
+    if (const auto excerpt = render::excerptDocument(*m_doc, widgets)) {
         registerOlePlotClipboardFormats();
         registerEmfClipboardFormat();
-        const QByteArray emf = render::writeEmf(render::renderPage(*m_doc, *pages.front()).list);
-        const QString dir =
-            m_filename.isEmpty() ? QDir::currentPath() : QFileInfo(m_filename).absolutePath();
-        addOlePlot(mime, documentSaveText(*m_doc, dir), emf);
+        const QByteArray emf =
+            render::writeEmf(render::renderPage(*excerpt, *render::pages(*excerpt).front()).list);
+        addOlePlot(mime, documentSaveText(*excerpt), emf);
         mime->setData(QStringLiteral("image/x-emf"), emf);
     }
     mime->setData(QLatin1String(kWidgetMimeType), widgetsMimeText(widgets).toUtf8());
