@@ -32,7 +32,11 @@ int main(int argc, char** argv) {
     feusz::app::MainWindow w;
     w.show();
     if (!parser.positionalArguments().isEmpty()) {
-        // Let initial widget layout finish before replacing its document.
+        // (once the event loop runs: the window's saved layout, restored
+        // above, is kept pending until it is first laid out, with pointers
+        // to the docks that opening a document deletes; opened now, the
+        // pending layout was applied to deleted docks, crashing Feusz when
+        // started with a document from the OLE server)
         const QString file = parser.positionalArguments().constFirst();
         QTimer::singleShot(0, &w, [&w, file] { w.openFile(file); });
     }
