@@ -84,11 +84,35 @@ Windows 専用の機能である（plan §7.5 段階 3）。
 
 - **並び順は効かない。** Word も PowerPoint も、コピー元が並べた形式の順を見ず、それぞれ独自の優先順位で貼る形式を選ぶ。`Embed Source` を先頭に置いても、Word は `PNG` があればそちらを貼る。
 - **Word の優先順位:** RTF > SVG・`PNG` > OLE オブジェクト > EMF・ビットマップ。
-  - Word が自分の埋め込みオブジェクトをコピーすると、RTF・PNG・`Embedded Object` などが載る。それでも Word に貼り戻すとオブジェクトになるのは、RTF の中にオブジェクトが入っているからである。
+  - Word が自分の埋め込みオブジェクトをコピーすると、RTF・PNG・`Embedded Object` などが載る（次節）。それでも Word に貼り戻すとオブジェクトになるのは、RTF の中にオブジェクトが入っているからである。
 - **PowerPoint の優先順位:** SVG > OLE オブジェクト > `PNG`。RTF があると、それをテキストとして貼る。
 - **Office が認識する名前:** Office が PNG・SVG と認識するのは `PNG` と `image/svg+xml` という名前だけである。
   - `image/png` は Office の「形式を選択して貼り付け」の一覧に出ない。
   - Office 以外の多くのアプリ（Qt アプリ、ブラウザなど）は `image/png` を読む。
+
+### Office 自身がコピーしたとき
+
+Feusz Plot オブジェクトを Word・PowerPoint に貼り、それを Word・PowerPoint 自身でコピーした。そのときのクリップボードの形式（`EnumClipboardFormats` の順、名前のない数字は標準形式）と、それを貼った結果を記す。測定の方法と環境は上と同じ。
+
+**Word でコピーしたとき**
+
+- 載った形式：`DataObject`, `Object Descriptor`, `Rich Text Format`, `HTML Format`, 14 (EMF), 3 (MFPICT), `PNG`, `JFIF`, `GIF`, `ActiveClipBoard`, 8 (DIB), 2 (BITMAP), `Embedded Object`, `Native`, `OwnerLink`, `Link Source`, `Link Source Descriptor`, `ObjectLink`, `Ole Private Data`, 17 (DIBV5)
+- `Embed Source` と SVG は載らない。
+- Word に貼るとオブジェクトになる（RTF に入ったオブジェクトによる）。
+- PowerPoint に貼ると OLE オブジェクトにならない（Shape.Type = 1）。
+
+**PowerPoint でコピーしたとき**
+
+- 載った形式：`DataObject`, `Preferred DropEffect`, `InShellDragLoop`, `Embedded Object`, `Native`, `OwnerLink`, `Object Descriptor`, `PowerPoint 12.0 Internal Theme`, `PowerPoint 12.0 Internal Color Scheme`, `PowerPoint 12.0 Internal Shapes`, `Web Custom Format0`, `Web Custom Format Map`, `application/x-moz-custom-clipdata`, 2 (BITMAP), 14 (EMF), 3 (MFPICT), `Ole Private Data`, 8 (DIB), 17 (DIBV5)
+- `PNG`・SVG・RTF・`Art::GVML ClipFormat` は載らない。
+- PowerPoint にも Word にも、オブジェクト（`Feusz.Plot.1`）として貼られる。
+
+**分かったこと**
+
+- Office 自身のコピーにも、「両方の Ctrl+V でオブジェクトになり、PNG と SVG も選べる」ものはない。
+  - Word のコピーは PowerPoint でオブジェクトにならず、SVG もない。
+  - PowerPoint のコピーは両方でオブジェクトになるが、PNG と SVG を載せない。結果は案 A とほぼ同じである。
+- PowerPoint は OLE オブジェクトのコピーに `Art::GVML ClipFormat`（図形のコピーに使う DrawingML の形式）を使わない。この形式に OLE オブジェクトを入れて両立させる経路は、手本がなく、形式も公開されていないので試さない。
 
 ## 4. 判断
 
@@ -104,6 +128,20 @@ Windows 専用の機能である（plan §7.5 段階 3）。
 - Word に PNG・SVG を選ばせるには、`PNG` か `image/svg+xml` が必要である。
 - ところが、それがあると Word の Ctrl+V は図になる。これを避けるには RTF が要る。
 - しかし RTF があると、PowerPoint の Ctrl+V はテキストボックスになる。また SVG があると、PowerPoint の Ctrl+V はグラフィックになる。
+- とくに PowerPoint では、「形式を選択して貼り付け」に SVG を出すには `image/svg+xml` を載せるしかない。載せれば、Ctrl+V は SVG を選ぶ。
+
+**この結論が言える範囲**
+
+- **仕様:** Windows のクリップボードの資料が述べるのは、「コピー元は良い形式から順に並べ、貼る側は使える最初の形式を選ぶ」という慣習だけである。強制力はない。Office がどの形式を優先するかを定めた公開仕様は見当たらない。
+- **言えること:** 「原理的に不可能」ではない。言えるのは、「この版の Office（16.0.20625.20174）では、公開された標準の形式の組み合わせでは実質的に両立しない」である。Office 自身のコピーにも両立する例はなかった（3 の「Office 自身がコピーしたとき」）。
+- **残る不確実性:**
+  - Office の版が変わると優先順位が変わりうる。
+  - Office 専用の非公開形式（`Ole Private Data`、`Art::GVML ClipFormat` など）を真似る経路は試していない。手本となる Office の実例がなく、動いても Office の更新で壊れうるので、採らない。
+
+**効果がないと判断して試さなかったこと**
+
+- **Qt ではなく自前の IDataObject を `OleSetClipboard` に渡す:** Qt も内部で IDataObject を `OleSetClipboard` に渡している。Embed Source（`TYMED_ISTORAGE`）や EMF（`TYMED_ENHMF`）の渡し方も既に適切である。Office は載っている形式で貼る形式を決めるので、形式一覧（`EnumFormatEtc`）とデータを返すかどうか（`QueryGetData`・`GetData`）を食い違わせない限り、結果は変わらない。食い違わせる方法は `OleFlushClipboard` の後（Feusz を閉じた後）に挙動が変わるので採らない。
+- **登録や表示キャッシュ（`MiscStatus`、`DataFormats\GetSet` など）を変える:** 実測で結果が変わったのは、載せる形式の組み合わせを変えたときだけだった。登録は、貼った後の表示と編集に効く。ただし、登録を変えながらの比較はしていない（未検証だが、関係は薄いと判断した）。
 
 **検討した案**
 
