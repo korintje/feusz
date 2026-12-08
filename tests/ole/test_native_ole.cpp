@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QImage>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -565,6 +566,35 @@ private slots:
         setEditor({});
     }
 
+    // A container ending while the plot is edited (it crashed, or was
+    // ended): let go of at once, and the link closed (Feusz tells the
+    // user), without waiting for COM to find the container gone
+    void containerEnded() {
+        QTemporaryDir dir;
+        useStandInEditor(smallPlot(dir), 5000);
+        QProcess container;
+        container.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--wait")});
+        QVERIFY(container.waitForStarted(5000));
+        setContainerProcess(DWORD(container.processId()));
+        ComPtr<IOleObject> object;
+        QCOMPARE(createPlotObject(IID_PPV_ARGS(&object)), S_OK);
+        Site site;
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr), S_OK);
+        setContainerProcess(0);
+        QTest::qWait(500);
+        QVERIFY(!QFile::exists(closedMarker(smallPlot(dir))));
+        container.kill();
+        QVERIFY(container.waitForFinished(5000));
+        // (well before the editor would save, 5 s on)
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(closedMarker(smallPlot(dir))), 3000);
+        QCOMPARE(object->DoVerb(OLEIVERB_PRIMARY, nullptr, &site, 0, nullptr, nullptr),
+                 OLE_E_NOTRUNNING);
+        QCOMPARE(site.saves, 0);
+        QCOMPARE(site.refs, 1UL);
+        object.Reset();
+        setEditor({});
+    }
+
     // A container done with the plot without closing it: its last strong
     // connection going (IExternalConnection) is taken as closing
     void releasedWhileEditing() {
@@ -644,6 +674,11 @@ int standIn(const QString& source, int delay, const QString& name, const QString
 } // namespace
 
 int main(int argc, char** argv) {
+    // (a stand-in container: a process to end)
+    if (argc == 2 && QByteArray(argv[1]) == "--wait") {
+        Sleep(60000);
+        return 0;
+    }
     if (argc == 8 && QByteArray(argv[1]) == "--copy" && QByteArray(argv[4]) == "--ole-edit" &&
         QByteArray(argv[6]) == "--ole-key") {
         QCoreApplication app(argc, argv);

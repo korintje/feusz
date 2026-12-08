@@ -7,7 +7,7 @@ target_include_directories(feusz_oleplot PUBLIC "${PROJECT_SOURCE_DIR}/src")
 feusz_set_warnings(feusz_oleplot)
 
 add_library(feusz_oleserver STATIC nativeserver.h nativeserver.cpp)
-target_link_libraries(feusz_oleserver PUBLIC Feusz::oleplot gdi32 shell32)
+target_link_libraries(feusz_oleserver PUBLIC Feusz::oleplot gdi32 shell32 rpcrt4)
 feusz_set_warnings(feusz_oleserver)
 # (a GUI program: no console window when OLE starts it)
 qt_add_executable(feusz_ole WIN32 main.cpp)
