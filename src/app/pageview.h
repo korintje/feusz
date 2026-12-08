@@ -78,6 +78,14 @@ public:
     void arrange(const QStringList& paths, Arrange how);
     // how many of `paths` can be moved on the page shown
     int movableCount(const QStringList& paths) const;
+    // (plan §8.2: PowerPoint's Ctrl+D and Ctrl+drag) copies of the widgets
+    // `paths` (but the root, and those inside another copied) added to
+    // their parents and moved by `by` (points; those that can be moved),
+    // as one step; their paths, also told by widgetsCreated()
+    QStringList duplicate(const QStringList& paths, QPointF by);
+    // (plan §8.2) the widgets Ctrl+A and Tab choose from: those a
+    // rectangle around the whole page selects, in drawing order
+    QStringList pageWidgets() const;
     // (points) the guides shown where a widget being dragged snapped
     const std::vector<QLineF>& snapGuides() const { return m_guides; }
     // Every widget drawn at `pos`, the one on top first (inside shapes
@@ -99,10 +107,17 @@ public:
     std::vector<QRectF> labelBoxes() const;
     const std::vector<render::AxisBox>& axisBoxes() const { return m_axes; }
     // Veusz ControlResizableBox: the boxes of the selected rects and
-    // ellipses' positions, as dragged so far; corners resize them (about
-    // their centres with Shift), edges move them, the handle on the top
-    // edge rotates them
+    // ellipses' positions, as dragged so far; corners resize them, edges
+    // move them, the handle above the top edge rotates them. As in
+    // PowerPoint (plan §8.2): dragged inside they move too, the handles
+    // at the edges' middles resize them one way; corners keep their
+    // proportions with Shift and resize about the centre with Ctrl, and
+    // the rotation goes in 15 degree steps with Shift
     std::vector<render::ShapeBox> shapeBoxes() const;
+    // (view coordinates) where the rotation handle of `s` is drawn:
+    // kRotatorPixels above its top edge's middle
+    QPointF rotatorPos(const render::ShapeBox& s) const;
+    static constexpr double kRotatorPixels = 20;
     // Veusz ControlKey: the selected key's box (points), as dragged so
     // far; dragged near a place keys are aligned to, it takes that place
     std::optional<QRectF> keyBox() const;
@@ -177,6 +192,8 @@ signals:
     void widgetClicked(const QString& path, Qt::KeyboardModifiers modifiers = {});
     // a rectangle dragged on the page (plan §8.2): the widgets within it
     void widgetsBanded(const QStringList& paths, Qt::KeyboardModifiers modifiers = {});
+    // widgets added by duplicate(): to be selected
+    void widgetsCreated(const QStringList& paths);
     void zoomChanged(double factor);
     // Veusz sigPointPicked: as text (Veusz slotUpdatePickerLabel())
     void pointPicked(const QString& text);
@@ -192,6 +209,9 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    // (plan §8.2) Tab and Shift+Tab choose the next and previous widget
+    // of the page, not the next control
+    bool focusNextPrevChild(bool next) override;
 
 private:
     void rebuild();
@@ -208,7 +228,10 @@ private:
     // m_shapes), 12 to move the key box `*item` (into m_keys), 13 to
     // move the line `*item` (into m_lines), 14 and 15 for its ends, 16
     // to 19 for the selected axis' handles 0 to 3, 20 for its line, 21 to
-    // 24 for the selected scene's rotation controls, or -1
+    // 24 for the selected scene's rotation controls, 25 to 28 for the
+    // middles of the shape box `*item`'s edges (top, right, bottom,
+    // left), or -1. (plan §8.2) Inside a selected shape (where it is the
+    // widget on top) is 10 too, with m_hitEdge -1
     int handleAt(QPointF pos, int* item = nullptr) const;
     // Veusz BoxShape.updateControlItem(): the shape as `moved`
     void applyShape(const render::ShapeBox& moved);
@@ -219,18 +242,27 @@ private:
     // (m_dragShape) and crop (m_cropValue)
     void cropDrag(QPointF p);
     // the space widget `path` takes on the page (its handles' boxes), if
-    // it can be moved; and moving it by `d` (points)
+    // it can be moved; and moving it by `d` (points), or (plan §8.2) a
+    // copy of it, `as`
     std::optional<QRectF> movableBounds(const QString& path) const;
-    void moveWidget(const QString& path, QPointF d);
+    void moveWidget(const QString& path, QPointF d, const QString& as = {});
+    // (plan §8.2) with Shift a move is kept across or down, whichever is
+    // the larger, and its snapping too
+    static QPointF constrained(QPointF d, Qt::KeyboardModifiers modifiers);
+    QPointF snapMove(const QRectF& moving, QPointF d, Qt::KeyboardModifiers modifiers);
+    // only the guides down the page (`vertical`), or across it, kept
+    void keepGuides(bool vertical);
     // plan §8.2: the other selected widgets moved with `path` (those that
     // can be moved, but not inside another one moved, nor around `path`)
     QStringList movedWith(const QString& path) const;
     // the widget being dragged (by its edge, its line or its box, not
-    // resized) and how far so far, if other selected ones move with it
+    // resized) and how far so far (moveDrag()), and if other selected
+    // ones move with it (groupMove())
     struct GroupMove {
         QString path;
         QPointF by;
     };
+    std::optional<GroupMove> moveDrag() const;
     std::optional<GroupMove> groupMove() const;
     // the widget being dragged (by any handle), else the current one
     QString draggedPath() const;
@@ -293,6 +325,8 @@ private:
     mutable int m_hitEdge = -1;
     int m_cropEdge = -1;
     double m_cropValue = 0;
+    // (plan §8.2) the button pressed inside a shape: let go there, a click
+    bool m_bodyPress = false;
     QPointF m_lastPos;            // (view) the mouse when last moved
     int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
     render::ShapeBox m_dragShape; // the shape so far

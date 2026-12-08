@@ -258,6 +258,7 @@ private:
     QAction* m_cut = nullptr;
     QAction* m_copy = nullptr;
     QAction* m_paste = nullptr;
+    QAction* m_duplicate = nullptr;
     QAction* m_moveUp = nullptr;
     QAction* m_moveDown = nullptr;
     QAction* m_show = nullptr;

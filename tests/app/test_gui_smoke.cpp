@@ -939,8 +939,8 @@ private slots:
             return v.typeId() == QMetaType::QVariantList ? v.toList()[0].toDouble() : v.toDouble();
         };
         // the left edge 1cm in: a quarter of the picture cut, the box 3cm
-        // wide, its right edge staying
-        const QPointF from = (box.corner(0) + box.corner(2)) / 2;
+        // wide, its right edge staying (not at its middle, which resizes)
+        const QPointF from = (3 * box.corner(0) + box.corner(2)) / 4;
         const QPointF to = from + QPointF(cm, 0);
         QTest::mousePress(view, Qt::LeftButton, Qt::ControlModifier, view->viewPos(from).toPoint());
         QMouseEvent move(QEvent::MouseMove, view->viewPos(to), view->mapToGlobal(view->viewPos(to)),
@@ -1002,8 +1002,8 @@ private slots:
                 box = b;
         QVERIFY(!box.path.isEmpty());
         const double cm = 72 / 2.54;
-        // (the left edge: the top edge's middle rotates)
-        const QPointF from = (box.corner(0) + box.corner(2)) / 2;
+        // (the left edge, not at its middle, which resizes)
+        const QPointF from = (3 * box.corner(0) + box.corner(2)) / 4;
         const QPointF to = from + QPointF(0, cm);
         QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, view->viewPos(from).toPoint());
         QMouseEvent move(QEvent::MouseMove, view->viewPos(to), view->mapToGlobal(view->viewPos(to)),
@@ -1031,6 +1031,157 @@ private slots:
         QTRY_VERIFY(xPos(box.path) > x1);
         QVERIFY(std::abs((xPos(current) - x2) - (xPos(box.path) - x1)) < 1e-9);
         QCOMPARE(w.document()->undoDescription(), QStringLiteral("move widgets"));
+    }
+
+    // plan §8.2: shapes handled as in PowerPoint: dragged from inside (and
+    // chosen so if not yet), resized by their edges' middles, corners
+    // keeping proportions with Shift and resizing about the centre with
+    // Ctrl, moves kept across or down with Shift, rotated in 15 degree
+    // steps with Shift, copied when let go with Ctrl or by Ctrl+D; Esc,
+    // Ctrl+A and Tab choose
+    void powerPointHandling() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Remove(QStringLiteral("graph1"));
+        ci.Set(QStringLiteral("width"), QStringLiteral("10cm"));
+        ci.Set(QStringLiteral("height"), QStringLiteral("10cm"));
+        for (const char* name : {"rect1", "rect2"}) {
+            ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QLatin1String(name)}});
+            const QString r = QLatin1String(name) + QLatin1Char('/');
+            ci.Set(r + QStringLiteral("xPos"), QVariantList{name[4] == '1' ? 0.3 : 0.7});
+            ci.Set(r + QStringLiteral("yPos"), QVariantList{0.5});
+            ci.Set(r + QStringLiteral("width"), QVariantList{0.2});
+            ci.Set(r + QStringLiteral("height"), QVariantList{0.2});
+        }
+        const QString rect1 = QStringLiteral("/page1/rect1"), rect2 = QStringLiteral("/page1/rect2");
+        auto* view = w.findChild<PageView*>();
+        w.selectWidget(rect1, QStringLiteral("new"));
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(1));
+        const double cm = 72 / 2.54;
+        const auto get = [&](const QString& path, const char* name) {
+            const QVariant v = ci.Get(path + QLatin1Char('/') + QLatin1String(name));
+            return v.typeId() == QMetaType::QVariantList ? v.toList()[0].toDouble() : v.toDouble();
+        };
+        const auto box = [&](const QString& path) {
+            for (const feusz::render::ShapeBox& b : view->shapeBoxes())
+                if (b.path == path)
+                    return b;
+            return feusz::render::ShapeBox();
+        };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(view, Qt::LeftButton, mods, view->viewPos(from).toPoint());
+            QMouseEvent move(QEvent::MouseMove, view->viewPos(to),
+                             view->mapToGlobal(view->viewPos(to)), Qt::NoButton, Qt::LeftButton,
+                             mods);
+            QApplication::sendEvent(view, &move);
+            QTest::mouseRelease(view, Qt::LeftButton, mods, view->viewPos(to).toPoint());
+        };
+        const auto near = [](double v, double expected) { return std::abs(v - expected) < 0.005; };
+        auto* doc = w.document();
+
+        // inside, not moved: a click (nothing changes)
+        const feusz::render::ShapeBox b1 = box(rect1);
+        drag(b1.center, b1.center);
+        QCOMPARE(get(rect1, "yPos"), 0.5);
+        QCOMPARE(view->selectedPath(), rect1);
+        // dragged from inside: moved (Veusz moves shapes by their edges only)
+        drag(b1.center, b1.center + QPointF(0, cm));
+        QTRY_VERIFY(get(rect1, "yPos") != 0.5);
+        QVERIFY(near(get(rect1, "yPos"), 0.4));
+        doc->undo();
+        // with Shift, across only
+        drag(b1.center, b1.center + QPointF(cm, 0.3 * cm), Qt::ShiftModifier);
+        QTRY_VERIFY(get(rect1, "xPos") != 0.3);
+        QVERIFY(near(get(rect1, "xPos"), 0.4));
+        QCOMPARE(get(rect1, "yPos"), 0.5);
+        doc->undo();
+
+        // a shape not selected, dragged from inside: chosen and moved
+        QTRY_COMPARE(get(rect1, "xPos"), 0.3);
+        const QPointF c2(7 * cm, 5 * cm);
+        drag(c2, c2 + QPointF(0, -cm));
+        QCOMPARE(view->selectedPath(), rect2);
+        QVERIFY(!view->isSelected(rect1));
+        QTRY_VERIFY(get(rect2, "yPos") != 0.5);
+        QVERIFY(near(get(rect2, "yPos"), 0.6));
+        doc->undo();
+        QTRY_COMPARE(get(rect2, "yPos"), 0.5);
+
+        // the right edge's middle: wider only, the left edge staying
+        feusz::render::ShapeBox b2 = box(rect2);
+        drag(b2.edgeMiddle(1), b2.edgeMiddle(1) + QPointF(cm, 0.5 * cm));
+        QTRY_VERIFY(get(rect2, "width") != 0.2);
+        QVERIFY(near(get(rect2, "width"), 0.3));
+        QVERIFY(near(get(rect2, "xPos"), 0.75));
+        QCOMPARE(get(rect2, "height"), 0.2);
+        doc->undo();
+        // a corner with Shift: its proportions kept
+        QTRY_COMPARE(get(rect2, "width"), 0.2);
+        b2 = box(rect2);
+        drag(b2.corner(3), b2.corner(3) + QPointF(cm, 0), Qt::ShiftModifier);
+        QTRY_VERIFY(get(rect2, "width") != 0.2);
+        QVERIFY(near(get(rect2, "width"), 0.3));
+        QVERIFY(near(get(rect2, "height"), 0.3));
+        doc->undo();
+        // ... with Ctrl, about the centre
+        QTRY_COMPARE(get(rect2, "width"), 0.2);
+        b2 = box(rect2);
+        drag(b2.corner(3), b2.corner(3) + QPointF(cm, cm), Qt::ControlModifier);
+        QTRY_VERIFY(get(rect2, "width") != 0.2);
+        QVERIFY(near(get(rect2, "width"), 0.4));
+        QCOMPARE(get(rect2, "xPos"), 0.7);
+        doc->undo();
+        // the rotator, with Shift: to 15 degrees (81.5 to 75)
+        QTRY_COMPARE(get(rect2, "width"), 0.2);
+        b2 = box(rect2);
+        drag(view->pagePos(view->rotatorPos(b2)), b2.center + QPointF(2 * cm, -0.3 * cm),
+             Qt::ShiftModifier);
+        QTRY_VERIFY(get(rect2, "rotate") != 0);
+        QCOMPARE(get(rect2, "rotate"), 75.0);
+        doc->undo();
+
+        // let go with Ctrl: a copy moved, chosen; the shape staying
+        QTRY_COMPARE(get(rect2, "rotate"), 0.0);
+        b2 = box(rect2);
+        drag(b2.center, b2.center + QPointF(0, 2 * cm), Qt::ControlModifier);
+        QTRY_VERIFY(view->selectedPath() != rect2);
+        const QString copy = view->selectedPath();
+        QVERIFY(copy.startsWith(QLatin1String("/page1/rect")));
+        QVERIFY(near(get(copy, "yPos"), 0.3));
+        QVERIFY(near(get(copy, "xPos"), 0.7));
+        QCOMPARE(get(rect2, "yPos"), 0.5);
+        QCOMPARE(doc->undoDescription(), QStringLiteral("duplicate widget"));
+        doc->undo();
+        // Ctrl+D: beside it
+        w.selectWidget(rect1, QStringLiteral("new"));
+        auto* duplicate = w.findChild<QAction*>(QStringLiteral("EditDuplicate"));
+        QVERIFY(duplicate && duplicate->isEnabled());
+        duplicate->trigger();
+        QTRY_VERIFY(view->selectedPath() != rect1);
+        QVERIFY(near(get(view->selectedPath(), "xPos"), 0.325));
+        QVERIFY(near(get(view->selectedPath(), "yPos"), 0.475));
+        doc->undo();
+
+        // Esc: the page; Ctrl+A: all on it; Tab: one after another
+        w.selectWidget(rect1, QStringLiteral("new"));
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_Escape);
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1"));
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(view->isSelected(rect1));
+        QVERIFY(view->isSelected(rect2));
+        QTest::keyClick(view, Qt::Key_Escape);
+        QTest::keyClick(view, Qt::Key_Tab);
+        QCOMPARE(view->selectedPath(), rect1);
+        QTest::keyClick(view, Qt::Key_Tab);
+        QCOMPARE(view->selectedPath(), rect2);
+        QTest::keyClick(view, Qt::Key_Tab, Qt::ShiftModifier);
+        QCOMPARE(view->selectedPath(), rect1);
+        QVERIFY(view->hasFocus());
     }
 
     // plan §8.2: a widget dragged near the page's or another widget's edge
@@ -1062,7 +1213,7 @@ private slots:
         // the left edge (moving it) 1cm and 3 pixels right: its left edge
         // snaps to the page's middle, a guide shown meanwhile
         const auto drag = [&](Qt::KeyboardModifiers mods, QPointF by = {}) {
-            const QPointF from = (box.corner(0) + box.corner(2)) / 2;
+            const QPointF from = (3 * box.corner(0) + box.corner(2)) / 4;
             const QPointF to = from + (by.isNull() ? QPointF(cm + 3 * pixel, 0) : by);
             QTest::mousePress(view, Qt::LeftButton, mods, view->viewPos(from).toPoint());
             QMouseEvent move(QEvent::MouseMove, view->viewPos(to),
@@ -1213,8 +1364,8 @@ private slots:
         undo->trigger();
         QTRY_COMPARE(value(QStringLiteral("width")), QStringLiteral("0.2"));
 
-        // the left edge, 1cm right: moved
-        const QPointF left = (box.corner(0) + box.corner(2)) / 2;
+        // the left edge, 1cm right: moved (not at its middle, which resizes)
+        const QPointF left = (3 * box.corner(0) + box.corner(2)) / 4;
         drag(left, left + QPointF(cm, 0));
         QTRY_VERIFY(near("xPos", 0.6));
         QVERIFY(near("yPos", 0.5));
@@ -1225,7 +1376,7 @@ private slots:
         // the rotator, to the right of the centre: a quarter turn
         // (the angle is not rounded: within the half pixel of the mouse's
         // position, whatever the view's scale)
-        drag(box.rotator(), box.center + QPointF(2 * cm, 0));
+        drag(view->pagePos(view->rotatorPos(box)), box.center + QPointF(2 * cm, 0));
         QTRY_VERIFY(value(QStringLiteral("rotate")) != QStringLiteral("0"));
         QVERIFY2(std::abs(value(QStringLiteral("rotate")).toDouble() - 90) < 0.5,
                  qPrintable(value(QStringLiteral("rotate"))));

@@ -405,7 +405,7 @@ void MainWindow::createDocks() {
         menu.addSeparator();
         menu.addActions({m_cut, m_copy});
         menu.addAction(findChild<QAction*>(QStringLiteral("EditCopyAsImage")));
-        menu.addActions({m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
+        menu.addActions({m_paste, m_duplicate, m_moveUp, m_moveDown, m_delete, m_rename});
         menu.addSeparator();
         menu.addActions({m_show, m_hide});
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
@@ -589,6 +589,12 @@ void MainWindow::createActions() {
     copyImage->setObjectName(QStringLiteral("EditCopyAsImage"));
     m_paste = edit->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::pasteWidgets);
     m_paste->setStatusTip(tr("Paste widget from the clipboard"));
+    // (plan §8.2, as PowerPoint's Ctrl+D) copies beside them, as one step
+    m_duplicate = edit->addAction(tr("D&uplicate"), QKeySequence(tr("Ctrl+D")), this, [this] {
+        constexpr double offset = 0.25 * 72 / 2.54; // (points: 0.25 cm)
+        m_pageView->duplicate(m_selectedPaths, QPointF(offset, offset));
+    });
+    m_duplicate->setStatusTip(tr("Duplicate the selected widgets, a little down and right"));
     edit->addSeparator();
     m_moveUp = edit->addAction(tr("Move &up"), QKeySequence(tr("Ctrl+Shift+PgUp")), this,
                                [this] { moveSelected(-1); });
@@ -649,9 +655,11 @@ void MainWindow::createActions() {
     connect(select, &QMenu::aboutToShow, this, [this, select] { updateSelectMenu(select); });
     // (named in English: their texts are translated)
     const std::pair<QAction*, const char*> editNames[] = {
-        {m_cut, "EditCut"},       {m_copy, "EditCopy"},         {m_paste, "EditPaste"},
-        {m_moveUp, "EditMoveup"}, {m_moveDown, "EditMovedown"}, {m_delete, "EditDelete"},
-        {m_rename, "EditRename"}, {m_show, "EditShow"},         {m_hide, "EditHide"}};
+        {m_cut, "EditCut"},       {m_copy, "EditCopy"},
+        {m_paste, "EditPaste"},   {m_duplicate, "EditDuplicate"},
+        {m_moveUp, "EditMoveup"}, {m_moveDown, "EditMovedown"},
+        {m_delete, "EditDelete"}, {m_rename, "EditRename"},
+        {m_show, "EditShow"},     {m_hide, "EditHide"}};
     for (const auto& [a, name] : editNames)
         a->setObjectName(QLatin1String(name));
     edit->addSeparator();
@@ -1009,6 +1017,11 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
                     selectWidget(paths[i],
                                  add || i > 0 ? QStringLiteral("add") : QStringLiteral("new"));
             });
+    connect(m_pageView, &PageView::widgetsCreated, this, [this](const QStringList& paths) {
+        // (the copies made chosen instead)
+        for (qsizetype i = 0; i < paths.size(); ++i)
+            selectWidget(paths[i], i > 0 ? QStringLiteral("add") : QStringLiteral("new"));
+    });
     connect(m_pageView, &PageView::pointPicked, this, &MainWindow::showPicked);
     connect(m_pageView, &PageView::axisValuesChanged, this, [this](const QString& text) {
         m_axisValuesLabel->setText(text.isEmpty() ? tr("No position") : text);
@@ -2176,7 +2189,7 @@ void MainWindow::updateActions() {
     const bool notRoot =
         !selected.empty() &&
         std::none_of(selected.begin(), selected.end(), [](const Widget* s) { return s->isRoot(); });
-    for (QAction* a : {m_cut, m_copy, m_moveUp, m_moveDown, m_delete, m_rename})
+    for (QAction* a : {m_cut, m_copy, m_duplicate, m_moveUp, m_moveDown, m_delete, m_rename})
         a->setEnabled(notRoot);
     bool anyHidden = false, anyShown = false;
     for (const Widget* s : selected)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "pageview.h"
 
+#include "core/clipboard.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/operations.h"
@@ -57,6 +58,17 @@ PageView::PageView(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
 
 namespace {
 constexpr double kMargin = 24.0; // around the page, in view pixels
+// handleAt()'s numbers: a scene's rotation controls; a shape's corners,
+// edges, rotator and edges' middles
+bool sceneHandle(int h) {
+    return h >= 21 && h <= 24;
+}
+bool edgeHandle(int h) {
+    return h >= 25 && h <= 28;
+}
+bool shapeHandle(int h) {
+    return (h >= 6 && h <= 11) || edgeHandle(h);
+}
 } // namespace
 
 QAbstractScrollArea* PageView::scrollArea() const {
@@ -315,8 +327,9 @@ std::vector<render::ShapeBox> PageView::shapeBoxes() const {
     std::vector<render::ShapeBox> out;
     for (size_t i = 0; i < m_shapes.size(); ++i)
         if (isSelected(m_shapes[i].path)) {
-            render::ShapeBox s = m_drag >= 6 && m_dragItem == int(i) ? m_dragShape : m_shapes[i];
-            if (with.contains(s.path) && !(m_drag >= 6 && m_dragItem == int(i)))
+            const bool dragged = shapeHandle(m_drag) && m_dragItem == int(i);
+            render::ShapeBox s = dragged ? m_dragShape : m_shapes[i];
+            if (with.contains(s.path) && !dragged)
                 s.center += g->by;
             out.push_back(s);
         }
@@ -425,7 +438,7 @@ void PageView::zoomScene(double factor) {
 }
 
 std::optional<render::SceneBox> PageView::sceneBox() const {
-    if (m_drag >= 21)
+    if (sceneHandle(m_drag))
         return m_dragScene;
     if (const render::SceneBox* s = selectedScene())
         return *s;
@@ -477,10 +490,11 @@ double distanceToSegment(QPointF p, QPointF a, QPointF b) {
 
 int PageView::handleAt(QPointF pos, int* item) const {
     constexpr double near = 5; // view pixels
-    const auto at = [&](QPointF point) {
-        const QPointF d = viewPos(point) - pos;
+    const auto atView = [&](QPointF view) {
+        const QPointF d = view - pos;
         return std::abs(d.x()) <= near && std::abs(d.y()) <= near;
     };
+    const auto at = [&](QPointF point) { return atView(viewPos(point)); };
     // a scene's rotation controls (above its margin box's corner)
     if (selectedScene() && m_hasPage)
         for (int i = 0; i < 4; ++i)
@@ -529,11 +543,14 @@ int PageView::handleAt(QPointF pos, int* item) const {
         if (!isSelected(s.path) || !m_hasPage)
             continue;
         int h = -1;
-        if (at(s.rotator()))
+        if (atView(rotatorPos(s)))
             h = 11;
         for (int c = 0; c < 4 && h < 0; ++c)
             if (at(s.corner(c)))
                 h = 6 + c;
+        for (int e = 0; e < 4 && h < 0; ++e)
+            if (at(s.edgeMiddle(e)))
+                h = 25 + e;
         static const int edges[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};
         for (int e = 0; e < 4; ++e)
             if (h < 0 && distanceToSegment(pos, viewPos(s.corner(edges[e][0])),
@@ -560,6 +577,29 @@ int PageView::handleAt(QPointF pos, int* item) const {
             if (item)
                 *item = int(i);
             return 5;
+        }
+    }
+    // (plan §8.2, as PowerPoint) inside a selected shape, where it is the
+    // widget on top: moved as by its edges
+    if (m_hasPage) {
+        QString top;
+        bool looked = false;
+        for (size_t i = m_shapes.size(); i-- > 0;) {
+            const render::ShapeBox& s = m_shapes[i];
+            if (!isSelected(s.path))
+                continue;
+            const QPolygonF outline{viewPos(s.corner(0)), viewPos(s.corner(1)),
+                                    viewPos(s.corner(3)), viewPos(s.corner(2))};
+            if (!outline.containsPoint(pos, Qt::OddEvenFill))
+                continue;
+            if (!std::exchange(looked, true))
+                top = widgetAtPos(pos);
+            if (top != s.path)
+                continue;
+            if (item)
+                *item = int(i);
+            m_hitEdge = -1;
+            return 10;
         }
     }
     const render::MarginBox* b = selectedBox();
@@ -601,8 +641,28 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         return;
     }
     int item = -1;
-    if (const int h = handleAt(event->position(), &item); h >= 0) {
+    int h = handleAt(event->position(), &item);
+    // (inside a shape with Alt: the widget below chosen, as elsewhere)
+    if (h == 10 && m_hitEdge < 0 && (event->modifiers() & Qt::AltModifier))
+        h = -1;
+    if (h < 0 && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) {
+        // (plan §8.2, as PowerPoint) pressed on a shape, line, label or key
+        // not selected: chosen at once (added with Shift) and dragged
+        const QString top = widgetAtPos(event->position());
+        const auto has = [&top](const auto& items) {
+            return std::any_of(items.begin(), items.end(),
+                               [&top](const auto& b) { return b.path == top; });
+        };
+        if (!top.isEmpty() && !isSelected(top) &&
+            (has(m_shapes) || has(m_lines) || has(m_labels) || has(m_keys))) {
+            emit widgetClicked(top, event->modifiers() & Qt::ShiftModifier);
+            h = handleAt(event->position(), &item);
+        }
+    }
+    if (h >= 0) {
         m_drag = h;
+        m_bodyPress = h == 10 && m_hitEdge < 0;
+        m_pressPos = event->position();
         m_dragItem = item;
         m_dragStart = pagePos(event->position());
         m_lastPos = event->position();
@@ -610,21 +670,21 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_scenePan = m_sceneInterior && (event->modifiers() & Qt::ShiftModifier);
         m_panBy = QPointF();
         m_clickModifiers = event->modifiers();
-        if (h >= 21)
+        if (sceneHandle(h))
             m_dragScene = *selectedScene();
-        else if (h >= 16)
+        else if (h >= 16 && h <= 20)
             m_dragAxis = *selectedAxis();
-        else if (h >= 13)
+        else if (h >= 13 && h <= 15)
             m_dragLine = m_lines[size_t(item)];
         else if (h == 12)
             m_dragBox = m_keys[size_t(item)].bounds;
-        else if (h >= 6)
+        else if (shapeHandle(h))
             m_dragShape = m_shapes[size_t(item)];
         else
             m_dragBox = h == 5 ? m_labels[size_t(item)].bounds : selectedBox()->bounds;
         // (plan §8.2) a picture's edge with Ctrl: cropped there
         m_cropEdge = -1;
-        if (h == 10 && (event->modifiers() & Qt::ControlModifier)) {
+        if (h == 10 && m_hitEdge >= 0 && (event->modifiers() & Qt::ControlModifier)) {
             try {
                 const Widget* w = m_doc->resolveWidget(nullptr, m_dragShape.path);
                 if (w->typeName() == QLatin1String("imagefile") ||
@@ -715,7 +775,20 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_drag >= 21 && m_scenePan) {
+    if (m_drag == 4 || m_drag == 5 || m_drag == 12 || m_drag == 13 ||
+        (m_drag == 10 && m_cropEdge < 0)) {
+        if (m_bodyPress) {
+            // (a click until it moves as far as a drag starts)
+            if ((event->position() - m_pressPos).manhattanLength() <
+                QApplication::startDragDistance())
+                return;
+            m_bodyPress = false;
+        }
+        // (plan §8.2) let go with Ctrl, a copy is moved instead
+        setCursor(event->modifiers() & Qt::ControlModifier ? Qt::DragCopyCursor
+                                                           : Qt::SizeAllCursor);
+    }
+    if (sceneHandle(m_drag) && m_scenePan) {
         // (its box drawn where the scene goes)
         const QPointF d = pagePos(event->position()) - m_dragStart - m_panBy;
         m_panBy += d;
@@ -724,14 +797,14 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_drag >= 21) {
+    if (sceneHandle(m_drag)) {
         m_dragScene.rotate(event->position() - m_lastPos, m_drag - 21,
                            event->modifiers() & Qt::ControlModifier);
         m_lastPos = event->position();
         update();
         return;
     }
-    if (m_drag >= 16) {
+    if (m_drag >= 16 && m_drag <= 20) {
         // (from the axis as it was, each time)
         const render::AxisBox& a = *selectedAxis();
         const QPointF d = pagePos(event->position()) - m_dragStart;
@@ -745,15 +818,27 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_drag >= 13) {
+    if (m_drag >= 13 && m_drag <= 15) {
         const render::LineBox& l = m_lines[size_t(m_dragItem)];
         QPointF d = pagePos(event->position()) - m_dragStart;
         // (snapped: the line moved, or the end dragged)
-        if (m_drag == 13)
-            d += snapOffset(QRectF(l.p1, l.p2).normalized().translated(d), event->modifiers());
-        else
-            d = snapPoint((m_drag == 14 ? l.p1 : l.p2) + d, event->modifiers()) -
-                (m_drag == 14 ? l.p1 : l.p2);
+        if (m_drag == 13) {
+            d = snapMove(QRectF(l.p1, l.p2).normalized(), d, event->modifiers());
+        } else {
+            const QPointF end = m_drag == 14 ? l.p1 : l.p2, other = m_drag == 14 ? l.p2 : l.p1;
+            QPointF to = snapPoint(end + d, event->modifiers());
+            if (event->modifiers() & Qt::ShiftModifier) {
+                // (plan §8.2, as PowerPoint) with Shift, at a multiple of
+                // 45 degrees from the other end
+                m_guides.clear();
+                constexpr double step = 3.14159265358979323846 / 4;
+                const QPointF r = to - other;
+                const double a = std::round(std::atan2(r.y(), r.x()) / step) * step;
+                const double len = r.x() * std::cos(a) + r.y() * std::sin(a);
+                to = other + len * QPointF(std::cos(a), std::sin(a));
+            }
+            d = to - end;
+        }
         m_dragLine.p1 = l.p1 + (m_drag != 15 ? d : QPointF());
         m_dragLine.p2 = l.p2 + (m_drag != 14 ? d : QPointF());
         update();
@@ -761,28 +846,44 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     }
     if (m_drag == 12) {
         // (anywhere: Veusz does not keep it within the graph)
+        const QRectF& k = m_keys[size_t(m_dragItem)].bounds;
         m_dragBox =
-            m_keys[size_t(m_dragItem)].bounds.translated(pagePos(event->position()) - m_dragStart);
-        m_dragBox.translate(snapOffset(m_dragBox, event->modifiers()));
+            k.translated(snapMove(k, pagePos(event->position()) - m_dragStart, event->modifiers()));
         update();
         return;
     }
-    if (m_drag >= 6) {
+    if (shapeHandle(m_drag)) {
         const QPointF p = pagePos(event->position());
         m_dragShape = m_shapes[size_t(m_dragItem)];
+        // (plan §8.2) the modifiers as in PowerPoint: Veusz resizes about
+        // the centre with Shift
+        const Qt::KeyboardModifiers mods = event->modifiers();
         if (m_drag == 10 && m_cropEdge >= 0) {
             cropDrag(p);
         } else if (m_drag == 10) { // Veusz updateFromLine(): moved
-            m_dragShape.center += p - m_dragStart;
             const QPolygonF corners{m_dragShape.corner(0), m_dragShape.corner(1),
                                     m_dragShape.corner(3), m_dragShape.corner(2)};
-            m_dragShape.center += snapOffset(corners.boundingRect(), event->modifiers());
+            m_dragShape.center += snapMove(corners.boundingRect(), p - m_dragStart, mods);
         } else if (m_drag == 11) {
-            m_dragShape.dragRotator(p);
+            m_guides.clear();
+            m_dragShape.dragRotator(p, mods & Qt::ShiftModifier ? 15 : 0);
+        } else if (edgeHandle(m_drag)) {
+            // (snapped across that edge only, if the box is not turned)
+            const int e = m_drag - 25;
+            QPointF to = m_dragShape.edgeMiddle(e) + (p - m_dragStart);
+            m_guides.clear();
+            if (std::fmod(m_dragShape.angle, 360.0) == 0) {
+                QPointF off = snapOffset(QRectF(to, QSizeF(0, 0)), mods);
+                const bool across = e == 1 || e == 3;
+                (across ? off.ry() : off.rx()) = 0;
+                keepGuides(across);
+                to += off;
+            }
+            m_dragShape.dragEdge(e, to, mods & Qt::ControlModifier);
         } else { // (where the corner was, moved as the mouse)
             m_dragShape.dragCorner(
-                snapPoint(m_dragShape.corner(m_drag - 6) + (p - m_dragStart), event->modifiers()),
-                event->modifiers() & Qt::ShiftModifier);
+                snapPoint(m_dragShape.corner(m_drag - 6) + (p - m_dragStart), mods),
+                mods & Qt::ControlModifier, mods & Qt::ShiftModifier);
         }
         update();
         return;
@@ -790,8 +891,8 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     if (m_drag == 5) {
         // Veusz ControlMovableBox: anywhere (its maximum is far away)
         const QPointF p = pagePos(event->position());
-        m_dragBox = m_labels[size_t(m_dragItem)].bounds.translated(p - m_dragStart);
-        m_dragBox.translate(snapOffset(m_dragBox, event->modifiers()));
+        const QRectF& l = m_labels[size_t(m_dragItem)].bounds;
+        m_dragBox = l.translated(snapMove(l, p - m_dragStart, event->modifiers()));
         update();
         return;
     }
@@ -799,8 +900,17 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     if (m_drag < 0 || !b) {
         // the handles' cursors (Veusz _GraphMarginBox.updateCornerPosns())
         // (and _GraphResizableBox's)
-        const int h = handleAt(event->position());
-        if (h == 0 || h == 3 || h == 6 || h == 9)
+        int item = -1;
+        const int h = handleAt(event->position(), &item);
+        if (edgeHandle(h)) {
+            // (across the edge, as the box is turned)
+            const double a = std::fmod(
+                m_shapes[size_t(item)].angle + (h == 26 || h == 28 ? 0 : 90) + 720, 180.0);
+            setCursor(a < 22.5 || a >= 157.5 ? Qt::SizeHorCursor
+                      : a < 67.5             ? Qt::SizeFDiagCursor
+                      : a < 112.5            ? Qt::SizeVerCursor
+                                             : Qt::SizeBDiagCursor);
+        } else if (h == 0 || h == 3 || h == 6 || h == 9)
             setCursor(Qt::SizeFDiagCursor);
         else if (h == 1 || h == 2 || h == 7 || h == 8)
             setCursor(Qt::SizeBDiagCursor);
@@ -808,7 +918,7 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
             setCursor(Qt::SizeAllCursor);
         else if (h == 11 || h == 14 || h == 15)
             setCursor(Qt::CrossCursor);
-        else if (h >= 21) {
+        else if (sceneHandle(h)) {
             // (Veusz's for its icons)
             static const Qt::CursorShape shapes[4] = {Qt::SizeAllCursor, Qt::SizeVerCursor,
                                                       Qt::SizeHorCursor, Qt::SizeBDiagCursor};
@@ -832,9 +942,9 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
     const QRectF& max = b->maximum;
     if (m_drag == 4) {
         // Veusz updateFromLine(): moved, not out of the parent's space
-        QPointF d = p - m_dragStart;
+        QPointF d = constrained(p - m_dragStart, event->modifiers());
         if (!b->page)
-            d += snapOffset(b->bounds.translated(d), event->modifiers());
+            d = snapMove(b->bounds, d, event->modifiers());
         const double dx =
             std::clamp(d.x(), max.left() - b->bounds.left(), max.right() - b->bounds.right());
         const double dy =
@@ -888,6 +998,29 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     }
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
+    if (std::exchange(m_bodyPress, false)) {
+        // (plan §8.2, as PowerPoint) a click inside a selected shape: that
+        // one chosen (alone, or toggled with Ctrl)
+        const QString path = m_shapes[size_t(m_dragItem)].path;
+        m_drag = -1;
+        m_guides.clear();
+        unsetCursor();
+        update();
+        emit widgetClicked(path, m_clickModifiers & ~Qt::AltModifier);
+        return;
+    }
+    if (const std::optional<GroupMove> moved = moveDrag();
+        moved && !moved->by.isNull() && (event->modifiers() & Qt::ControlModifier)) {
+        // (plan §8.2, as PowerPoint) let go with Ctrl: copies moved there,
+        // the widgets themselves staying
+        const QStringList paths = QStringList{moved->path} + movedWith(moved->path);
+        m_drag = -1;
+        m_guides.clear();
+        unsetCursor();
+        duplicate(paths, moved->by);
+        update();
+        return;
+    }
     // (plan §8.2) the other selected widgets moved as far, in the same step
     const std::optional<GroupMove> group = groupMove();
     const QStringList movedTogether = group ? movedWith(group->path) : QStringList();
@@ -895,7 +1028,7 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
         m_doc->beginBatch(tr("move widgets"));
     const int drag = std::exchange(m_drag, -1);
     m_guides.clear();
-    if (drag >= 21 && m_scenePan && !m_panBy.isNull()) {
+    if (sceneHandle(drag) && m_scenePan && !m_panBy.isNull()) {
         // (plan §8.2) panned: the scene's offsets, as fractions of its box
         const render::SceneBox& s = m_dragScene;
         try {
@@ -913,7 +1046,7 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
             m_doc->applyOperation(std::move(op));
         } catch (const Error&) {
         }
-    } else if (drag >= 21) {
+    } else if (sceneHandle(drag)) {
         if (m_dragScene.rotM == selectedScene()->rotM) {
             // not rotated: a click inside the scene chooses as elsewhere
             if (m_sceneInterior) {
@@ -938,9 +1071,9 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
             } catch (const Error&) {
             }
         }
-    } else if (drag >= 16) {
+    } else if (drag >= 16 && drag <= 20) {
         applyAxis(m_dragAxis);
-    } else if (drag >= 13) {
+    } else if (drag >= 13 && drag <= 15) {
         const render::LineBox& l = m_lines[size_t(m_dragItem)];
         if (m_dragLine.p1 != l.p1 || m_dragLine.p2 != l.p2)
             applyLine(m_dragLine);
@@ -948,7 +1081,7 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
         const render::KeyBox& k = m_keys[size_t(m_dragItem)];
         if (m_dragBox != k.bounds)
             applyKey(k, m_dragBox);
-    } else if (drag >= 6) {
+    } else if (shapeHandle(drag)) {
         const render::ShapeBox& s = m_shapes[size_t(m_dragItem)];
         if (m_cropEdge >= 0 && m_dragShape.size != s.size) {
             // the box and the crop as one step
@@ -1196,7 +1329,7 @@ std::optional<QRectF> PageView::movableBounds(const QString& path) const {
     return std::nullopt;
 }
 
-void PageView::moveWidget(const QString& path, QPointF d) {
+void PageView::moveWidget(const QString& path, QPointF d, const QString& as) {
     // (copies: the document's changes rebuild the boxes)
     std::vector<render::ShapeBox> shapes;
     std::vector<render::LineBox> lines;
@@ -1218,6 +1351,19 @@ void PageView::moveWidget(const QString& path, QPointF d) {
     for (const render::MarginBox& b : m_boxes)
         if (b.path == path && !b.page)
             margins = b;
+    // (a copy: in the same parent, set as the widget is)
+    const auto rename = [&as](auto& items) {
+        if (!as.isEmpty())
+            for (auto& b : items)
+                b.path = as;
+    };
+    rename(shapes);
+    rename(lines);
+    rename(labels);
+    if (key && !as.isEmpty())
+        key->path = as;
+    if (margins && !as.isEmpty())
+        margins->path = as;
     for (render::ShapeBox s : shapes) {
         s.center += d;
         applyShape(s);
@@ -1262,14 +1408,14 @@ QString PageView::draggedPath() const {
         return at(m_lines);
     if (m_drag == 12)
         return at(m_keys);
-    if (m_drag >= 6 && m_drag <= 11)
+    if (shapeHandle(m_drag))
         return at(m_shapes);
     if (m_drag == 5)
         return at(m_labels);
     return m_selected; // (margin boxes, axes and scenes: the current one's)
 }
 
-std::optional<PageView::GroupMove> PageView::groupMove() const {
+std::optional<PageView::GroupMove> PageView::moveDrag() const {
     GroupMove g;
     if (m_drag == 10 && m_cropEdge < 0) {
         const render::ShapeBox& s = m_shapes[size_t(m_dragItem)];
@@ -1288,9 +1434,93 @@ std::optional<PageView::GroupMove> PageView::groupMove() const {
     } else {
         return std::nullopt;
     }
-    if (movedWith(g.path).isEmpty())
+    return g;
+}
+
+std::optional<PageView::GroupMove> PageView::groupMove() const {
+    std::optional<GroupMove> g = moveDrag();
+    if (g && movedWith(g->path).isEmpty())
         return std::nullopt;
     return g;
+}
+
+QPointF PageView::constrained(QPointF d, Qt::KeyboardModifiers modifiers) {
+    if (!(modifiers & Qt::ShiftModifier))
+        return d;
+    return std::abs(d.x()) >= std::abs(d.y()) ? QPointF(d.x(), 0) : QPointF(0, d.y());
+}
+
+void PageView::keepGuides(bool vertical) {
+    std::erase_if(m_guides, [vertical](const QLineF& g) { return (g.dx() == 0) != vertical; });
+}
+
+QPointF PageView::snapMove(const QRectF& moving, QPointF d, Qt::KeyboardModifiers modifiers) {
+    d = constrained(d, modifiers);
+    QPointF off = snapOffset(moving.translated(d), modifiers);
+    if (modifiers & Qt::ShiftModifier) {
+        // (kept across or down: snapped that way only)
+        const bool across = d.y() == 0;
+        (across ? off.ry() : off.rx()) = 0;
+        keepGuides(across);
+    }
+    return d + off;
+}
+
+QPointF PageView::rotatorPos(const render::ShapeBox& s) const {
+    // (PowerPoint's place for it: Veusz's is on the top edge, which here
+    // has a handle resizing the box)
+    const double a = s.angle * 3.14159265358979323846 / 180;
+    return viewPos(s.rotator()) + kRotatorPixels * QPointF(std::sin(a), -std::cos(a));
+}
+
+QStringList PageView::pageWidgets() const {
+    if (!m_hasPage)
+        return {};
+    const QSizeF size = m_list.pageSize();
+    // (and those reaching out of the page)
+    return render::widgetsWithin(m_list,
+                                 QRectF(QPointF(), size)
+                                     .adjusted(-10 * size.width(), -10 * size.height(),
+                                               10 * size.width(), 10 * size.height()),
+                                 m_pagePath);
+}
+
+QStringList PageView::duplicate(const QStringList& paths, QPointF by) {
+    // (a widget inside another copied goes with it)
+    QStringList outer;
+    for (const QString& p : paths)
+        if (!outer.contains(p) && std::none_of(paths.begin(), paths.end(), [&p](const QString& q) {
+                return p.startsWith(q + QLatin1Char('/'));
+            }))
+            outer << p;
+    QStringList created;
+    m_doc->beginBatch(outer.size() == 1 ? tr("duplicate widget") : tr("duplicate widgets"));
+    try {
+        for (const QString& p : outer) {
+            const Widget* w = m_doc->resolveWidget(nullptr, p);
+            if (w->isRoot())
+                continue;
+            const QString text = widgetsMimeText({w});
+            const QString parent = w->parent()->path();
+            const QStringList made = pasteWidgets(*m_doc, parent, text);
+            if (made.isEmpty())
+                continue;
+            created << made.first();
+            // (placed as the widget would be, moved)
+            if (!by.isNull())
+                moveWidget(p, by, made.first());
+        }
+    } catch (const Error&) {
+        m_doc->abortBatch();
+        return {};
+    }
+    if (created.isEmpty()) {
+        m_doc->abortBatch();
+        return {};
+    }
+    m_doc->endBatch();
+    emit widgetsCreated(created);
+    return created;
 }
 
 void PageView::cropDrag(QPointF p) {
@@ -1632,7 +1862,11 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
             for (int i = 0; i < 4; ++i)
                 p.drawRect(QRectF(viewPos(s.corner(i)) - QPointF(3, 3), QSizeF(6, 6)));
-            p.drawEllipse(viewPos(s.rotator()), 3.5, 3.5);
+            // (plan §8.2) the edges' middles, and the rotator above
+            for (int e = 0; e < 4; ++e)
+                p.drawRect(QRectF(viewPos(s.edgeMiddle(e)) - QPointF(3, 3), QSizeF(6, 6)));
+            p.drawLine(viewPos(s.rotator()), rotatorPos(s));
+            p.drawEllipse(rotatorPos(s), 3.5, 3.5);
         }
     }
     if (const std::vector<QRectF> labels = labelBoxes(); !labels.empty()) {
@@ -1742,8 +1976,34 @@ void PageView::setPicked(const render::PickInfo& info) {
 }
 
 void PageView::keyPressEvent(QKeyEvent* event) {
-    // Veusz keyPressEvent(): the arrow keys move the picker, if shown
     const int k = event->key();
+    if (m_clickMode == ClickMode::Select && !m_pick) {
+        // (plan §8.2, as PowerPoint) Esc stops a drag, or chooses nothing
+        // but the page; Ctrl+A chooses all on it
+        if (k == Qt::Key_Escape && (m_drag >= 0 || m_band)) {
+            m_drag = -1;
+            m_bodyPress = false;
+            m_cropEdge = -1;
+            m_band.reset();
+            m_guides.clear();
+            unsetCursor();
+            update();
+            event->accept();
+            return;
+        }
+        if (k == Qt::Key_Escape && m_hasPage && m_selected != m_pagePath) {
+            emit widgetClicked(m_pagePath);
+            event->accept();
+            return;
+        }
+        if (event->matches(QKeySequence::SelectAll) && m_drag < 0) {
+            if (const QStringList all = pageWidgets(); !all.isEmpty())
+                emit widgetsBanded(all);
+            event->accept();
+            return;
+        }
+    }
+    // Veusz keyPressEvent(): the arrow keys move the picker, if shown
     const bool arrow =
         k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Up || k == Qt::Key_Down;
     if (arrow && !m_pick && m_clickMode == ClickMode::Select && m_drag < 0) {
@@ -1774,6 +2034,18 @@ void PageView::keyPressEvent(QKeyEvent* event) {
         // up and down is repeatable
         setPicked(next);
     }
+}
+
+bool PageView::focusNextPrevChild(bool next) {
+    if (m_clickMode != ClickMode::Select || m_drag >= 0)
+        return QWidget::focusNextPrevChild(next);
+    const QStringList all = pageWidgets();
+    if (all.isEmpty())
+        return QWidget::focusNextPrevChild(next);
+    const qsizetype n = all.size(), i = all.indexOf(m_selected);
+    const qsizetype to = next ? (i + 1) % n : (i <= 0 ? n - 1 : i - 1);
+    emit widgetClicked(all[to]);
+    return true;
 }
 
 void PageView::focusOutEvent(QFocusEvent* event) {

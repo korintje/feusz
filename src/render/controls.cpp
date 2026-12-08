@@ -129,24 +129,56 @@ QPointF ShapeBox::rotator() const {
     return center + rotated(QPointF(0, -size.height() * 0.5), angle);
 }
 
-void ShapeBox::dragCorner(QPointF point, bool symmetric) {
+void ShapeBox::dragCorner(QPointF point, bool fromCenter, bool keepAspect) {
     const QPointF t = rotated(point - center, -angle); // (rotated back)
-    if (symmetric) {
-        size = QSizeF(std::abs(t.x() * 2), std::abs(t.y() * 2));
-        return;
+    // (the side the corner is now on; what stays is on the other)
+    const double xs = t.x() < 0 ? -1 : 1, ys = t.y() < 0 ? -1 : 1;
+    const QPointF stays =
+        fromCenter ? QPointF() : QPointF(-xs * size.width() * 0.5, -ys * size.height() * 0.5);
+    const double k = fromCenter ? 2 : 1;
+    double w = k * std::abs(t.x() - stays.x()), h = k * std::abs(t.y() - stays.y());
+    if (keepAspect && size.width() > 0 && size.height() > 0) {
+        const double f = std::max(w / size.width(), h / size.height());
+        w = size.width() * f;
+        h = size.height() * f;
     }
-    // how far the corner moved in; the centre moves half as far, to the
-    // side the corner is on, so the other side stays
-    const double mdx = size.width() * 0.5 - std::abs(t.x());
-    const double mdy = size.height() * 0.5 - std::abs(t.y());
-    const QPointF d(0.5 * (t.x() < 0 ? 1 : -1) * mdx, 0.5 * (t.y() < 0 ? 1 : -1) * mdy);
-    center += rotated(d, angle);
-    size = QSizeF(size.width() - mdx, size.height() - mdy);
+    if (!fromCenter)
+        center += rotated(stays + QPointF(xs * w * 0.5, ys * h * 0.5), angle);
+    size = QSizeF(w, h);
 }
 
-void ShapeBox::dragRotator(QPointF point) {
+QPointF ShapeBox::edgeMiddle(int e) const {
+    const double w = size.width() * 0.5, h = size.height() * 0.5;
+    const QPointF local = e == 0   ? QPointF(0, -h)
+                          : e == 1 ? QPointF(w, 0)
+                          : e == 2 ? QPointF(0, h)
+                                   : QPointF(-w, 0);
+    return center + rotated(local, angle);
+}
+
+void ShapeBox::dragEdge(int e, QPointF point, bool fromCenter) {
+    const QPointF t = rotated(point - center, -angle);
+    const bool across = e == 1 || e == 3;
+    const double at = across ? t.x() : t.y();
+    const double extent = across ? size.width() : size.height();
+    const double s = at < 0 ? -1 : 1;
+    const double stays = fromCenter ? 0 : -s * extent * 0.5;
+    const double length = (fromCenter ? 2 : 1) * std::abs(at - stays);
+    if (!fromCenter) {
+        const double mid = stays + s * length * 0.5;
+        center += rotated(across ? QPointF(mid, 0) : QPointF(0, mid), angle);
+    }
+    if (across)
+        size.setWidth(length);
+    else
+        size.setHeight(length);
+}
+
+void ShapeBox::dragRotator(QPointF point, double step) {
     const QPointF d = point - center;
-    const double deg = std::fmod(std::atan2(d.y(), d.x()) * 180 / pi + 90 + 360, 360.0);
+    double deg = std::fmod(std::atan2(d.y(), d.x()) * 180 / pi + 90 + 360, 360.0);
+    if (step > 0)
+        deg = std::fmod(std::round(deg / step) * step, 360.0);
     angle = std::round(deg * 100) / 100;
 }
 

@@ -277,6 +277,45 @@ private slots:
         const QPointF far = t.corner(0) - r.corner(0);
         QVERIFY(std::abs(far.x()) < 1e-9 && std::abs(far.y()) < 1e-9);
         QCOMPARE(t.angle, 30.0);
+        // (plan §8.2) keeping its proportions: grown to the larger ratio
+        t = s;
+        t.dragCorner(QPointF(130, 105), false, true); // 50 wide, 15 high
+        QCOMPARE(t.size, QSizeF(50, 25));
+        QCOMPARE(t.corner(0), s.corner(0));
+        t = s;
+        t.dragCorner(QPointF(110, 115), true, true); // 20 wide, 30 high
+        QCOMPARE(t.size, QSizeF(60, 30));
+        QCOMPARE(t.center, s.center);
+        // an edge's middle dragged: that side only
+        QCOMPARE(s.edgeMiddle(0), s.rotator());
+        QCOMPARE(s.edgeMiddle(1), QPointF(120, 100));
+        t = s;
+        t.dragEdge(1, QPointF(130, 140), false);
+        QCOMPARE(t.size, QSizeF(50, 20));
+        QCOMPARE(t.center, QPointF(105, 100));
+        t = s;
+        t.dragEdge(0, QPointF(0, 80), false); // (the bottom stays)
+        QCOMPARE(t.size, QSizeF(40, 30));
+        QCOMPARE(t.center, QPointF(100, 95));
+        t = s;
+        t.dragEdge(3, QPointF(70, 0), true);
+        QCOMPARE(t.size, QSizeF(60, 20));
+        QCOMPARE(t.center, s.center);
+        // rotated, the far edge stays
+        t = s;
+        t.angle = 30;
+        const ShapeBox u = t;
+        t.dragEdge(2, u.edgeMiddle(2) + QPointF(-3, 9), false);
+        const QPointF top = t.edgeMiddle(0) - u.edgeMiddle(0);
+        QVERIFY(std::abs(top.x()) < 1e-9 && std::abs(top.y()) < 1e-9);
+        QVERIFY(t.size.height() > u.size.height());
+        QCOMPARE(t.size.width(), u.size.width());
+        // the rotation in steps (PowerPoint's Shift: 15 degrees)
+        t = s;
+        t.dragRotator(QPointF(110, 96), 15); // (about 68 degrees)
+        QCOMPARE(t.angle, 75.0);
+        t.dragRotator(QPointF(100, 80), 15); // (0, not 360)
+        QCOMPARE(t.angle, 0.0);
 
         Document doc;
         QVERIFY(loadCommandScript(
