@@ -22,4 +22,9 @@ QString languageName(const QString& code);
 // problem. Only the first translation loaded is used.
 QString installTranslation(const QString& which);
 
+// A text of the widget specs (a setting's or group's name or description,
+// a widget's description) in the language loaded (spectexts.cpp lists
+// them for lupdate, in the context "VeuszSpec")
+QString specText(const QString& text);
+
 } // namespace feusz::app

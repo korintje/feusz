@@ -109,13 +109,17 @@ file of one's own may be given instead, as in Veusz. To bring the
 translations up to date after Feusz' texts change:
 
 ```sh
+python tools/spec_extract/extract_spec_texts.py   # when spec/*.json changed
+cmake --build build --target update_translations
 python tools/translations/import_veusz.py <veusz>/translation
 cmake --build build --target update_translations
 ```
 
-The first fills texts that have no translation yet with Veusz' own
-translation of the same text, the second (lupdate) adds Feusz' new texts
-and writes the files in Qt's form. Texts Feusz added are left for
+The settings' names and descriptions shown come from the widget specs;
+`extract_spec_texts.py` lists them in `src/app/spectexts.cpp` for lupdate.
+lupdate adds Feusz' new texts, `import_veusz.py` fills those without a
+translation with Veusz' own translation of the same text, and lupdate
+again writes the files in Qt's form. Texts Feusz added are left for
 translators (Qt Linguist).
 
 ### Python package (prototype)

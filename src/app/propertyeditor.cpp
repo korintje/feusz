@@ -15,6 +15,7 @@
 #include "render/style.h"
 #include "settingicons.h"
 #include "textformat.h"
+#include "translation.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QCheckBox>
@@ -253,7 +254,7 @@ void PropertyEditor::addActions(const Widget& w) {
 
 void PropertyEditor::addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group) {
     auto* item = parentItem ? new QTreeWidgetItem(parentItem) : new QTreeWidgetItem(this);
-    item->setText(0, group.usertext().isEmpty() ? group.name() : group.usertext());
+    item->setText(0, group.usertext().isEmpty() ? group.name() : specText(group.usertext()));
     item->setData(0, kGroupRole, group.relativePath());
     QFont f = item->font(0);
     f.setBold(true);
@@ -274,8 +275,8 @@ void PropertyEditor::addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& 
 void PropertyEditor::addSetting(QTreeWidgetItem* parentItem, Setting* s) {
     auto* item = parentItem ? new QTreeWidgetItem(parentItem) : new QTreeWidgetItem(this);
     const SettingSpec& sp = s->spec();
-    item->setText(0, sp.usertext.isEmpty() ? sp.name : sp.usertext);
-    item->setToolTip(0, QStringLiteral("%1\n(%2: %3)").arg(sp.descr, sp.name, sp.cls));
+    item->setText(0, sp.usertext.isEmpty() ? sp.name : specText(sp.usertext));
+    item->setToolTip(0, QStringLiteral("%1\n(%2: %3)").arg(specText(sp.descr), sp.name, sp.cls));
     item->setData(0, kPathRole, s->path());
     if (!s->isDefault()) {
         QFont f = item->font(0);
