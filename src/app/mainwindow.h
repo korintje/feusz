@@ -85,7 +85,10 @@ public:
     static QStringList droppedDocuments(const QMimeData* mime);
     // Veusz PlotWindow.contextMenuEvent(): the page view's menu (zoom,
     // pages, drawing again, full screen, antialiasing); the caller owns it
-    QMenu* createPageMenu();
+    // (plan §8.2: as PowerPoint's for a shape) with `edit`, first the
+    // commands for the widgets selected: cutting, copying, pasting,
+    // duplicating and deleting them, their order and arrangement
+    QMenu* createPageMenu(bool edit = false);
     // Veusz toolbar_size: the toolbars' icons `size` pixels square
     void setToolbarIconSize(int size);
     // the document's undo limits from the preferences
@@ -183,6 +186,10 @@ public:
 
 private:
     void pasteWidgets();
+    // (plan §8.2: PowerPoint's Bring to Front and Send to Back) the
+    // selected widgets made the first or last of their parents' children,
+    // drawn on top of or below the others (keeping their own order)
+    void reorderSelected(bool front);
     void moveSelected(int direction);
     void setSelectedHidden(bool hidden);
     // Veusz getClipboardWidgetMime(): the clipboard as widget mime text
@@ -259,6 +266,8 @@ private:
     QAction* m_copy = nullptr;
     QAction* m_paste = nullptr;
     QAction* m_duplicate = nullptr;
+    QAction* m_toFront = nullptr;
+    QAction* m_toBack = nullptr;
     QAction* m_moveUp = nullptr;
     QAction* m_moveDown = nullptr;
     QAction* m_show = nullptr;

@@ -602,6 +602,12 @@ void MainWindow::createActions() {
     m_moveDown = edit->addAction(tr("Move d&own"), QKeySequence(tr("Ctrl+Shift+PgDown")), this,
                                  [this] { moveSelected(1); });
     m_moveDown->setStatusTip(tr("Move the selected widget down"));
+    m_toFront = edit->addAction(tr("Bring to &front"), QKeySequence(tr("Ctrl+Shift+]")), this,
+                                [this] { reorderSelected(true); });
+    m_toFront->setStatusTip(tr("Draw the selected widgets above the others in their parents"));
+    m_toBack = edit->addAction(tr("Send to &back"), QKeySequence(tr("Ctrl+Shift+[")), this,
+                               [this] { reorderSelected(false); });
+    m_toBack->setStatusTip(tr("Draw the selected widgets below the others in their parents"));
     m_delete =
         edit->addAction(tr("&Delete"), QKeySequence::Delete, this, &MainWindow::deleteSelected);
     m_rename = edit->addAction(tr("Re&name..."), QKeySequence(Qt::Key_F2), this,
@@ -655,11 +661,12 @@ void MainWindow::createActions() {
     connect(select, &QMenu::aboutToShow, this, [this, select] { updateSelectMenu(select); });
     // (named in English: their texts are translated)
     const std::pair<QAction*, const char*> editNames[] = {
-        {m_cut, "EditCut"},       {m_copy, "EditCopy"},
-        {m_paste, "EditPaste"},   {m_duplicate, "EditDuplicate"},
-        {m_moveUp, "EditMoveup"}, {m_moveDown, "EditMovedown"},
-        {m_delete, "EditDelete"}, {m_rename, "EditRename"},
-        {m_show, "EditShow"},     {m_hide, "EditHide"}};
+        {m_cut, "EditCut"},         {m_copy, "EditCopy"},
+        {m_paste, "EditPaste"},     {m_duplicate, "EditDuplicate"},
+        {m_moveUp, "EditMoveup"},   {m_moveDown, "EditMovedown"},
+        {m_delete, "EditDelete"},   {m_rename, "EditRename"},
+        {m_show, "EditShow"},       {m_hide, "EditHide"},
+        {m_toFront, "EditToFront"}, {m_toBack, "EditToBack"}};
     for (const auto& [a, name] : editNames)
         a->setObjectName(QLatin1String(name));
     edit->addSeparator();
@@ -1029,7 +1036,12 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     // Veusz PlotWindow.contextMenuEvent()
     m_pageView->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_pageView, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        QMenu* menu = createPageMenu();
+        // (plan §8.2, as PowerPoint) the widget clicked chosen first, if
+        // not yet, and the commands for it offered
+        const QString clicked = m_pageView->widgetAtPos(pos);
+        if (!clicked.isEmpty() && !m_selectedPaths.contains(clicked))
+            selectPath(clicked);
+        QMenu* menu = createPageMenu(true);
         menu->exec(m_pageView->mapToGlobal(pos));
         delete menu;
     });
@@ -1942,6 +1954,32 @@ void MainWindow::pasteWidgets() {
     }
 }
 
+void MainWindow::reorderSelected(bool front) {
+    // (the first child is drawn last, on top: Veusz)
+    std::vector<std::pair<int, QString>> items;
+    for (const Widget* w : selectedWidgets())
+        if (!w->isRoot())
+            items.emplace_back(w->parent()->childIndex(w), w->path());
+    if (items.empty())
+        return;
+    // (each to the end in turn: the nearest to it last, keeping the order)
+    std::sort(items.begin(), items.end());
+    if (front)
+        std::reverse(items.begin(), items.end());
+    auto op =
+        std::make_unique<OperationMultiple>(front ? tr("bring to front") : tr("send to back"));
+    for (const auto& [index, path] : items) {
+        const Widget* parent = m_doc->resolveWidget(nullptr, path)->parent();
+        op->add(std::make_unique<OperationWidgetMove>(
+            path, parent->path(), front ? 0 : int(parent->children().size()) - 1));
+    }
+    try {
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error& e) {
+        showError(e.message());
+    }
+}
+
 void MainWindow::moveSelected(int direction) {
     // Veusz slotWidgetMove()
     const Widget* w = selectedWidget();
@@ -2189,7 +2227,8 @@ void MainWindow::updateActions() {
     const bool notRoot =
         !selected.empty() &&
         std::none_of(selected.begin(), selected.end(), [](const Widget* s) { return s->isRoot(); });
-    for (QAction* a : {m_cut, m_copy, m_duplicate, m_moveUp, m_moveDown, m_delete, m_rename})
+    for (QAction* a : {m_cut, m_copy, m_duplicate, m_moveUp, m_moveDown, m_toFront, m_toBack,
+                       m_delete, m_rename})
         a->setEnabled(notRoot);
     bool anyHidden = false, anyShown = false;
     for (const Widget* s : selected)
@@ -2230,8 +2269,27 @@ void MainWindow::showPage(int step) {
         selectPath(pages[page]);
 }
 
-QMenu* MainWindow::createPageMenu() {
+QMenu* MainWindow::createPageMenu(bool edit) {
     auto* menu = new QMenu(this);
+    const bool widgets =
+        std::any_of(m_selectedPaths.begin(), m_selectedPaths.end(),
+                    [this](const QString& p) { return p != m_pageView->pagePath(); });
+    if (edit && widgets) {
+        menu->addActions({m_cut, m_copy, m_paste, m_duplicate, m_delete});
+        menu->addSeparator();
+        QMenu* order = menu->addMenu(tr("&Order"));
+        order->setObjectName(QStringLiteral("PageOrder"));
+        order->addActions({m_toFront, m_moveUp, m_moveDown, m_toBack});
+        if (auto* arrange = findChild<QMenu*>(QStringLiteral("EditArrange"))) {
+            menu->addMenu(arrange);
+            // (its actions enabled as when shown from the Edit menu)
+            emit arrange->aboutToShow();
+        }
+        menu->addSeparator();
+    } else if (edit) {
+        menu->addAction(m_paste);
+        menu->addSeparator();
+    }
     QMenu* zoom = menu->addMenu(tr("Zoom"));
     zoom->addActions(m_zoomActions);
     menu->addSeparator();
