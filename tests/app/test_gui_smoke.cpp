@@ -4269,6 +4269,54 @@ private slots:
         prefs.reset(QStringLiteral("export_DPI"));
     }
 
+    // plan §8.2 (as PowerPoint): Bring to Front and Send to Back, and the
+    // page's menu for the widgets selected
+    void pageOrder() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r1")}});
+        ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r2")}});
+        const auto order = [&] {
+            QStringList names;
+            for (const auto& c :
+                 w.document()->resolveWidget(nullptr, QStringLiteral("/page1"))->children())
+                names << c->name();
+            return names.join(u',');
+        };
+        QCOMPARE(order(), QStringLiteral("graph1,r1,r2"));
+        // (the first drawn last, on top: the two keep their order)
+        w.selectWidget(QStringLiteral("/page1/r1"), QStringLiteral("new"));
+        w.selectWidget(QStringLiteral("/page1/r2"), QStringLiteral("add"));
+        auto* front = w.findChild<QAction*>(QStringLiteral("EditToFront"));
+        auto* back = w.findChild<QAction*>(QStringLiteral("EditToBack"));
+        QVERIFY(front && back && front->isEnabled());
+        front->trigger();
+        QCOMPARE(order(), QStringLiteral("r1,r2,graph1"));
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("bring to front"));
+        back->trigger();
+        QCOMPARE(order(), QStringLiteral("graph1,r1,r2"));
+        w.document()->undo();
+        QCOMPARE(order(), QStringLiteral("r1,r2,graph1"));
+
+        // the page's menu: the commands for them first, then the page's
+        std::unique_ptr<QMenu> menu(w.createPageMenu(true));
+        QStringList texts;
+        for (QAction* a : menu->actions())
+            texts << a->text();
+        QCOMPARE(menu->actions().first(), w.findChild<QAction*>(QStringLiteral("EditCut")));
+        QVERIFY(texts.contains(QStringLiteral("D&uplicate")));
+        QVERIFY(texts.contains(QStringLiteral("Zoom")));
+        auto* orderMenu = menu->findChild<QMenu*>(QStringLiteral("PageOrder"));
+        QVERIFY(orderMenu);
+        QCOMPARE(orderMenu->actions().first(), front);
+        QCOMPARE(orderMenu->actions().last(), back);
+        // ... none with only the page chosen
+        w.selectWidget(QStringLiteral("/page1"), QStringLiteral("new"));
+        menu.reset(w.createPageMenu(true));
+        QVERIFY(!menu->findChild<QMenu*>(QStringLiteral("PageOrder")));
+    }
+
     // Veusz PlotWindow.contextMenuEvent(): zoom, pages, drawing again,
     // full screen and antialiasing
     void pageMenu() {
