@@ -125,10 +125,12 @@ use Insert > Object > "Feusz Plot".
   page are their part of it, the rest hidden. Data read from files and
   pictures are put in the plot. Widgets of several pages give no plot.
   Other programs get its pictures too (EMF, PNG, a bitmap, made when
-  pasted; SVG only when there is no plot to embed, since Word pastes SVG
-  rather than the plot: Copy as Image gives SVG). The status bar says when the plot is too large to embed,
-  when feusz_ole is not registered or is gone, and when it is another
-  Feusz's.
+  pasted; SVG and Office's "PNG" only when there is no plot to embed, since
+  Word and PowerPoint paste those rather than the plot: Copy as Image gives
+  them). The status bar says when the plot is too large to embed, when
+  feusz_ole is not registered or is gone, and when it is another Feusz's.
+  How Word and PowerPoint choose what to paste, and why Ctrl+C offers what
+  it does: `docs/ole-clipboard.md`.
 - The plot's storage carries its format's version (`src/olestorage`).
   Plots embedded by the ActiveQt prototype used another format and must
   be inserted again. Linking and in-place editing are not supported.
