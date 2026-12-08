@@ -98,9 +98,9 @@ still to come.
 
 ### OLE plots (Windows prototype)
 
-`-DFEUSZ_BUILD_OLE=ON` builds `feusz_ole`, a small local OLE server (no
-ActiveQt) which lets Word, PowerPoint and other OLE containers hold Feusz
-plots (plan §7.5 stage 3). Building never registers it: run
+On Windows the build also makes `feusz_ole` (`-DFEUSZ_BUILD_OLE=OFF`
+leaves it out), a small local OLE server (no ActiveQt) which lets Word,
+PowerPoint and other OLE containers hold Feusz plots (plan §7.5 stage 3). Building never registers it: run
 `feusz_ole -regserverperuser` once (`-unregserverperuser` to remove it;
 both also remove what the earlier ActiveQt prototype registered), then
 use Insert > Object > "Feusz Plot".
@@ -119,9 +119,9 @@ use Insert > Object > "Feusz Plot".
   `src/olelink`): each Save there puts the document and its picture into
   the plot, and says so only once the plot has taken it. If the container
   closes the document meanwhile, Feusz says that saves no longer reach it.
-- Edit > Copy in Feusz also puts a plot on the clipboard that Word pastes
-  as an object to edit: the part copied as a document of one page
-  (`src/render/excerpt.h`). A page copied is that page; widgets of one
+- Edit > Copy in Feusz also puts a plot on the clipboard that Word and
+  PowerPoint paste as an object to edit: the part copied as a document of
+  one page (`src/render/excerpt.h`). A page copied is that page; widgets of one
   page are their part of it, the rest hidden. Data read from files and
   pictures are put in the plot. Widgets of several pages give no plot.
   Other programs get its pictures too (EMF, PNG, a bitmap, made when
