@@ -93,6 +93,8 @@ feusz --export a.pdf --export b.png --export-option dpi=300 a.vsz b.vsz
   accepted, but plugins are not loaded from files yet (Feusz says so).
   Veusz' `--listen` and `--quiet` (veusz_listen, plan D8) are not kept:
   use `feusz.embed` from Python.
+- Documents opened from the Finder or the Dock (macOS) while Feusz runs
+  go into a window that has no document yet, or else a new one.
 - On Windows, messages go to the console Feusz was started from; as for
   any windowed program, `cmd` does not wait for it unless it is started
   with `start /wait` or from a script.
