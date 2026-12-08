@@ -85,10 +85,18 @@ struct ShapeBox : Placement {
     // the rotation handle, the middle of the top edge
     QPointF rotator() const;
     // Veusz _GraphResizableBox.updateFromCorner(): a corner dragged to
-    // `point`; the opposite corner stays, or with `symmetric` the centre
-    void dragCorner(QPointF point, bool symmetric);
-    // ... and the rotator: the angle to `point`, to 0.01 degrees
-    void dragRotator(QPointF point);
+    // `point`; the opposite corner stays, or with `fromCenter` the centre;
+    // (plan §8.2) with `keepAspect` its width and height keep their ratio
+    // (grown to the larger of the two)
+    void dragCorner(QPointF point, bool fromCenter, bool keepAspect = false);
+    // (plan §8.2) the middle of edge `e` (0 top, 1 right, 2 bottom, 3
+    // left), and that edge dragged to `point`: the box resized across it
+    // only, the opposite edge staying, or with `fromCenter` the centre
+    QPointF edgeMiddle(int e) const;
+    void dragEdge(int e, QPointF point, bool fromCenter);
+    // ... and the rotator: the angle to `point`, to 0.01 degrees, or (plan
+    // §8.2) to a multiple of `step` degrees if given
+    void dragRotator(QPointF point, double step = 0);
 };
 
 // Veusz ControlLine for a line or arrow at one of its positions: its ends
