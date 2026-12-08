@@ -162,6 +162,11 @@ private slots:
         QVERIFY(settings.contains(key + "/Insertable/."));
         QVERIFY(!settings.contains(key + "/Control/."));
         QCOMPARE(settings.value(key + "/InprocHandler32/.").toString(), "ole32.dll");
+        QCOMPARE(settings.value(key + "/AuxUserType/3/.").toString(), "Feusz");
+        // what OLE tells of the object while feusz_ole is not running
+        QCOMPARE(settings.value(key + "/MiscStatus/.").toString(), QString::number(plotMiscStatus));
+        QCOMPARE(settings.value(key + "/DataFormats/GetSet/0/.").toString(), "14,1,64,1");
+        QCOMPARE(settings.value(key + "/DataFormats/GetSet/1/.").toString(), "3,1,32,1");
         unregisterNativeServer(settings);
         QVERIFY(settings.allKeys().isEmpty());
         // what the ActiveQt prototype registered (its class name was still

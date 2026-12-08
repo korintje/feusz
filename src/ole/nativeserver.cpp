@@ -628,7 +628,22 @@ void registerNativeServer(QSettings& settings, const QString& executable) {
     settings.setValue(key + "/InprocHandler32/.", "ole32.dll");
     settings.setValue(key + "/ProgID/.", "Feusz.Plot.1");
     settings.setValue(key + "/AuxUserType/2/.", "Feusz Plot");
+    settings.setValue(key + "/AuxUserType/3/.", "Feusz");
     settings.setValue(key + "/Verb/0/.", "Edit,0,2");
+    // What OLE answers for the object while feusz_ole is not running
+    // (OleRegGetMiscStatus, OleRegEnumFormatEtc): as the object does
+    settings.setValue(key + "/MiscStatus/.", QString::number(plotMiscStatus));
+    // (format, aspect, medium, direction: the pictures GetData gives)
+    settings.setValue(key + "/DataFormats/GetSet/0/.", QStringLiteral("%1,%2,%3,%4")
+                                                           .arg(CF_ENHMETAFILE)
+                                                           .arg(DVASPECT_CONTENT)
+                                                           .arg(TYMED_ENHMF)
+                                                           .arg(DATADIR_GET));
+    settings.setValue(key + "/DataFormats/GetSet/1/.", QStringLiteral("%1,%2,%3,%4")
+                                                           .arg(CF_METAFILEPICT)
+                                                           .arg(DVASPECT_CONTENT)
+                                                           .arg(TYMED_MFPICT)
+                                                           .arg(DATADIR_GET));
     settings.setValue(QString::fromLatin1(progId) + "/.", "Feusz Plot");
     settings.setValue(QString::fromLatin1(progId) + "/CLSID/.",
                       "{070e864c-12a9-4515-838f-455fc402f887}");
