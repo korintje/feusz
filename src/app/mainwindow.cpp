@@ -1871,9 +1871,14 @@ void MainWindow::copySelected() {
         registerOlePlotClipboardFormats();
         registerEmfClipboardFormat();
         const QByteArray emf = render::writeEmf(list, render::EmfOptions{options.title});
-        pictures->setData(QStringLiteral("image/x-emf"), emf);
         const QString document = documentSaveText(*excerpt);
-        if (addOlePlot(pictures, document, emf)) {
+        // (the plot first: containers take the first format they can, in
+        // the order formats() gives, as Qt's QWindowsMimeRegistry
+        // allFormatsForMime() offers them; the EMF first is pasted as a
+        // picture)
+        const bool plot = addOlePlot(pictures, document, emf);
+        pictures->setData(QStringLiteral("image/x-emf"), emf);
+        if (plot) {
             // (ToriGraph checks so too: is the server there to edit it?)
             QString other;
             note = olePlotServerProblem(&other);
