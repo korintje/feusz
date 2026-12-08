@@ -2,7 +2,8 @@
 // A local OLE server of Feusz plots (plan §7.5 stage 3), for Word,
 // PowerPoint and other OLE containers: plots are embedded (never linked
 // or activated in place), presented as the first page's EMF at the
-// page's size, and edited in Feusz through a temporary file.
+// page's size, and edited in Feusz, linked to it by a local socket
+// (olelink/editlink.h).
 #pragma once
 #include "olestorage/plotstorage.h"
 
@@ -23,4 +24,7 @@ HRESULT registerPlotFactory(DWORD* cookie);
 // The program (and its first arguments) that opening a plot starts, with
 // the document's file last; by default the feusz beside this program
 void setEditor(const QString& program, const QStringList& arguments = {});
+// (for tests) the process taken as the container opening a plot, instead
+// of the caller's; 0: the caller's again
+void setContainerProcess(DWORD processId);
 } // namespace feusz::ole

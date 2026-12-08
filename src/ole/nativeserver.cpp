@@ -7,11 +7,13 @@
 #include <QDir>
 #include <QProcess>
 #include <QTimer>
+#include <QWinEventNotifier>
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <rpcdcep.h>
 #include <shlobj.h>
 #include <vector>
 
@@ -22,6 +24,19 @@ constexpr auto progId = "/Feusz.Plot.1";
 bool runningServer = false;
 QString editorProgram;
 QStringList editorArguments;
+DWORD containerOverride = 0;
+
+// The process of the container calling (I_RpcBindingInqLocalClientPID:
+// the client of the call COM is serving), or 0 if not known (a call from
+// this process)
+DWORD callerProcess() {
+    if (containerOverride)
+        return containerOverride;
+    unsigned long pid = 0;
+    if (I_RpcBindingInqLocalClientPID(nullptr, &pid) != RPC_S_OK || pid == GetCurrentProcessId())
+        return 0;
+    return DWORD(pid);
+}
 
 // What the ActiveQt prototype registered (its ProgIDs, type library,
 // application and interfaces), under the same CLSID
@@ -63,6 +78,7 @@ public:
         });
     }
     ~PlotObject() {
+        unwatchContainer();
         replace(site, static_cast<IOleClientSite*>(nullptr));
         replace(storage, static_cast<IStorage*>(nullptr));
         replace(oleAdvice, static_cast<IOleAdviseHolder*>(nullptr));
@@ -168,6 +184,7 @@ public:
             return S_OK;
         if (!plot.edit())
             return E_FAIL;
+        watchContainer(callerProcess());
         editor = new QProcess(&plot);
         // (kept until its editor exits)
         AddRef();
@@ -175,6 +192,7 @@ public:
             trace(QStringLiteral("editor finished"));
             plot.readPendingEdits();
             plot.endEdit();
+            unwatchContainer();
             if (site) {
                 site->SaveObject();
                 site->OnShowWindow(FALSE);
@@ -190,6 +208,7 @@ public:
             editor->start(editorProgram, editorArguments + plot.editorArguments());
         if (!editor->waitForStarted(5000)) {
             plot.endEdit();
+            unwatchContainer();
             delete editor;
             editor = nullptr;
             Release();
@@ -496,6 +515,7 @@ private:
     // the plot no more)
     void detach() {
         trace(QStringLiteral("detach"));
+        unwatchContainer();
         closed = true;
         replace(site, static_cast<IOleClientSite*>(nullptr));
         plot.endEdit();
@@ -504,6 +524,40 @@ private:
             CoDisconnectObject(static_cast<IOleObject*>(this), 0);
             Release();
         });
+    }
+    // A container ending without closing the object (it crashed, or was
+    // ended) while the plot is edited: let go of at once, so Feusz says
+    // saves reach it no more, rather than when COM finds the container
+    // gone, minutes later. (ToriGraph asks the container every 15 s; a
+    // container that hangs would hang that call too: the process's end is
+    // waited for here instead.)
+    void watchContainer(DWORD processId) {
+        unwatchContainer();
+        if (!processId)
+            return;
+        containerProcess = OpenProcess(SYNCHRONIZE, FALSE, processId);
+        if (!containerProcess)
+            return;
+        trace(QStringLiteral("watching container %1").arg(processId));
+        containerWatch = new QWinEventNotifier(containerProcess, &plot);
+        QObject::connect(containerWatch, &QWinEventNotifier::activated, &plot, [this] {
+            trace(QStringLiteral("container ended"));
+            if (editor && !closed)
+                detach();
+            else
+                unwatchContainer();
+        });
+    }
+    void unwatchContainer() {
+        if (containerWatch) {
+            containerWatch->setEnabled(false);
+            containerWatch->deleteLater();
+            containerWatch = nullptr;
+        }
+        if (containerProcess) {
+            CloseHandle(containerProcess);
+            containerProcess = nullptr;
+        }
     }
     SIZEL extent() const {
         const QSize size = plot.pageExtent();
@@ -546,6 +600,8 @@ private:
     ULONG refs = 1;
     OlePlot plot;
     QProcess* editor = nullptr;
+    HANDLE containerProcess = nullptr;
+    QWinEventNotifier* containerWatch = nullptr;
     IOleClientSite* site = nullptr;
     IStorage* storage = nullptr;
     IOleAdviseHolder* oleAdvice = nullptr;
@@ -615,6 +671,9 @@ HRESULT registerPlotFactory(DWORD* cookie) {
 void setEditor(const QString& program, const QStringList& arguments) {
     editorProgram = program;
     editorArguments = arguments;
+}
+void setContainerProcess(DWORD processId) {
+    containerOverride = processId;
 }
 void registerNativeServer(QSettings& settings, const QString& executable) {
     const QString key = QString::fromLatin1(classKey);
