@@ -297,18 +297,29 @@ const render::MarginBox* PageView::selectedBox() const {
 }
 
 std::vector<QRectF> PageView::labelBoxes() const {
+    // (those moving with the one dragged, where they will be)
+    const std::optional<GroupMove> g = groupMove();
+    const QStringList with = g ? movedWith(g->path) : QStringList();
     std::vector<QRectF> out;
     for (size_t i = 0; i < m_labels.size(); ++i)
         if (isSelected(m_labels[i].path))
-            out.push_back(m_drag == 5 && m_dragItem == int(i) ? m_dragBox : m_labels[i].bounds);
+            out.push_back(m_drag == 5 && m_dragItem == int(i) ? m_dragBox
+                          : with.contains(m_labels[i].path)   ? m_labels[i].bounds.translated(g->by)
+                                                              : m_labels[i].bounds);
     return out;
 }
 
 std::vector<render::ShapeBox> PageView::shapeBoxes() const {
+    const std::optional<GroupMove> g = groupMove();
+    const QStringList with = g ? movedWith(g->path) : QStringList();
     std::vector<render::ShapeBox> out;
     for (size_t i = 0; i < m_shapes.size(); ++i)
-        if (isSelected(m_shapes[i].path))
-            out.push_back(m_drag >= 6 && m_dragItem == int(i) ? m_dragShape : m_shapes[i]);
+        if (isSelected(m_shapes[i].path)) {
+            render::ShapeBox s = m_drag >= 6 && m_dragItem == int(i) ? m_dragShape : m_shapes[i];
+            if (with.contains(s.path) && !(m_drag >= 6 && m_dragItem == int(i)))
+                s.center += g->by;
+            out.push_back(s);
+        }
     return out;
 }
 
@@ -320,10 +331,19 @@ const render::KeyBox* PageView::selectedKey() const {
 }
 
 std::vector<render::LineBox> PageView::lineBoxes() const {
+    const std::optional<GroupMove> g = groupMove();
+    const QStringList with = g ? movedWith(g->path) : QStringList();
     std::vector<render::LineBox> out;
     for (size_t i = 0; i < m_lines.size(); ++i)
-        if (isSelected(m_lines[i].path))
-            out.push_back(m_drag >= 13 && m_dragItem == int(i) ? m_dragLine : m_lines[i]);
+        if (isSelected(m_lines[i].path)) {
+            const bool dragged = m_drag >= 13 && m_drag <= 15 && m_dragItem == int(i);
+            render::LineBox l = dragged ? m_dragLine : m_lines[i];
+            if (!dragged && with.contains(l.path)) {
+                l.p1 += g->by;
+                l.p2 += g->by;
+            }
+            out.push_back(l);
+        }
     return out;
 }
 
@@ -868,6 +888,11 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
     }
     if (event->button() != Qt::LeftButton || m_drag < 0)
         return QWidget::mouseReleaseEvent(event);
+    // (plan §8.2) the other selected widgets moved as far, in the same step
+    const std::optional<GroupMove> group = groupMove();
+    const QStringList movedTogether = group ? movedWith(group->path) : QStringList();
+    if (group)
+        m_doc->beginBatch(tr("move widgets"));
     const int drag = std::exchange(m_drag, -1);
     m_guides.clear();
     if (drag >= 21 && m_scenePan && !m_panBy.isNull()) {
@@ -949,6 +974,12 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
             applyLabel(l, l.cross + (m_dragBox.topLeft() - l.bounds.topLeft()));
     } else if (const render::MarginBox* b = selectedBox(); b && m_dragBox != b->bounds) {
         applyMargins(*b, m_dragBox); // (the document's change redraws)
+    }
+    if (group) {
+        if (!group->by.isNull())
+            for (const QString& p : movedTogether)
+                moveWidget(p, group->by);
+        m_doc->endBatch();
     }
     update();
 }
@@ -1089,9 +1120,16 @@ double PageView::gridStep() const {
 std::vector<QRectF> PageView::snapTargets(const QRectF& moving) const {
     // the page, and the other widgets but those dragged (and their parts)
     std::vector<QRectF> t{QRectF(QPointF(0, 0), m_list.pageSize())};
-    const QString inside = m_selected + QLatin1Char('/');
+    // (the one dragged, which need not be the current one, and those
+    // moving with it)
+    const QString dragged = draggedPath();
+    QStringList movingPaths = {dragged};
+    if (m_drag == 4 || m_drag == 5 || m_drag == 10 || m_drag == 12 || m_drag == 13)
+        movingPaths << movedWith(dragged);
     const auto other = [&](const QString& path) {
-        return path != m_selected && !path.startsWith(inside);
+        return std::none_of(movingPaths.begin(), movingPaths.end(), [&](const QString& m) {
+            return path == m || path.startsWith(m + QLatin1Char('/'));
+        });
     };
     // the major ticks of the axes of graphs `moving` is over, each a
     // point on its axis line (not those moving with it)
@@ -1197,6 +1235,64 @@ void PageView::moveWidget(const QString& path, QPointF d) {
         applyMargins(*margins, margins->bounds.translated(d));
 }
 
+QStringList PageView::movedWith(const QString& path) const {
+    const auto inside = [](const QString& p, const QString& outer) {
+        return p.startsWith(outer + QLatin1Char('/'));
+    };
+    QStringList moved;
+    for (const QString& p : m_selection)
+        if (p != path && p != m_pagePath && !moved.contains(p) && !inside(path, p) &&
+            movableBounds(p))
+            moved << p;
+    // (a widget inside another moved moves with it)
+    QStringList out;
+    for (const QString& p : moved)
+        if (!inside(p, path) && std::none_of(moved.begin(), moved.end(),
+                                             [&](const QString& o) { return inside(p, o); }))
+            out << p;
+    return out;
+}
+
+QString PageView::draggedPath() const {
+    const auto at = [this](const auto& items) {
+        return m_dragItem >= 0 && size_t(m_dragItem) < items.size() ? items[size_t(m_dragItem)].path
+                                                                    : m_selected;
+    };
+    if (m_drag >= 13 && m_drag <= 15)
+        return at(m_lines);
+    if (m_drag == 12)
+        return at(m_keys);
+    if (m_drag >= 6 && m_drag <= 11)
+        return at(m_shapes);
+    if (m_drag == 5)
+        return at(m_labels);
+    return m_selected; // (margin boxes, axes and scenes: the current one's)
+}
+
+std::optional<PageView::GroupMove> PageView::groupMove() const {
+    GroupMove g;
+    if (m_drag == 10 && m_cropEdge < 0) {
+        const render::ShapeBox& s = m_shapes[size_t(m_dragItem)];
+        g = {s.path, m_dragShape.center - s.center};
+    } else if (m_drag == 13) {
+        const render::LineBox& l = m_lines[size_t(m_dragItem)];
+        g = {l.path, m_dragLine.p1 - l.p1};
+    } else if (m_drag == 5) {
+        const render::LabelBox& l = m_labels[size_t(m_dragItem)];
+        g = {l.path, m_dragBox.topLeft() - l.bounds.topLeft()};
+    } else if (m_drag == 12) {
+        const render::KeyBox& k = m_keys[size_t(m_dragItem)];
+        g = {k.path, m_dragBox.topLeft() - k.bounds.topLeft()};
+    } else if (const render::MarginBox* b = selectedBox(); m_drag == 4 && b) {
+        g = {b->path, m_dragBox.topLeft() - b->bounds.topLeft()};
+    } else {
+        return std::nullopt;
+    }
+    if (movedWith(g.path).isEmpty())
+        return std::nullopt;
+    return g;
+}
+
 void PageView::cropDrag(QPointF p) {
     // the edge moved in by the mouse's move across it (in the box's own
     // turned frame), the far edge staying; the picture cut by as much of
@@ -1242,10 +1338,16 @@ void PageView::cropDrag(QPointF p) {
 }
 
 bool PageView::nudgeSelected(QPointF d) {
-    if (!movableBounds(m_selected))
+    // (with the other selected widgets)
+    const bool current = movableBounds(m_selected).has_value();
+    const QStringList others = movedWith(m_selected);
+    if (!current && others.isEmpty())
         return false;
-    m_doc->beginBatch(tr("move widget"));
-    moveWidget(m_selected, d);
+    m_doc->beginBatch(others.isEmpty() ? tr("move widget") : tr("move widgets"));
+    if (current)
+        moveWidget(m_selected, d);
+    for (const QString& p : others)
+        moveWidget(p, d);
     m_doc->endBatch();
     return true;
 }
@@ -1565,10 +1667,14 @@ void PageView::paintEvent(QPaintEvent*) {
         };
         p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
         p.setBrush(Qt::NoBrush);
+        const std::optional<GroupMove> g = groupMove();
+        const QStringList with = g ? movedWith(g->path) : QStringList();
         for (const QString& path : others) {
             if (path.isEmpty() || path == m_pagePath || hasControls(path))
                 continue;
-            const QRectF drawn = render::drawnBounds(m_list, path);
+            QRectF drawn = render::drawnBounds(m_list, path);
+            if (!drawn.isNull() && with.contains(path))
+                drawn.translate(g->by);
             if (!drawn.isNull()) {
                 const QRectF view(pageRect.topLeft() + drawn.topLeft() * scale,
                                   drawn.size() * scale);

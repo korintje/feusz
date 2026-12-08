@@ -213,7 +213,7 @@ private:
     // Veusz BoxShape.updateControlItem(): the shape as `moved`
     void applyShape(const render::ShapeBox& moved);
     // plan §8.2: the arrow keys move what is selected by `d` (points) as
-    // its handles would, in one step; false if it cannot be moved
+    // its handles would, in one step; false if nothing can be moved
     bool nudgeSelected(QPointF d);
     // a picture's edge dragged with Ctrl to `p` (points): its box so far
     // (m_dragShape) and crop (m_cropValue)
@@ -222,6 +222,18 @@ private:
     // it can be moved; and moving it by `d` (points)
     std::optional<QRectF> movableBounds(const QString& path) const;
     void moveWidget(const QString& path, QPointF d);
+    // plan §8.2: the other selected widgets moved with `path` (those that
+    // can be moved, but not inside another one moved, nor around `path`)
+    QStringList movedWith(const QString& path) const;
+    // the widget being dragged (by its edge, its line or its box, not
+    // resized) and how far so far, if other selected ones move with it
+    struct GroupMove {
+        QString path;
+        QPointF by;
+    };
+    std::optional<GroupMove> groupMove() const;
+    // the widget being dragged (by any handle), else the current one
+    QString draggedPath() const;
     // Snapping (plan §8.2) what is being dragged to the page and the other
     // widgets (their edges and centres), within kSnapPixels; not with Alt.
     // The move to make, and the guides shown meanwhile (m_guides)

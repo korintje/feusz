@@ -992,7 +992,8 @@ private slots:
         QCOMPARE(view->shapeBoxes().size(), size_t(2));
         emit view->widgetClicked(QStringLiteral("/page1/graph1"), Qt::ControlModifier);
 
-        // the one not current moved by its edge: the other stays
+        // the one not current moved by its edge: the other moves as far
+        // (plan §8.2; in Veusz each moves alone), in one step
         const QString current = view->selectedPath();
         QVERIFY(current.startsWith(QLatin1String("/page1/rect")));
         feusz::render::ShapeBox box;
@@ -1013,7 +1014,23 @@ private slots:
             return ci.Get(path + QStringLiteral("/yPos")).toList()[0].toDouble();
         };
         QTRY_VERIFY(yPos(box.path) != 0.5);
+        QCOMPARE(yPos(current), yPos(box.path));
+        QVERIFY(std::abs(yPos(current) - 0.4) < 0.01); // (1cm down a 10cm page)
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("move widgets"));
+        w.document()->undo();
+        QCOMPARE(yPos(box.path), 0.5);
         QCOMPARE(yPos(current), 0.5);
+
+        // the arrow keys move both too
+        const auto xPos = [&](const QString& path) {
+            return ci.Get(path + QStringLiteral("/xPos")).toList()[0].toDouble();
+        };
+        const double x1 = xPos(box.path), x2 = xPos(current);
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_Right, Qt::ShiftModifier);
+        QTRY_VERIFY(xPos(box.path) > x1);
+        QVERIFY(std::abs((xPos(current) - x2) - (xPos(box.path) - x1)) < 1e-9);
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("move widgets"));
     }
 
     // plan §8.2: a widget dragged near the page's or another widget's edge
