@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mainwindow.h"
 
+#include "batch.h"
 #include "core/clipboard.h"
 #include "core/commandinterface.h"
 #include "core/document.h"
@@ -133,21 +134,7 @@ QString joinPath(const QString& parent, const QString& name) {
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
-#ifdef FEUSZ_WITH_PYTHON
-    python::installExpressionEvaluator();
-    // (Qt's QColor for the tools plugins)
-    python::setColorFunctions(
-        {[](const QString& text) -> std::optional<std::array<int, 7>> {
-             const QColor c = QColor::fromString(text);
-             if (!c.isValid())
-                 return std::nullopt;
-             return std::array<int, 7>{c.red(),    c.green(),         c.blue(), c.alpha(),
-                                       c.hsvHue(), c.hsvSaturation(), c.value()};
-         },
-         [](int h, int s, int v) { return QColor::fromHsv(h, s, v).name(); }});
-#endif
-    render::installColormapProvider();
-    render::registerWidgetActions();
+    installDrawing();
     // Veusz: the folder last used, or the working directory
     const Preferences& prefs = Preferences::instance();
     m_dirname = prefs.value(QStringLiteral("dirname_usecwd")).toBool()
@@ -1115,6 +1102,18 @@ bool MainWindow::isTrustedLocation(const QString& filename) {
     return false;
 }
 
+namespace {
+bool g_unsafeMode = false;
+} // namespace
+
+void MainWindow::setUnsafeMode(bool on) {
+    g_unsafeMode = on;
+}
+
+bool MainWindow::unsafeMode() {
+    return g_unsafeMode;
+}
+
 bool MainWindow::isUnsuitableTrustLocation(const QString& dir) {
     if (dir.isEmpty())
         return true;
@@ -1232,7 +1231,8 @@ bool MainWindow::openFile(const QString& filename, bool interactive) {
     if (QFile f(filename); f.open(QIODevice::ReadOnly))
         fromImage = isPng(f.read(8));
     // Veusz updateSecurityFromPath(): documents in trusted folders are
-    const bool trustedLocation = !fromImage && isTrustedLocation(filename);
+    // trusted, and with Veusz --unsafe-mode any document
+    const bool trustedLocation = g_unsafeMode || (!fromImage && isTrustedLocation(filename));
 #ifdef FEUSZ_WITH_PYTHON
     // A Python program can do anything the user can: run it only if the
     // user trusts it (plan §6), or it is in a trusted folder.
