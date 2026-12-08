@@ -5,7 +5,7 @@
 // Office), each made only when an application asks for it, from the page
 // as it was copied. Bitmaps are limited to kMaxPixels. With the page's
 // widgets (plan §7.5 stage 2), pasting into Feusz adds them, as after
-// Edit > Copy.
+// Edit > Copy. Data set on it (setData()) is offered too, before its own.
 #pragma once
 
 #include "render/displaylist.h"
