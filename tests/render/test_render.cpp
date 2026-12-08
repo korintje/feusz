@@ -310,6 +310,15 @@ private slots:
         QVERIFY(std::abs(top.x()) < 1e-9 && std::abs(top.y()) < 1e-9);
         QVERIFY(t.size.height() > u.size.height());
         QCOMPARE(t.size.width(), u.size.width());
+        // resized by factors about a point of its own: its left edge's
+        // middle stays, turned too
+        t = s;
+        t.angle = 30;
+        const QPointF left = t.edgeMiddle(3);
+        t.scaleAbout(QPointF(-1, 0), 1.5, 2);
+        QCOMPARE(t.size, QSizeF(60, 40));
+        const QPointF kept = t.edgeMiddle(3) - left;
+        QVERIFY(std::abs(kept.x()) < 1e-9 && std::abs(kept.y()) < 1e-9);
         // the rotation in steps (PowerPoint's Shift: 15 degrees)
         t = s;
         t.dragRotator(QPointF(110, 96), 15); // (about 68 degrees)
