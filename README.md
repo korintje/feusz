@@ -124,8 +124,9 @@ use Insert > Object > "Feusz Plot".
   (`src/render/excerpt.h`). A page copied is that page; widgets of one
   page are their part of it, the rest hidden. Data read from files and
   pictures are put in the plot. Widgets of several pages give no plot.
-  Other programs get its pictures too (EMF, SVG, PNG, a bitmap, made
-  when pasted). The status bar says when the plot is too large to embed,
+  Other programs get its pictures too (EMF, PNG, a bitmap, made when
+  pasted; SVG only when there is no plot to embed, since Word pastes SVG
+  rather than the plot: Copy as Image gives SVG). The status bar says when the plot is too large to embed,
   when feusz_ole is not registered or is gone, and when it is another
   Feusz's.
 - The plot's storage carries its format's version (`src/olestorage`).
