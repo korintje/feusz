@@ -22,6 +22,7 @@ their licenses. Update it whenever a dependency or derived asset is added.
 | `tests/data/golden/{3d_*,mathml}.selftest` | Rendered by Veusz 4.2.1 (C++ helpers built) with `tools/spec_extract/make_selftests.py`, which uses Veusz' self-test settings | GPL-2.0-or-later (Veusz), redistributed under GPL-3.0-or-later |
 | `src/python/plugin_field.py` | The field API of Veusz `veusz/plugins/field.py` (names and defaults) | GPL-2.0-or-later (Veusz), redistributed under GPL-3.0-or-later |
 | `src/app/icons/{button,error,settings,veusz}*.svg` | Copied from Veusz 4.2.1 `icons/` (menu and toolbar icons; see `src/app/icons/LICENSE-icons`) | GPL-2.0-or-later (Veusz icons, © 2008 Jeremy Sanders), redistributed under GPL-3.0-or-later |
+| `translations/feusz_*.ts` | Translations of Veusz 4.2.1 `translation/veusz-strings_*.ts` (by Veusz' translators), carried over to the same texts in Feusz by `tools/translations/import_veusz.py` | GPL-2.0-or-later (Veusz), redistributed under GPL-3.0-or-later |
 | `src/app/icons/kde-*.svg` | Copied from Veusz 4.2.1 `icons/`, which took them from the KDE project's Primary iconset (some adapted by Veusz) | LGPL-2.1 (© 2007 Danny Allen; notice in `src/app/icons/LICENSE-icons`) |
 
 Veusz: Copyright © 2003-2025 Jeremy Sanders and contributors,
@@ -31,7 +32,7 @@ Veusz: Copyright © 2003-2025 Jeremy Sanders and contributors,
 
 | Dependency | Use | License |
 |---|---|---|
-| Qt 6 (Core, Gui, Widgets, Network, PrintSupport, Svg, Test) | Application framework | LGPL-3.0 (or commercial) |
+| Qt 6 (Core, Gui, Widgets, Network, PrintSupport, Svg, Test; Linguist tools at build time) | Application framework; its own translations (`qtbase_*.qm`) are loaded when present | LGPL-3.0 (or commercial) |
 | CPython ≥ 3.12 | Embedded interpreter for documents that are Python programs | PSF-2.0 |
 | nanobind 3.1.0 (fetched at build time) | C++/Python bindings | BSD-3-Clause |
 | NumPy (run time, in the embedded Python) | Names available to documents, as in Veusz | BSD-3-Clause |

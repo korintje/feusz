@@ -33,6 +33,7 @@ add_library(feusz_gui STATIC
     oleclipboard.h oleclipboard.cpp
     batch.h batch.cpp
     fileopen.h fileopen.cpp
+    translation.h translation.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -85,3 +86,21 @@ set_target_properties(feusz PROPERTIES
 )
 
 install(TARGETS feusz BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+
+# Translations (plan §8.1): translations/feusz_<language>.ts, Veusz'
+# translations carried over by tools/translations/import_veusz.py, built
+# into Feusz as :/i18n/feusz_<language>.qm when Qt's Linguist tools are
+# installed (update them with the update_translations target)
+find_package(Qt6 QUIET COMPONENTS LinguistTools)
+if(Qt6LinguistTools_FOUND)
+    set(feusz_languages de_DE fr_FR it_IT ja pt_BR ru_RU zh_CN)
+    set(feusz_ts_files "")
+    foreach(language IN LISTS feusz_languages)
+        list(APPEND feusz_ts_files "${PROJECT_SOURCE_DIR}/translations/feusz_${language}.ts")
+    endforeach()
+    qt_add_translations(TARGETS feusz_gui SOURCE_TARGETS feusz_gui TS_FILES ${feusz_ts_files}
+                        RESOURCE_PREFIX "/i18n"
+                        LUPDATE_OPTIONS -locations none -no-obsolete)
+else()
+    message(STATUS "Qt Linguist tools not found: Feusz is built without its translations")
+endif()

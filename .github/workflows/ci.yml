@@ -102,6 +102,8 @@ jobs:
           python-version: '3.x'
       - name: Compile extractor
         run: python -m py_compile tools/spec_extract/extract_veusz_spec.py
+      - name: Translation import tool
+        run: python -m doctest tools/translations/import_veusz.py
       - name: Validate bundled spec JSON
         run: |
           python - <<'EOF'

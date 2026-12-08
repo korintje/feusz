@@ -67,6 +67,8 @@ double uiDate(const QVariant& value) {
 // layout changes, so that the view keeps its current cell (as Veusz'
 // models emit layoutChanged)
 class TableModel : public QAbstractTableModel {
+    Q_OBJECT
+
 public:
     explicit TableModel(Document* doc, QObject* parent) : QAbstractTableModel(parent), m_doc(doc) {
         connect(doc, &Document::aboutToChange, this, [this] { emit layoutAboutToBeChanged(); });
@@ -154,6 +156,8 @@ std::optional<QVariant> uiValue(const Dataset& ds, const QVariant& value) {
 // Veusz DatasetTableModel1D: the columns of one 1D dataset, with a
 // blank row at the end for adding values
 class Model1D final : public TableModel {
+    Q_OBJECT
+
 public:
     Model1D(Document* doc, QString name, QObject* parent)
         : TableModel(doc, parent), m_name(std::move(name)) {}
@@ -227,6 +231,8 @@ private:
 // Veusz DatasetTableModelMulti: the columns of several 1D datasets side
 // by side
 class ModelMulti final : public TableModel {
+    Q_OBJECT
+
 public:
     ModelMulti(Document* doc, QStringList names, QObject* parent)
         : TableModel(doc, parent), m_names(std::move(names)) {
@@ -343,6 +349,8 @@ private:
 // Veusz DatasetTableModel2D: the grid with the highest y at the top; the
 // headers give pixel numbers and centres, tool tips the pixels' edges
 class Model2D final : public TableModel {
+    Q_OBJECT
+
 public:
     Model2D(Document* doc, QString name, QObject* parent)
         : TableModel(doc, parent), m_name(std::move(name)) {
@@ -425,6 +433,8 @@ private:
 
 // Veusz DatasetTableModelND: the values in order, with their indices
 class ModelND final : public TableModel {
+    Q_OBJECT
+
 public:
     ModelND(Document* doc, QString name, QObject* parent)
         : TableModel(doc, parent), m_name(std::move(name)) {}
@@ -752,3 +762,5 @@ void DataEditDialog::insertRow() {
 }
 
 } // namespace feusz::app
+
+#include "dataeditdialog.moc"

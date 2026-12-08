@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "batch.h"
+#include "core/preferences.h"
 #include "fileopen.h"
 #include "icons.h"
 #include "mainwindow.h"
+#include "translation.h"
 #include "uicolors.h"
 
 #include <QApplication>
@@ -10,7 +12,6 @@
 #include <QMessageBox>
 #include <QStandardPaths>
 #include <QTimer>
-#include <QTranslator>
 
 #include <cstdio>
 
@@ -79,9 +80,10 @@ int main(int argc, char** argv) {
                                     QStringLiteral("Load the Veusz plugin from this file "
                                                    "(not supported yet)."),
                                     QStringLiteral("file"));
-    const QCommandLineOption translation(QStringLiteral("translation"),
-                                         QStringLiteral("Load this translation (.qm file)."),
-                                         QStringLiteral("file"));
+    const QCommandLineOption translation(
+        QStringLiteral("translation"),
+        QStringLiteral("Load this translation: a .qm file, or a language Feusz has (such as ja)."),
+        QStringLiteral("file"));
     // Veusz options Feusz does not have, told as such rather than unknown
     QCommandLineOption listen(QStringLiteral("listen"));
     QCommandLineOption quiet(QStringLiteral("quiet"));
@@ -113,13 +115,13 @@ int main(int argc, char** argv) {
 
     // Veusz slotStartApplication(): problems are told once started
     QStringList problems;
-    QTranslator translator;
-    if (const QString file = parser.value(translation); !file.isEmpty()) {
-        if (translator.load(file))
-            QApplication::installTranslator(&translator);
-        else
-            problems << QStringLiteral("Error loading translation \"%1\"").arg(file);
-    }
+    // (Veusz: --translation, else the preference translation_file)
+    const QString language =
+        parser.isSet(translation)
+            ? parser.value(translation)
+            : feusz::Preferences::instance().value(QStringLiteral("translation_file")).toString();
+    if (const QString problem = feusz::app::installTranslation(language); !problem.isEmpty())
+        problems << problem;
     for (const QString& file : parser.values(plugin))
         problems << QStringLiteral("Could not load the plugin %1: Feusz does not load Veusz "
                                    "plugins from files yet.")

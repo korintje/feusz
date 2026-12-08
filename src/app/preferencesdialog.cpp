@@ -3,6 +3,7 @@
 
 #include "core/preferences.h"
 #include "core/spec.h"
+#include "translation.h"
 #include "uicolors.h"
 
 #include <QButtonGroup>
@@ -99,10 +100,41 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     gridRow->addWidget(new QLabel(tr("Grid spacing"), view));
     gridRow->addWidget(m_gridSize);
     gridRow->addStretch();
+    // Veusz translationEdit (translation_file): a .qm file; Feusz also
+    // offers the languages built into it
+    m_language = new QComboBox(view);
+    m_language->setObjectName(QStringLiteral("Language"));
+    m_language->addItem(tr("English (none)"), QString());
+    for (const QString& code : builtInLanguages())
+        m_language->addItem(languageName(code), code);
+    m_language->addItem(tr("Translation file"), QStringLiteral("file"));
+    m_translationFile = new QLineEdit(view);
+    m_translationFile->setObjectName(QStringLiteral("TranslationFile"));
+    m_translationFile->setToolTip(tr("Load an externally-provided translation file on startup"));
+    QWidget* fileWidget = fileRow(m_translationFile, tr("Choose translation file"),
+                                  tr("Translation file (*.qm)"), view);
+    const QString current = prefs.value(QStringLiteral("translation_file")).toString();
+    int index = m_language->findData(current);
+    if (index < 0) {
+        index = m_language->count() - 1;
+        m_translationFile->setText(current);
+    }
+    m_language->setCurrentIndex(index);
+    const auto showFile = [this, fileWidget] {
+        fileWidget->setEnabled(m_language->currentData().toString() == QLatin1String("file"));
+    };
+    showFile();
+    connect(m_language, &QComboBox::currentIndexChanged, this, showFile);
+    auto* languageBox = new QGroupBox(tr("Translation"), view);
+    auto* ll = new QVBoxLayout(languageBox);
+    ll->addWidget(m_language);
+    ll->addWidget(fileWidget);
+    ll->addWidget(new QLabel(tr("Used when Feusz is started again."), languageBox));
     auto* vl = new QVBoxLayout(view);
     vl->addWidget(m_antialias);
     vl->addLayout(sizeRow);
     vl->addLayout(gridRow);
+    vl->addWidget(languageBox);
     vl->addWidget(undo);
     vl->addStretch();
     tabs->addTab(view, tr("View"));
@@ -362,6 +394,10 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 void PreferencesDialog::accept() {
     Preferences& prefs = Preferences::instance();
     prefs.setValue(QStringLiteral("plot_antialias"), m_antialias->isChecked());
+    const QString language = m_language->currentData().toString();
+    prefs.setValue(QStringLiteral("translation_file"), language == QLatin1String("file")
+                                                           ? m_translationFile->text().trimmed()
+                                                           : language);
     if (m_noVersionCheck->isEnabled())
         prefs.setValue(QStringLiteral("vercheck_disabled"), m_noVersionCheck->isChecked());
     if (m_iconSize->currentIndex() >= 0)

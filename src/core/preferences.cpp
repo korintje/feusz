@@ -49,6 +49,10 @@ const std::vector<Key>& keys() {
         {"dirname_usecwd", QMetaType::Bool, false},
         // the page view
         {"plot_antialias", QMetaType::Bool, true},
+        // the interface's language (Veusz translation_file: a .qm file;
+        // here also the code of a language Feusz has built in, such as
+        // "ja"), read when Feusz starts
+        {"translation_file", QMetaType::QString, QString()},
         // the user interface's colours (Veusz color_scheme, and color_*
         // there a pair of whether the default and the colour; here the
         // colour's name, empty for the default)

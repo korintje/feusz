@@ -89,8 +89,9 @@ feusz --export a.pdf --export b.png --export-option dpi=300 a.vsz b.vsz
   or from a trusted folder (plan §6); Veusz runs any document exported
   from the command line as Python. `--unsafe-mode` also trusts every
   document opened in a window, as in Veusz.
-- `--translation FILE.qm` loads a translation. `--veusz-plugin` is
-  accepted, but plugins are not loaded from files yet (Feusz says so).
+- `--translation` loads a translation (a `.qm` file, or a language Feusz
+  has, such as `ja`). `--veusz-plugin` is accepted, but plugins are not
+  loaded from files yet (Feusz says so).
   Veusz' `--listen` and `--quiet` (veusz_listen, plan D8) are not kept:
   use `feusz.embed` from Python.
 - Documents opened from the Finder or the Dock (macOS) while Feusz runs
@@ -98,6 +99,24 @@ feusz --export a.pdf --export b.png --export-option dpi=300 a.vsz b.vsz
 - On Windows, messages go to the console Feusz was started from; as for
   any windowed program, `cmd` does not wait for it unless it is started
   with `start /wait` or from a script.
+
+### Translations
+
+Feusz carries Veusz' translations (`translations/feusz_<language>.ts`)
+and builds them in when Qt's Linguist tools are installed. Choose the
+language in Edit > Preferences > View (or `--translation ja`); a `.qm`
+file of one's own may be given instead, as in Veusz. To bring the
+translations up to date after Feusz' texts change:
+
+```sh
+python tools/translations/import_veusz.py <veusz>/translation
+cmake --build build --target update_translations
+```
+
+The first fills texts that have no translation yet with Veusz' own
+translation of the same text, the second (lupdate) adds Feusz' new texts
+and writes the files in Qt's form. Texts Feusz added are left for
+translators (Qt Linguist).
 
 ### Python package (prototype)
 

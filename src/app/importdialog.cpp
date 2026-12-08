@@ -117,6 +117,8 @@ QString csvLocale(int index) {
 
 // Veusz dialog_standard.ImportTabStandard
 class StandardTab final : public ImportTab {
+    Q_OBJECT
+
 public:
     explicit StandardTab(QWidget* parent) : ImportTab(parent) {
         setObjectName(QStringLiteral("StandardTab"));
@@ -200,6 +202,8 @@ private:
 
 // Veusz dialog_csv.ImportTabCSV
 class CsvTab final : public ImportTab {
+    Q_OBJECT
+
 public:
     explicit CsvTab(QWidget* parent) : ImportTab(parent) {
         setObjectName(QStringLiteral("CsvTab"));
@@ -358,6 +362,8 @@ private:
 // and CSV options (Veusz import_2d.ui and import_nd.ui); results and
 // errors are shown in the preview
 class MatrixTab : public ImportTab {
+    Q_OBJECT
+
 public:
     explicit MatrixTab(QWidget* parent) : ImportTab(parent) {
         m_mode = choiceCombo({tr("Text"), tr("CSV")}, QStringLiteral("Mode"), this);
@@ -452,6 +458,8 @@ protected:
 
 // Veusz dialog_twod.ImportTab2D
 class TwoDTab final : public MatrixTab {
+    Q_OBJECT
+
 public:
     explicit TwoDTab(QWidget* parent) : MatrixTab(parent) {
         setObjectName(QStringLiteral("TwoDTab"));
@@ -566,6 +574,8 @@ private:
 
 // Veusz dialog_nd.ImportTabND
 class NDTab final : public MatrixTab {
+    Q_OBJECT
+
 public:
     explicit NDTab(QWidget* parent) : MatrixTab(parent) {
         setObjectName(QStringLiteral("NDTab"));
@@ -642,6 +652,8 @@ private:
 // for its fields (Veusz Field.makeControl()); results and problems are
 // shown in the preview
 class PluginTab final : public ImportTab {
+    Q_OBJECT
+
 public:
     explicit PluginTab(QWidget* parent) : ImportTab(parent) {
         setObjectName(QStringLiteral("PluginTab"));
@@ -852,6 +864,8 @@ private:
 // (Veusz fits_hdf5_tree.setupTreeView()), options for the dataset
 // selected, and a status line for results and problems
 class TreeTab : public ImportTab {
+    Q_OBJECT
+
 public:
     explicit TreeTab(QWidget* parent) : ImportTab(parent) {
         m_status = new QLabel(this);
@@ -949,6 +963,8 @@ protected:
 // import_fits.ui hdftwodgrp, fitstwodgrp): reading as 1D, ranges and,
 // for FITS images, the WCS mode
 class TwoDOptions final : public QGroupBox {
+    Q_OBJECT
+
 public:
     TwoDOptions(bool wcs, QWidget* parent) : QGroupBox(tr("2D options"), parent) {
         m_asOned = new QCheckBox(tr("Import as 1D dataset with error bars"), this);
@@ -1043,6 +1059,8 @@ private:
 
 // Veusz dialog_hdf5.ImportTabHDF5
 class Hdf5Tab final : public TreeTab {
+    Q_OBJECT
+
 public:
     explicit Hdf5Tab(QWidget* parent) : TreeTab(parent) {
         setObjectName(QStringLiteral("Hdf5Tab"));
@@ -1186,6 +1204,8 @@ private:
 
 // Veusz dialog_fits.ImportTabFITS
 class FitsTab final : public TreeTab {
+    Q_OBJECT
+
 public:
     explicit FitsTab(QWidget* parent) : TreeTab(parent) {
         setObjectName(QStringLiteral("FitsTab"));
@@ -1488,3 +1508,5 @@ void ImportDialog::doImport() {
 }
 
 } // namespace feusz::app
+
+#include "importdialog.moc"
