@@ -39,13 +39,26 @@ Veusz: Copyright © 2003-2025 Jeremy Sanders and contributors,
 | HDF5 (via vcpkg, `vcpkg.json`) | Reading HDF5 files (Veusz `ImportFileHDF5`) | BSD-3-Clause |
 | zlib, libaec (HDF5's compression filters, via vcpkg) | Compressed HDF5 data | Zlib, BSD-2-Clause |
 | scikit-build-core (build time, `pyproject.toml`) | Building the `feusz` wheel | Apache-2.0 |
-| Microsoft Visual C++ runtime (`msvcp140*.dll`, Windows wheels) | C++ standard library of the extension | Microsoft Visual C++ redistributable terms |
+| Microsoft Visual C++ runtime (`msvcp140*.dll`, `vcruntime140*.dll`; Windows wheels and packages) | C++ standard library of the extension | Microsoft Visual C++ redistributable terms |
 
 The `feusz` Python wheel bundles Qt Core, Gui and Svg (built with a
 library infix by `tools/wheel/build_qt.py`, from Qt's unmodified sources
 at download.qt.io) with its platform and image-format plugins, HDF5,
 zlib, libaec and, on Windows, the C++ runtime; Qt is used under the
 LGPL-3.0 as shared libraries that can be replaced.
+
+The program packages (`.github/workflows/release.yml`,
+`cmake/FeuszPackaging.cmake`) include, beside `LICENSE` and this file:
+Qt's libraries, plugins and translations (deployed by `windeployqt`,
+`macdeployqt` or linuxdeploy's Qt plugin; LGPL-3.0, as shared libraries
+that can be replaced), CPython with its standard library (PSF-2.0; its
+`LICENSE.txt` is in the `python` folder), NumPy with the libraries its
+wheel bundles, such as OpenBLAS and the GCC Fortran runtime (their
+licences are in `python/.../site-packages/numpy-*.dist-info`), HDF5,
+zlib and libaec, and on Windows the C++ runtime. The Linux AppImage also
+includes the system libraries that linuxdeploy does not exclude, under
+their own licences. linuxdeploy, its Qt plugin and appimagetool (MIT) are
+used only to make the AppImage.
 
 The marker-name tuple `_MARKER_CODES` in `src/python/driver.py` is
 copied from Veusz `utils/points.py` (GPL-2.0-or-later).

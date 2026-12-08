@@ -13,6 +13,10 @@
 #include "core/widget.h"
 #include "python/runtime.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <cmath>
@@ -60,6 +64,39 @@ private slots:
         QVERIFY2(python::initialize(&error), qPrintable(error));
         python::installExpressionEvaluator();
         QVERIFY(python::diagnostics().contains(QLatin1String("numpy")));
+    }
+
+    // plan §11: the standard library shipped beside Feusz' program
+    void bundledHome() {
+        QTemporaryDir root;
+        const QString app = root.filePath(QStringLiteral("bin"));
+        QVERIFY(QDir().mkpath(app));
+        QCOMPARE(python::bundledPythonHome(app), QString());
+        // a standard library (os.py where Python looks for it; any 3.x)
+        const auto make = [](const QString& home) {
+            QStringList files = {QStringLiteral("Lib/os.py")};
+            for (int minor = 0; minor < 40; ++minor)
+                files << QStringLiteral("lib/python3.%1/os.py").arg(minor);
+            for (const QString& f : files) {
+                const QString path = QDir(home).filePath(f);
+                if (!QDir().mkpath(QFileInfo(path).path()))
+                    return false;
+                QFile file(path);
+                if (!file.open(QIODevice::WriteOnly))
+                    return false;
+            }
+            return true;
+        };
+        // (an empty folder is not one)
+        QVERIFY(QDir().mkpath(QDir(app).filePath(QStringLiteral("python"))));
+        QCOMPARE(python::bundledPythonHome(app), QString());
+        QVERIFY(make(root.filePath(QStringLiteral("lib/feusz/python"))));
+        QCOMPARE(python::bundledPythonHome(app), root.filePath(QStringLiteral("lib/feusz/python")));
+        QVERIFY(make(root.filePath(QStringLiteral("Resources/python"))));
+        QCOMPARE(python::bundledPythonHome(app), root.filePath(QStringLiteral("Resources/python")));
+        // beside the program first
+        QVERIFY(make(QDir(app).filePath(QStringLiteral("python"))));
+        QCOMPARE(python::bundledPythonHome(app), QDir(app).filePath(QStringLiteral("python")));
     }
 
     // numpy arrays, tuples and dicts reach the commands as literals would

@@ -1437,13 +1437,11 @@ LoadResult loadCommandScript(Document& doc, const QString& text, const QString& 
             r.errorLine = st.line;
             r.error = st.isLiteralCall
                           ? QStringLiteral("Line %1 calls '%2', which is not a document command; "
-                                           "this file is a Python program and needs trusted "
-                                           "Python execution (not available yet)")
+                                           "this file is a Python program")
                                 .arg(st.line)
                                 .arg(st.function)
                           : QStringLiteral("Line %1 is not a plain document command (%2); this "
-                                           "file is a Python program and needs trusted Python "
-                                           "execution (not available yet)")
+                                           "file is a Python program")
                                 .arg(st.line)
                                 .arg(st.problem);
             return r;

@@ -14,6 +14,8 @@
 #include "core/error.h"
 #include "core/pyrepr.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
@@ -384,6 +386,27 @@ QString statusError(const PyStatus& status) {
 // the driver (driver.py) run in the interpreter; sets s.ok
 void loadDriver(State& s);
 
+} // namespace
+
+QString bundledPythonHome(const QString& appDir) {
+    // (the standard library's os.py, where Python's own getpath looks)
+#ifdef Q_OS_WIN
+    const QString marker = QStringLiteral("Lib/os.py");
+#else
+    const QString marker =
+        QStringLiteral("lib/python%1.%2/os.py").arg(PY_MAJOR_VERSION).arg(PY_MINOR_VERSION);
+#endif
+    const QDir dir(appDir);
+    for (const char* candidate : {"python", "../Resources/python", "../lib/feusz/python"}) {
+        const QString home = QDir::cleanPath(dir.filePath(QLatin1String(candidate)));
+        if (QFileInfo::exists(QDir(home).filePath(marker)))
+            return home;
+    }
+    return {};
+}
+
+namespace {
+
 void start(State& s) {
     if (Py_IsInitialized()) {
         s.error = QStringLiteral("Feusz cannot embed Python inside another Python process");
@@ -398,6 +421,8 @@ void start(State& s) {
     // affect Feusz' interpreter
     PyConfig_InitIsolatedConfig(&config);
     QString home = qEnvironmentVariable("FEUSZ_PYTHONHOME");
+    if (home.isEmpty() && QCoreApplication::instance())
+        home = bundledPythonHome(QCoreApplication::applicationDirPath());
 #ifdef FEUSZ_PYTHON_HOME
     if (home.isEmpty())
         home = QStringLiteral(FEUSZ_PYTHON_HOME);

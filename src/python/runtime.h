@@ -22,6 +22,14 @@ namespace feusz::python {
 // reason in `error`, if Python cannot be started.
 bool initialize(QString* error = nullptr);
 
+// The Python standard library shipped with Feusz (plan §11), as found
+// from the folder of Feusz' program `appDir`: python beside it (Windows),
+// ../Resources/python (a macOS bundle) or ../lib/feusz/python (Linux);
+// empty if there is none. Feusz' interpreter uses it, unless the
+// environment variable FEUSZ_PYTHONHOME names another; development
+// builds use the Python they were built with.
+QString bundledPythonHome(const QString& appDir);
+
 // Use the embedded Python to evaluate dataset expressions (call once at
 // start-up; Python itself starts when an expression is first evaluated).
 void installExpressionEvaluator();
