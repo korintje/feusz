@@ -86,7 +86,7 @@ set_target_properties(feusz PROPERTIES
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
 )
 
-install(TARGETS feusz BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+# (installed by cmake/FeuszPackaging.cmake)
 
 # Translations (plan §8.1): translations/feusz_<language>.ts, Veusz'
 # translations carried over by tools/translations/import_veusz.py, built

@@ -122,6 +122,32 @@ translation with Veusz' own translation of the same text, and lupdate
 again writes the files in Qt's form. Texts Feusz added are left for
 translators (Qt Linguist).
 
+### Program packages
+
+Feusz installs as a program that runs on its own, with the Python it
+embeds and numpy (`cmake/FeuszPackaging.cmake`):
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DFEUSZ_BUNDLE_PYTHON=ON
+cmake --build build-release
+cmake --install build-release --component app --prefix <dir>
+cmake --install build-release --component bundled_python --prefix <dir>
+python -I tools/packaging/smoke_test.py <dir>/bin/feusz.exe <outdir>   # optional check
+```
+
+The Python copied is the one Feusz was built with (with numpy installed
+in it); Feusz finds it beside its program (`bin/python` on Windows,
+`Contents/Resources/python` in the macOS bundle, `lib/feusz/python` on
+Linux), and `FEUSZ_PYTHONHOME` overrides it. The workflow
+`.github/workflows/release.yml` makes the packages on GitHub Actions: a
+zip for Windows (x64), a disk image for macOS (Apple silicon) and an
+AppImage for Linux (x86_64), each checked by `smoke_test.py`; a tag `v*`
+makes a draft release of them. They are not signed yet, so Windows
+SmartScreen and macOS Gatekeeper warn on first start (on macOS: open it
+with the context menu's Open). With the zip, the OLE plots are
+registered with `bineusz_ole.exe -regserverperuser` (and removed with
+`-unregserverperuser`) before deleting the folder.
+
 ### Python package (prototype)
 
 `import feusz` builds documents with Veusz' commands from an ordinary
@@ -202,6 +228,7 @@ use Insert > Object > "Feusz Plot".
 | `src/app` | Qt Widgets GUI |
 | `spec/` | Veusz compatibility specification (generated, see below) |
 | `tools/spec_extract` | Extracts the spec from a Veusz source checkout |
+| `tools/packaging`, `packaging/` | Program packages: bundling Python, the smoke test, the Linux desktop entry |
 | `tests/` | Unit and GUI smoke tests |
 | `tests/data/golden` | Veusz example documents with Veusz' own save output and setting values |
 | `tests/data/selftests` | Documents of Veusz' self test with Veusz' renderings of them |
