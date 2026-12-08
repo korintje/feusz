@@ -9,6 +9,8 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDir>
+#include <QFileInfo>
 #include <QMimeData>
 #include <QProcess>
 #include <QTest>
@@ -132,6 +134,38 @@ private slots:
         QVERIFY(!renderOlePlot(&mime, other, &medium));
         QCOMPARE(medium.tymed, DWORD(TYMED_NULL));
     }
+    // A plot larger than OLE plots may be is not added (the copy says so)
+    void tooLarge() {
+        QMimeData mime;
+        QVERIFY(feusz::app::addOlePlot(&mime, kDocument, m_presentation));
+        QMimeData large;
+        const QString huge = kDocument + QString(feusz::app::olePlotMaxBytes(), QLatin1Char('#'));
+        QVERIFY(!feusz::app::addOlePlot(&large, huge, m_presentation));
+        QVERIFY(!large.hasFormat(QLatin1String(feusz::app::kOlePlotMimeType)));
+        QVERIFY(!feusz::app::addOlePlot(&large, kDocument, QByteArray("not an EMF")));
+    }
+
+    // What keeps a pasted plot from being edited: told from the server
+    // registered, read without waiting
+    void serverProblem() {
+        using feusz::app::olePlotServerProblem;
+        QString other;
+        QVERIFY(olePlotServerProblem(QString(), &other).contains(QLatin1String("not registered")));
+        QVERIFY(olePlotServerProblem(
+                    QStringLiteral("\"C:/no such folder/feusz_ole.exe\" -Embedding"), &other)
+                    .contains(QLatin1String("gone")));
+        // (this program standing in for the server beside this Feusz)
+        const QString self = QCoreApplication::applicationFilePath();
+        QVERIFY(
+            olePlotServerProblem('"' + self + QStringLiteral("\" -Embedding"), &other).isEmpty());
+        QVERIFY(other.isEmpty());
+        // another Feusz's server: told where
+        const QString elsewhere = QDir(QString::fromLocal8Bit(qgetenv("WINDIR")))
+                                      .filePath(QStringLiteral("System32/cmd.exe"));
+        QVERIFY(olePlotServerProblem(elsewhere + QStringLiteral(" -Embedding"), &other).isEmpty());
+        QCOMPARE(QDir(other), QFileInfo(elsewhere).absoluteDir());
+    }
+
     // Feusz exits with its plot on the clipboard: Windows keeps the plot
     // (the clipboard is flushed), and nothing fails on the way out (the
     // converters once were destroyed after the platform; Qt asserted).

@@ -23,8 +23,20 @@ namespace feusz::app {
 inline constexpr char kOlePlotMimeType[] = "application/x-feusz-ole-plot";
 
 // Adds the plot of `document` (Veusz commands of a one-page document),
-// presented as `presentation` (its page as an EMF), to `mime`
-void addOlePlot(QMimeData* mime, const QString& document, const QByteArray& presentation);
+// presented as `presentation` (its page as an EMF), to `mime`. False if
+// not added: larger than OLE plots may be (olePlotMaxBytes()), or not on
+// Windows.
+bool addOlePlot(QMimeData* mime, const QString& document, const QByteArray& presentation);
+// The most bytes a plot's document, or its picture, may have
+qsizetype olePlotMaxBytes();
+
+// What keeps a plot pasted elsewhere from being edited: the OLE server
+// is not registered, or is gone (then a message saying so), or is that of
+// another Feusz (`other` set to its folder); empty if nothing. It only
+// reads the registry (no waiting). Always empty elsewhere than Windows.
+QString olePlotServerProblem(QString* other = nullptr);
+// (that of the server command `registered`, empty if none is registered)
+QString olePlotServerProblem(const QString& registered, QString* other);
 // Makes the clipboard offer what addOlePlot adds as OLE's "Embed Source"
 // and "Object Descriptor" (with the Windows platform)
 void registerOlePlotClipboardFormats();

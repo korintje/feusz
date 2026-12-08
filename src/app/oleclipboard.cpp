@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "oleclipboard.h"
 
+#include <QCoreApplication>
 #include <QDataStream>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIODevice>
 #include <QMimeData>
@@ -10,22 +13,78 @@
 #include "olestorage/plotstorage.h"
 
 #include <QWindowsMimeConverter>
+
+#include <string>
 #endif
 
 namespace feusz::app {
 
-void addOlePlot(QMimeData* mime, const QString& document, const QByteArray& presentation) {
+bool addOlePlot(QMimeData* mime, const QString& document, const QByteArray& presentation) {
 #ifdef Q_OS_WIN
+    // (as ole::writePlot() takes them)
+    if (document.toUtf8().size() + 64 > ole::maxStreamBytes ||
+        !ole::isPresentableMetafile(presentation))
+        return false;
     QByteArray bytes;
     QDataStream output(&bytes, QIODevice::WriteOnly);
     output.setVersion(QDataStream::Qt_6_8);
     output << document << presentation;
     mime->setData(QLatin1String(kOlePlotMimeType), bytes);
+    return true;
 #else
     Q_UNUSED(mime);
     Q_UNUSED(document);
     Q_UNUSED(presentation);
+    return false;
 #endif
+}
+
+qsizetype olePlotMaxBytes() {
+#ifdef Q_OS_WIN
+    return ole::maxStreamBytes;
+#else
+    return 0;
+#endif
+}
+
+QString olePlotServerProblem(QString* other) {
+#ifdef Q_OS_WIN
+    // (HKEY_CLASSES_ROOT: the user's registration, else the machine's, as
+    // OLE finds the server)
+    wchar_t clsid[40] = {};
+    StringFromGUID2(ole::plotClassId, clsid, 40);
+    const std::wstring key = L"CLSID\\" + std::wstring(clsid) + L"\\LocalServer32";
+    wchar_t value[1024] = {};
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CLASSES_ROOT, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, value,
+                     &size) != ERROR_SUCCESS)
+        return olePlotServerProblem(QString(), other);
+    return olePlotServerProblem(QString::fromWCharArray(value), other);
+#else
+    Q_UNUSED(other);
+    return {};
+#endif
+}
+
+QString olePlotServerProblem(const QString& registered, QString* other) {
+    if (registered.trimmed().isEmpty())
+        return QCoreApplication::translate(
+            "OleClipboard", "Feusz plots are not registered (feusz_ole -regserverperuser), so "
+                            "the plot pasted will not open for editing");
+    // ("path" -Embedding, or path -Embedding)
+    const QString command = registered.trimmed();
+    const QString program = command.startsWith(QLatin1Char('"'))
+                                ? command.mid(1, command.indexOf(QLatin1Char('"'), 1) - 1)
+                                : command.section(QLatin1Char(' '), 0, 0);
+    const QFileInfo server(program);
+    if (!server.isFile())
+        return QCoreApplication::translate("OleClipboard",
+                                           "The registered Feusz plot server %1 is gone, so the "
+                                           "plot pasted will not open for editing")
+            .arg(QDir::toNativeSeparators(program));
+    if (other && QDir(server.absolutePath()) != QDir(QCoreApplication::applicationDirPath()))
+        *other = QDir::toNativeSeparators(server.absolutePath());
+    return {};
 }
 
 #ifdef Q_OS_WIN

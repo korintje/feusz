@@ -1856,20 +1856,47 @@ void MainWindow::copySelected() {
             widgets.push_back(w);
     if (widgets.empty())
         return;
-    auto* mime = new QMimeData;
-    // For OLE containers (Word), first, the copied part as a plot to embed,
-    // with its picture (plan §7.5 stage 3): a page, or the part of one
-    // holding the widgets copied (none for widgets of several pages)
+    const QString widgetText = widgetsMimeText(widgets);
+    // For other programs, the copied part (plan §7.5 stage 3): a page, or
+    // the part of one holding the widgets copied. OLE containers (Word)
+    // embed it as a plot to edit; others take its pictures (EMF, SVG, PNG,
+    // a bitmap: each made when pasted, as by Copy as Image).
+    QMimeData* mime = nullptr;
+    QString note;
     if (const auto excerpt = render::excerptDocument(*m_doc, widgets)) {
+        const render::ExportOptions options = clipboardImageOptions();
+        const render::DisplayList list =
+            render::renderPage(*excerpt, *render::pages(*excerpt).front()).list;
+        auto* pictures = new PageImageMime(list, options, widgetText);
         registerOlePlotClipboardFormats();
         registerEmfClipboardFormat();
-        const QByteArray emf =
-            render::writeEmf(render::renderPage(*excerpt, *render::pages(*excerpt).front()).list);
-        addOlePlot(mime, documentSaveText(*excerpt), emf);
-        mime->setData(QStringLiteral("image/x-emf"), emf);
+        const QByteArray emf = render::writeEmf(list, render::EmfOptions{options.title});
+        pictures->setData(QStringLiteral("image/x-emf"), emf);
+        const QString document = documentSaveText(*excerpt);
+        if (addOlePlot(pictures, document, emf)) {
+            // (ToriGraph checks so too: is the server there to edit it?)
+            QString other;
+            note = olePlotServerProblem(&other);
+            if (note.isEmpty() && !other.isEmpty())
+                note = tr("Copied: the plot pasted elsewhere is edited with the Feusz in %1")
+                           .arg(other);
+        } else if (olePlotMaxBytes() > 0) {
+            note = tr("Copied as pictures only: the plot (%1 MB) is too large for other programs "
+                      "to keep (at most %2 MB)")
+                       .arg(document.toUtf8().size() / (1024 * 1024))
+                       .arg(olePlotMaxBytes() / (1024 * 1024));
+        }
+        mime = pictures;
+    } else {
+        mime = new QMimeData;
+        mime->setData(QLatin1String(kWidgetMimeType), widgetText.toUtf8());
+        if (olePlotMaxBytes() > 0)
+            note = tr("Copied for Feusz only: widgets of more than one page, or drawing "
+                      "nothing, make no plot or picture for other programs");
     }
-    mime->setData(QLatin1String(kWidgetMimeType), widgetsMimeText(widgets).toUtf8());
     QApplication::clipboard()->setMimeData(mime);
+    if (!note.isEmpty())
+        statusBar()->showMessage(note, 10000);
 }
 
 void MainWindow::pasteWidgets() {
@@ -2074,13 +2101,8 @@ QString MainWindow::exportPage(const QString& filename) {
     return render::exportList(list, filename, options);
 }
 
-QString MainWindow::copyPageAsImage() {
-    // Veusz slotWidgetCopyAsImage(), with PR #842: the page shown as SVG,
-    // PNG, a bitmap and EMF on the clipboard, with the export dialog's
-    // bitmap options, each made when pasted
-    const render::DisplayList& list = m_pageView->displayList();
-    if (list.pageSize().isEmpty())
-        return tr("There is no page to copy");
+render::ExportOptions MainWindow::clipboardImageOptions() const {
+    // (the export dialog's bitmap options)
     const Preferences& prefs = Preferences::instance();
     render::ExportOptions options;
     options.title = QFileInfo(m_filename).completeBaseName();
@@ -2088,6 +2110,17 @@ QString MainWindow::copyPageAsImage() {
     options.antialias = prefs.value(QStringLiteral("export_antialias")).toBool();
     options.background =
         render::DocColors(*m_doc).get(prefs.value(QStringLiteral("export_background")).toString());
+    return options;
+}
+
+QString MainWindow::copyPageAsImage() {
+    // Veusz slotWidgetCopyAsImage(), with PR #842: the page shown as SVG,
+    // PNG, a bitmap and EMF on the clipboard, with the export dialog's
+    // bitmap options, each made when pasted
+    const render::DisplayList& list = m_pageView->displayList();
+    if (list.pageSize().isEmpty())
+        return tr("There is no page to copy");
+    const render::ExportOptions options = clipboardImageOptions();
     // (plan §7.5 stage 2) with the page, pasted into Feusz as widgets
     QString widgets;
     try {

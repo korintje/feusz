@@ -3,6 +3,7 @@
 
 #include "pageview.h"
 #include "plugindialog.h"
+#include "render/export.h"
 
 #include <QMainWindow>
 #include <QUrl>
@@ -169,6 +170,8 @@ public:
     // Veusz edit.copy_as_image: the page shown copied to the clipboard as
     // SVG, PNG and BMP; empty on success, else the problem
     QString copyPageAsImage();
+    // the options pictures are put on the clipboard with (the export dialog's)
+    render::ExportOptions clipboardImageOptions() const;
 
 private:
     void pasteWidgets();

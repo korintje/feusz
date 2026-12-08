@@ -34,7 +34,11 @@ QStringList PageImageMime::formats() const {
     QStringList f{kSvg, kPng, kPngName, kEmf, kImage};
     if (!m_widgets.isEmpty())
         f.prepend(QLatin1String(kWidgetMimeType));
-    return f;
+    // (and what was set, first: an OLE plot, an EMF already made)
+    const QStringList set = QMimeData::formats();
+    for (const QString& s : set)
+        f.removeAll(s);
+    return set + f;
 }
 
 bool PageImageMime::hasFormat(const QString& mimeType) const {
@@ -57,6 +61,8 @@ QImage PageImageMime::bitmap() const {
 }
 
 QVariant PageImageMime::retrieveData(const QString& mimeType, QMetaType type) const {
+    if (QMimeData::formats().contains(mimeType))
+        return QMimeData::retrieveData(mimeType, type);
     if (mimeType == kImage)
         return bitmap();
     if (mimeType == QLatin1String(kWidgetMimeType) && !m_widgets.isEmpty())

@@ -92,6 +92,7 @@
 #include <QSignalSpy>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QTabWidget>
@@ -3932,8 +3933,25 @@ private slots:
                     .setting(QStringLiteral("hide"))
                     ->value()
                     .toBool());
+        // (titled as by Copy as Image: the file's name)
         QCOMPARE(presentation,
-                 feusz::render::writeEmf(feusz::render::renderPage(plot, *pages.front()).list));
+                 feusz::render::writeEmf(feusz::render::renderPage(plot, *pages.front()).list,
+                                         feusz::render::EmfOptions{QStringLiteral("copied")}));
+
+        // and pictures for other programs, made when pasted: SVG, PNG
+        // (also as Office's "PNG"), a bitmap
+        {
+            const QMimeData* mime = QApplication::clipboard()->mimeData();
+            QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
+            QImage png;
+            QVERIFY(png.loadFromData(mime->data(QStringLiteral("image/png")), "PNG"));
+            QVERIFY(mime->hasFormat(QStringLiteral("PNG")));
+            QCOMPARE(qvariant_cast<QImage>(mime->imageData()).size(), png.size());
+            // (as large as the part copied, at the export resolution)
+            const double dpi =
+                feusz::Preferences::instance().value(QStringLiteral("export_DPI")).toDouble();
+            QVERIFY(std::abs(png.width() - size.width() / 72 * dpi) <= 1);
+        }
 
         // a page: as it is
         w.selectWidget(QStringLiteral("/page1"), QStringLiteral("new"));
@@ -3953,6 +3971,9 @@ private slots:
                     ->mimeData()
                     ->data(QStringLiteral("text/x-vnd.veusz-widget-3"))
                     .startsWith("2\n"));
+        // (said so: nothing for other programs)
+        QVERIFY(!QApplication::clipboard()->mimeData()->hasFormat(QStringLiteral("image/png")));
+        QVERIFY(w.statusBar()->currentMessage().contains(QLatin1String("more than one page")));
 #endif
     }
 
