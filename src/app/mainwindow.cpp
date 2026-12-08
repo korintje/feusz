@@ -1879,6 +1879,9 @@ void MainWindow::copySelected() {
         const bool plot = addOlePlot(pictures, document, emf);
         pictures->setData(QStringLiteral("image/x-emf"), emf);
         if (plot) {
+            // (tried in Word: with SVG, or PNG by Office's name, it pastes
+            // that picture, not the plot to edit; with the others it embeds)
+            pictures->withholdOfficePictures();
             // (ToriGraph checks so too: is the server there to edit it?)
             QString other;
             note = olePlotServerProblem(&other);

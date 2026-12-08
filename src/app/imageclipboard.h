@@ -32,6 +32,10 @@ public:
     bool hasFormat(const QString& mimeType) const override;
     // the dpi bitmaps are made at
     double bitmapDpi() const;
+    // Offers neither SVG nor PNG under Office's name: Word pastes either
+    // rather than an OLE plot (Edit > Copy; PNG stays as "image/png" and the
+    // bitmap)
+    void withholdOfficePictures();
 
 protected:
     QVariant retrieveData(const QString& mimeType, QMetaType type) const override;
@@ -42,6 +46,7 @@ private:
     render::DisplayList m_list;
     render::ExportOptions m_options;
     QString m_widgets;
+    bool m_withholdOffice = false;
     mutable std::map<QString, QByteArray> m_made;
     mutable QImage m_bitmap;
 };

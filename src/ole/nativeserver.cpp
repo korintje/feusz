@@ -13,7 +13,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <rpcdcep.h>
 #include <shlobj.h>
 #include <vector>
 
@@ -26,16 +25,21 @@ QString editorProgram;
 QStringList editorArguments;
 DWORD containerOverride = 0;
 
-// The process of the container calling (I_RpcBindingInqLocalClientPID:
-// the client of the call COM is serving), or 0 if not known (a call from
-// this process)
+// The process of the container calling, or 0 if not known (a call from
+// this process): CoGetCallerTID gives the calling thread (S_FALSE: of
+// another process), whose process is then asked
 DWORD callerProcess() {
     if (containerOverride)
         return containerOverride;
-    unsigned long pid = 0;
-    if (I_RpcBindingInqLocalClientPID(nullptr, &pid) != RPC_S_OK || pid == GetCurrentProcessId())
+    DWORD threadId = 0;
+    if (CoGetCallerTID(&threadId) != S_FALSE || !threadId)
         return 0;
-    return DWORD(pid);
+    const HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, threadId);
+    if (!thread)
+        return 0;
+    const DWORD processId = GetProcessIdOfThread(thread);
+    CloseHandle(thread);
+    return processId == GetCurrentProcessId() ? 0 : processId;
 }
 
 // What the ActiveQt prototype registered (its ProgIDs, type library,
