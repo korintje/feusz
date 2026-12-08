@@ -324,15 +324,50 @@ std::vector<QRectF> PageView::labelBoxes() const {
 std::vector<render::ShapeBox> PageView::shapeBoxes() const {
     const std::optional<GroupMove> g = groupMove();
     const QStringList with = g ? movedWith(g->path) : QStringList();
+    const std::vector<std::pair<size_t, render::ShapeBox>> companions = companionShapes();
     std::vector<render::ShapeBox> out;
     for (size_t i = 0; i < m_shapes.size(); ++i)
         if (isSelected(m_shapes[i].path)) {
             const bool dragged = shapeHandle(m_drag) && m_dragItem == int(i);
             render::ShapeBox s = dragged ? m_dragShape : m_shapes[i];
+            for (const auto& [index, c] : companions)
+                if (index == i)
+                    s = c;
             if (with.contains(s.path) && !dragged)
                 s.center += g->by;
             out.push_back(s);
         }
+    return out;
+}
+
+std::vector<std::pair<size_t, render::ShapeBox>> PageView::companionShapes() const {
+    const bool resize = (m_drag >= 6 && m_drag <= 9) || edgeHandle(m_drag);
+    if ((!resize && m_drag != 11) || m_dragItem < 0 || size_t(m_dragItem) >= m_shapes.size())
+        return {};
+    const render::ShapeBox& s = m_shapes[size_t(m_dragItem)];
+    // (what stays: the corner or edge opposite the one dragged)
+    static constexpr double opposite[8][2] = {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}, // corners
+                                              {0, 1}, {-1, 0}, {0, -1}, {1, 0}};  // edges
+    QPointF anchor;
+    if (resize && !(m_dragModifiers & Qt::ControlModifier)) {
+        const int k = m_drag <= 9 ? m_drag - 6 : 4 + m_drag - 25;
+        anchor = QPointF(opposite[k][0], opposite[k][1]);
+    }
+    const double fw = s.size.width() > 0 ? m_dragShape.size.width() / s.size.width() : 1;
+    const double fh = s.size.height() > 0 ? m_dragShape.size.height() / s.size.height() : 1;
+    std::vector<std::pair<size_t, render::ShapeBox>> out;
+    for (size_t i = 0; i < m_shapes.size(); ++i) {
+        if (int(i) == m_dragItem || !isSelected(m_shapes[i].path))
+            continue;
+        render::ShapeBox b = m_shapes[i];
+        if (resize) {
+            b.scaleAbout(anchor, fw, fh);
+        } else {
+            const double a = std::fmod(b.angle + m_dragShape.angle - s.angle + 720, 360.0);
+            b.angle = std::round(a * 100) / 100;
+        }
+        out.emplace_back(i, b);
+    }
     return out;
 }
 
@@ -489,7 +524,7 @@ double distanceToSegment(QPointF p, QPointF a, QPointF b) {
 } // namespace
 
 int PageView::handleAt(QPointF pos, int* item) const {
-    constexpr double near = 5; // view pixels
+    constexpr double near = kHandleHalf + 2; // view pixels
     const auto atView = [&](QPointF view) {
         const QPointF d = view - pos;
         return std::abs(d.x()) <= near && std::abs(d.y()) <= near;
@@ -573,7 +608,8 @@ int PageView::handleAt(QPointF pos, int* item) const {
                                 .normalized()
                                 .adjusted(-3, -3, 3, 3);
         const QPointF c = viewPos(l.cross) - pos;
-        if (view.contains(pos) || (std::abs(c.x()) <= 5 && std::abs(c.y()) <= 5)) {
+        if (view.contains(pos) ||
+            (std::abs(c.x()) <= kHandleHalf + 2 && std::abs(c.y()) <= kHandleHalf + 2)) {
             if (item)
                 *item = int(i);
             return 5;
@@ -620,6 +656,26 @@ int PageView::handleAt(QPointF pos, int* item) const {
                  .contains(pos))
         return 21;
     return -1;
+}
+
+std::optional<QPointF> PageView::handleViewPos(int h, int item) const {
+    const bool shape = item >= 0 && size_t(item) < m_shapes.size();
+    const bool line = item >= 0 && size_t(item) < m_lines.size();
+    if (h >= 0 && h <= 3)
+        if (const render::MarginBox* b = selectedBox())
+            return viewPos(corner(b->bounds, h));
+    if (h >= 6 && h <= 9 && shape)
+        return viewPos(m_shapes[size_t(item)].corner(h - 6));
+    if (h == 11 && shape)
+        return rotatorPos(m_shapes[size_t(item)]);
+    if (edgeHandle(h) && shape)
+        return viewPos(m_shapes[size_t(item)].edgeMiddle(h - 25));
+    if ((h == 14 || h == 15) && line)
+        return viewPos(h == 14 ? m_lines[size_t(item)].p1 : m_lines[size_t(item)].p2);
+    if (h >= 16 && h <= 19)
+        if (const render::AxisBox* a = selectedAxis())
+            return viewPos(axisHandle(*a, h - 16));
+    return std::nullopt;
 }
 
 void PageView::mousePressEvent(QMouseEvent* event) {
@@ -669,7 +725,7 @@ void PageView::mousePressEvent(QMouseEvent* event) {
         m_sceneInterior = h == 21 && !sceneControl(0).contains(event->position());
         m_scenePan = m_sceneInterior && (event->modifiers() & Qt::ShiftModifier);
         m_panBy = QPointF();
-        m_clickModifiers = event->modifiers();
+        m_clickModifiers = m_dragModifiers = event->modifiers();
         if (sceneHandle(h))
             m_dragScene = *selectedScene();
         else if (h >= 16 && h <= 20)
@@ -738,6 +794,8 @@ QString PageView::axisValuesText(const std::vector<std::pair<QString, double>>& 
 void PageView::leaveEvent(QEvent* event) {
     QWidget::leaveEvent(event);
     emit axisValuesChanged({});
+    if (std::exchange(m_hover, std::nullopt))
+        update();
 }
 
 void PageView::mouseMoveEvent(QMouseEvent* event) {
@@ -858,6 +916,7 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
         // (plan §8.2) the modifiers as in PowerPoint: Veusz resizes about
         // the centre with Shift
         const Qt::KeyboardModifiers mods = event->modifiers();
+        m_dragModifiers = mods;
         if (m_drag == 10 && m_cropEdge >= 0) {
             cropDrag(p);
         } else if (m_drag == 10) { // Veusz updateFromLine(): moved
@@ -902,6 +961,17 @@ void PageView::mouseMoveEvent(QMouseEvent* event) {
         // (and _GraphResizableBox's)
         int item = -1;
         const int h = handleAt(event->position(), &item);
+        // (plan §8.2) the handle under the mouse shown
+        const std::optional<QPointF> hover =
+            h >= 0 ? std::optional<QPointF>(event->position()) : std::nullopt;
+        if (hover.has_value() != m_hover.has_value() || h != m_hoverHandle || item != m_hoverItem) {
+            m_hover = hover;
+            m_hoverHandle = h;
+            m_hoverItem = item;
+            update();
+        } else {
+            m_hover = hover;
+        }
         if (edgeHandle(h)) {
             // (across the edge, as the box is turned)
             const double a = std::fmod(
@@ -1021,8 +1091,10 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
         update();
         return;
     }
-    // (plan §8.2) the other selected widgets moved as far, in the same step
+    // (plan §8.2) the other selected widgets moved as far, or resized or
+    // turned, in the same step
     const std::optional<GroupMove> group = groupMove();
+    const std::vector<std::pair<size_t, render::ShapeBox>> companions = companionShapes();
     const QStringList movedTogether = group ? movedWith(group->path) : QStringList();
     if (group)
         m_doc->beginBatch(tr("move widgets"));
@@ -1098,7 +1170,14 @@ void PageView::mouseReleaseEvent(QMouseEvent* event) {
             m_doc->endBatch();
         } else if (m_cropEdge < 0 && (m_dragShape.center != s.center ||
                                       m_dragShape.size != s.size || m_dragShape.angle != s.angle)) {
+            if (!companions.empty())
+                m_doc->beginBatch(tr("adjust shapes"));
             applyShape(m_dragShape);
+            if (!companions.empty()) {
+                for (const auto& [index, c] : companions)
+                    applyShape(c);
+                m_doc->endBatch();
+            }
         }
         m_cropEdge = -1;
     } else if (drag == 5) {
@@ -1807,7 +1886,8 @@ void PageView::paintEvent(QPaintEvent*) {
         p.setPen(QPen(c, 1));
         p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
         for (int i = 0; i < 4; ++i)
-            p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(3, 3), QSizeF(6, 6)));
+            p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(kHandleHalf, kHandleHalf),
+                              QSizeF(2 * kHandleHalf, 2 * kHandleHalf)));
     } else if (const std::optional<render::AxisBox> axis = axisBox()) {
         controlled = true;
         // an axis' line (as zoomed), ends and range's ends (Veusz
@@ -1823,7 +1903,8 @@ void PageView::paintEvent(QPaintEvent*) {
         p.setPen(QPen(c, 1));
         for (int i = 0; i < (a.zoomable ? 4 : 2); ++i) {
             p.setBrush(i < 2 ? uiColor(QStringLiteral("cntrlcorner")) : c);
-            p.drawRect(QRectF(viewPos(axisHandle(a, i)) - QPointF(3, 3), QSizeF(6, 6)));
+            p.drawRect(QRectF(viewPos(axisHandle(a, i)) - QPointF(kHandleHalf, kHandleHalf),
+                              QSizeF(2 * kHandleHalf, 2 * kHandleHalf)));
         }
     } else if (const std::optional<QRectF> key = keyBox()) {
         controlled = true;
@@ -1844,8 +1925,8 @@ void PageView::paintEvent(QPaintEvent*) {
             p.drawLine(viewPos(l.p1), viewPos(l.p2));
             p.setPen(QPen(c, 1));
             p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
-            p.drawEllipse(viewPos(l.p1), 3.5, 3.5);
-            p.drawEllipse(viewPos(l.p2), 3.5, 3.5);
+            p.drawEllipse(viewPos(l.p1), kHandleHalf + 0.5, kHandleHalf + 0.5);
+            p.drawEllipse(viewPos(l.p2), kHandleHalf + 0.5, kHandleHalf + 0.5);
         }
     }
     if (const std::vector<render::ShapeBox> shapes = shapeBoxes(); !shapes.empty()) {
@@ -1861,12 +1942,14 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setPen(QPen(c, 1));
             p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
             for (int i = 0; i < 4; ++i)
-                p.drawRect(QRectF(viewPos(s.corner(i)) - QPointF(3, 3), QSizeF(6, 6)));
+                p.drawRect(QRectF(viewPos(s.corner(i)) - QPointF(kHandleHalf, kHandleHalf),
+                                  QSizeF(2 * kHandleHalf, 2 * kHandleHalf)));
             // (plan §8.2) the edges' middles, and the rotator above
             for (int e = 0; e < 4; ++e)
-                p.drawRect(QRectF(viewPos(s.edgeMiddle(e)) - QPointF(3, 3), QSizeF(6, 6)));
+                p.drawRect(QRectF(viewPos(s.edgeMiddle(e)) - QPointF(kHandleHalf, kHandleHalf),
+                                  QSizeF(2 * kHandleHalf, 2 * kHandleHalf)));
             p.drawLine(viewPos(s.rotator()), rotatorPos(s));
-            p.drawEllipse(rotatorPos(s), 3.5, 3.5);
+            p.drawEllipse(rotatorPos(s), kHandleHalf + 0.5, kHandleHalf + 0.5);
         }
     }
     if (const std::vector<QRectF> labels = labelBoxes(); !labels.empty()) {
@@ -1883,9 +1966,18 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setBrush(uiColor(QStringLiteral("cntrlcorner")));
             const QPointF cross =
                 viewPos(m_labels[i].cross + (r.topLeft() - m_labels[i].bounds.topLeft()));
-            p.drawRect(QRectF(cross - QPointF(3, 3), QSizeF(6, 6)));
+            p.drawRect(QRectF(cross - QPointF(kHandleHalf, kHandleHalf),
+                              QSizeF(2 * kHandleHalf, 2 * kHandleHalf)));
         }
     }
+    // (plan §8.2) the handle under the mouse, highlighted
+    if (m_hover && m_drag < 0)
+        if (const std::optional<QPointF> at = handleViewPos(m_hoverHandle, m_hoverItem)) {
+            p.setPen(QPen(palette().color(QPalette::Highlight), 1));
+            p.setBrush(palette().color(QPalette::Highlight));
+            p.drawRect(QRectF(*at - QPointF(kHandleHalf + 1, kHandleHalf + 1),
+                              QSizeF(2 * kHandleHalf + 2, 2 * kHandleHalf + 2)));
+        }
     // the other selected widgets (not the page itself): their outlines
     {
         QStringList others = m_selection;

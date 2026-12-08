@@ -1057,7 +1057,8 @@ private slots:
             ci.Set(r + QStringLiteral("width"), QVariantList{0.2});
             ci.Set(r + QStringLiteral("height"), QVariantList{0.2});
         }
-        const QString rect1 = QStringLiteral("/page1/rect1"), rect2 = QStringLiteral("/page1/rect2");
+        const QString rect1 = QStringLiteral("/page1/rect1"),
+                      rect2 = QStringLiteral("/page1/rect2");
         auto* view = w.findChild<PageView*>();
         w.selectWidget(rect1, QStringLiteral("new"));
         QTRY_COMPARE(view->shapeBoxes().size(), size_t(1));
@@ -1182,6 +1183,29 @@ private slots:
         QTest::keyClick(view, Qt::Key_Tab, Qt::ShiftModifier);
         QCOMPARE(view->selectedPath(), rect1);
         QVERIFY(view->hasFocus());
+
+        // both selected: one resized by an edge, the other as much, each
+        // keeping its own left edge, in one step
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(2));
+        b2 = box(rect2);
+        drag(b2.edgeMiddle(1), b2.edgeMiddle(1) + QPointF(cm, 0));
+        QTRY_VERIFY(get(rect2, "width") != 0.2);
+        QVERIFY(near(get(rect2, "width"), 0.3));
+        QVERIFY(near(get(rect1, "width"), 0.3));
+        QVERIFY(near(get(rect1, "xPos"), 0.35));
+        QCOMPARE(get(rect1, "height"), 0.2);
+        QCOMPARE(doc->undoDescription(), QStringLiteral("adjust shapes"));
+        doc->undo();
+        // ... and turned: both by as many degrees
+        QTRY_COMPARE(get(rect1, "width"), 0.2);
+        b2 = box(rect2);
+        drag(view->pagePos(view->rotatorPos(b2)), b2.center + QPointF(2 * cm, -0.3 * cm),
+             Qt::ShiftModifier);
+        QTRY_VERIFY(get(rect2, "rotate") != 0);
+        QCOMPARE(get(rect2, "rotate"), 75.0);
+        QCOMPARE(get(rect1, "rotate"), 75.0);
+        QCOMPARE(get(rect1, "xPos"), 0.3); // (about its own centre)
     }
 
     // plan §8.2: a widget dragged near the page's or another widget's edge

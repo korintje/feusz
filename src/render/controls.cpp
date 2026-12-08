@@ -182,6 +182,14 @@ void ShapeBox::dragRotator(QPointF point, double step) {
     angle = std::round(deg * 100) / 100;
 }
 
+void ShapeBox::scaleAbout(QPointF anchor, double fw, double fh) {
+    const QSizeF to(size.width() * fw, size.height() * fh);
+    center += rotated(QPointF(anchor.x() * (size.width() - to.width()) * 0.5,
+                              anchor.y() * (size.height() - to.height()) * 0.5),
+                      angle);
+    size = to;
+}
+
 std::vector<LineBox::Value> LineBox::values(QPointF a, QPointF b, double pixel) const {
     const QPointF d(pixel, pixel);
     std::vector<Value> out;

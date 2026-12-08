@@ -97,6 +97,10 @@ struct ShapeBox : Placement {
     // ... and the rotator: the angle to `point`, to 0.01 degrees, or (plan
     // §8.2) to a multiple of `step` degrees if given
     void dragRotator(QPointF point, double step = 0);
+    // (plan §8.2) the width and height times `fw` and `fh`, the point
+    // `anchor` staying (in the box's own frame, -1 to 1 across and down:
+    // (0, 0) its centre, (1, 1) its bottom right corner)
+    void scaleAbout(QPointF anchor, double fw, double fh);
 };
 
 // Veusz ControlLine for a line or arrow at one of its positions: its ends

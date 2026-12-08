@@ -118,6 +118,9 @@ public:
     // kRotatorPixels above its top edge's middle
     QPointF rotatorPos(const render::ShapeBox& s) const;
     static constexpr double kRotatorPixels = 20;
+    // (view pixels) half the size of a handle (Veusz: 3); the mouse takes
+    // it 2 pixels further
+    static constexpr double kHandleHalf = 4;
     // Veusz ControlKey: the selected key's box (points), as dragged so
     // far; dragged near a place keys are aligned to, it takes that place
     std::optional<QRectF> keyBox() const;
@@ -233,6 +236,14 @@ private:
     // left), or -1. (plan §8.2) Inside a selected shape (where it is the
     // widget on top) is 10 too, with m_hitEdge -1
     int handleAt(QPointF pos, int* item = nullptr) const;
+    // (plan §8.2, as PowerPoint) while a shape is resized or turned, the
+    // other selected shapes (their indexes into m_shapes) as far: each
+    // resized by as much (the same corner or edge staying, or its centre
+    // with Ctrl), or turned by as many degrees about its own centre
+    std::vector<std::pair<size_t, render::ShapeBox>> companionShapes() const;
+    // (view coordinates) where handle `h` (of item `item`) is drawn, if
+    // it is one
+    std::optional<QPointF> handleViewPos(int h, int item) const;
     // Veusz BoxShape.updateControlItem(): the shape as `moved`
     void applyShape(const render::ShapeBox& moved);
     // plan §8.2: the arrow keys move what is selected by `d` (points) as
@@ -327,6 +338,11 @@ private:
     double m_cropValue = 0;
     // (plan §8.2) the button pressed inside a shape: let go there, a click
     bool m_bodyPress = false;
+    Qt::KeyboardModifiers m_dragModifiers; // (as last moved)
+    // (plan §8.2) the mouse over a handle (view), and which (handleAt())
+    std::optional<QPointF> m_hover;
+    int m_hoverHandle = -1;
+    int m_hoverItem = -1;
     QPointF m_lastPos;            // (view) the mouse when last moved
     int m_dragItem = -1;          // the label or shape box dragged (m_drag 5 to 11)
     render::ShapeBox m_dragShape; // the shape so far
