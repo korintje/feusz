@@ -32,3 +32,12 @@ target_compile_definitions(test_batch PRIVATE
     FEUSZ_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden")
 # --export is run with the application beside the test binary
 add_dependencies(test_batch feusz)
+
+qt_add_executable(test_translation test_translation.cpp)
+target_link_libraries(test_translation PRIVATE Feusz::gui Qt6::Test)
+feusz_set_warnings(test_translation)
+if(FEUSZ_WITH_PYTHON)
+    feusz_copy_python_dll(test_translation)
+endif()
+add_test(NAME test_translation COMMAND test_translation)
+set_tests_properties(test_translation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

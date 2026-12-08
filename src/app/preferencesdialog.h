@@ -46,6 +46,9 @@ private:
     QSpinBox* m_undoSteps;
     QSpinBox* m_undoMemory;
     QSpinBox* m_gridSize;
+    // the interface's language: none, a built-in one, or a .qm file
+    QComboBox* m_language;
+    QLineEdit* m_translationFile;
     // Veusz' Colors tab: the scheme, and each colour chosen and whether
     // the default is used instead
     QComboBox* m_colorScheme;

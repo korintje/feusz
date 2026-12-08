@@ -190,7 +190,7 @@ void MainWindow::setToolbarIconSize(int size) {
 void MainWindow::createToolbars() {
     auto named = [this](const char* name) {
         QAction* a = findChild<QAction*>(QLatin1String(name));
-        Q_ASSERT(a);
+        Q_ASSERT_X(a, "MainWindow::createToolbars", name);
         return a;
     };
     // the icons of Veusz' actions (in its menus too)
@@ -646,11 +646,13 @@ void MainWindow::createActions() {
     QMenu* select = edit->addMenu(tr("&Select"));
     select->setObjectName(QStringLiteral("EditSelect"));
     connect(select, &QMenu::aboutToShow, this, [this, select] { updateSelectMenu(select); });
-    for (QAction* a :
-         {m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename, m_show, m_hide})
-        a->setObjectName(
-            QStringLiteral("Edit") +
-            a->text().remove(QLatin1Char('&')).remove(QLatin1Char(' ')).remove(QLatin1Char('.')));
+    // (named in English: their texts are translated)
+    const std::pair<QAction*, const char*> editNames[] = {
+        {m_cut, "EditCut"},       {m_copy, "EditCopy"},         {m_paste, "EditPaste"},
+        {m_moveUp, "EditMoveup"}, {m_moveDown, "EditMovedown"}, {m_delete, "EditDelete"},
+        {m_rename, "EditRename"}, {m_show, "EditShow"},         {m_hide, "EditHide"}};
+    for (const auto& [a, name] : editNames)
+        a->setObjectName(QLatin1String(name));
     edit->addSeparator();
     // Veusz edit.prefs
     QAction* prefs = edit->addAction(tr("Preferences…"), this, [this] {

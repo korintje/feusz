@@ -14,9 +14,10 @@ namespace feusz::app {
 
 namespace {
 
-QString tr(const char* text) {
-    return QCoreApplication::translate("DeltaInput", text);
-}
+// (its messages' translations)
+struct Text {
+    Q_DECLARE_TR_FUNCTIONS(DeltaInput)
+};
 
 // numbers written without float noise (0.1 + 0.2 is "0.3")
 QString number(double v) {
@@ -35,7 +36,7 @@ Change parseChange(const QString& delta) {
     Change c;
     QString d = delta.trimmed();
     if (d.isEmpty())
-        throw Error(tr("No change given"));
+        throw Error(Text::tr("No change given"));
     c.op = QLatin1Char('+');
     if (QStringLiteral("+-*/").contains(d.front())) {
         c.op = d.front();
@@ -46,10 +47,10 @@ Change parseChange(const QString& delta) {
         bool ok = false;
         c.factor = d.toDouble(&ok);
         if (!ok || !std::isfinite(c.factor))
-            throw Error(tr("'%1' is not a number to scale by").arg(d));
+            throw Error(Text::tr("'%1' is not a number to scale by").arg(d));
         if (c.op == QLatin1Char('/')) {
             if (c.factor == 0)
-                throw Error(tr("Cannot divide by zero"));
+                throw Error(Text::tr("Cannot divide by zero"));
             c.factor = 1.0 / c.factor;
         }
     }
@@ -62,7 +63,7 @@ double changeNumber(double v, const Change& c) {
     bool ok = false;
     const double x = c.amount.toDouble(&ok);
     if (!ok || !std::isfinite(x))
-        throw Error(tr("'%1' is not a number").arg(c.amount));
+        throw Error(Text::tr("'%1' is not a number").arg(c.amount));
     return c.op == QLatin1Char('-') ? v - x : v + x;
 }
 
@@ -114,7 +115,7 @@ std::optional<Distance> parseDistance(const QString& text) {
 QString changeDistance(const QString& cls, const QString& value, const Change& c) {
     const auto d = parseDistance(value);
     if (!d)
-        throw Error(tr("'%1' is not a distance").arg(value));
+        throw Error(Text::tr("'%1' is not a distance").arg(value));
     const bool relative = d->relative();
     double result; // in the value's unit
     QString unit = d->unit;
@@ -123,11 +124,12 @@ QString changeDistance(const QString& cls, const QString& value, const Change& c
     } else {
         const auto by = parseDistance(c.amount);
         if (!by || by->value < 0)
-            throw Error(tr("'%1' is not a distance").arg(c.amount));
+            throw Error(Text::tr("'%1' is not a distance").arg(c.amount));
         if (by->relative() != relative)
-            throw Error(relative ? tr("Give a relative change (such as 5%) to a relative distance")
-                                 : tr("Give a physical change (such as 2mm) to a physical "
-                                      "distance"));
+            throw Error(relative
+                            ? Text::tr("Give a relative change (such as 5%) to a relative distance")
+                            : Text::tr("Give a physical change (such as 2mm) to a physical "
+                                       "distance"));
         const double sum = d->amount() + (c.op == QLatin1Char('-') ? -1 : 1) * by->amount();
         // back into the value's unit
         if (unit == QLatin1String("cm"))
@@ -157,7 +159,7 @@ QString changeDistance(const QString& cls, const QString& value, const Change& c
         }
     }
     if (result < 0 && cls != QLatin1String("DisplacementPt"))
-        throw Error(tr("A distance cannot be negative"));
+        throw Error(Text::tr("A distance cannot be negative"));
     return number(result) + unit;
 }
 
@@ -182,11 +184,11 @@ bool canApplyDelta(const QString& cls) {
 
 QString applyDelta(const QString& cls, const QString& value, const QString& delta) {
     if (!canApplyDelta(cls))
-        throw Error(tr("This setting cannot be changed by an amount"));
+        throw Error(Text::tr("This setting cannot be changed by an amount"));
     const Change c = parseChange(delta);
     const QString v = value.trimmed();
     if (v.compare(QLatin1String("Auto"), Qt::CaseInsensitive) == 0)
-        throw Error(tr("The value is Auto: there is no number to change"));
+        throw Error(Text::tr("The value is Auto: there is no number to change"));
 
     if (cls.startsWith(QLatin1String("Distance")) || cls == QLatin1String("DisplacementPt"))
         return changeDistance(cls, v, c);
@@ -195,13 +197,13 @@ QString applyDelta(const QString& cls, const QString& value, const QString& delt
         // each number of the list
         const QStringList parts = v.split(QLatin1Char(','), Qt::SkipEmptyParts);
         if (parts.isEmpty())
-            throw Error(tr("There are no numbers to change"));
+            throw Error(Text::tr("There are no numbers to change"));
         QStringList out;
         for (const QString& p : parts) {
             bool ok = false;
             const double x = p.trimmed().toDouble(&ok);
             if (!ok)
-                throw Error(tr("'%1' is not a list of numbers").arg(v));
+                throw Error(Text::tr("'%1' is not a list of numbers").arg(v));
             out << number(changeNumber(x, c));
         }
         return out.join(QStringLiteral(", "));
@@ -210,7 +212,7 @@ QString applyDelta(const QString& cls, const QString& value, const QString& delt
     bool ok = false;
     const double x = v.toDouble(&ok);
     if (!ok)
-        throw Error(tr("'%1' is not a number").arg(v));
+        throw Error(Text::tr("'%1' is not a number").arg(v));
     const double r = changeNumber(x, c);
     if (cls == QLatin1String("Int"))
         return QString::number(std::llround(r));

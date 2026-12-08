@@ -592,6 +592,8 @@ void placeBelow(QWidget* popup, QWidget* anchor) {
 // Veusz controls _FillBox: a popup editing all the options of one fill of a
 // list (Veusz BrushExtended); the row is given when it closes
 class FillPopup : public QFrame {
+    Q_OBJECT
+
 public:
     FillPopup(const Document& doc, const render::DocColors& colors, QVariantList row,
               QWidget* anchor, std::function<void(const QVariantList&)> closing)
@@ -1337,3 +1339,5 @@ void PropertyEditor::showContextMenu(const QPoint& pos) {
 }
 
 } // namespace feusz::app
+
+#include "propertyeditor.moc"

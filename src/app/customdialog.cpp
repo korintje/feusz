@@ -63,6 +63,8 @@ std::optional<QVariant> literal(const QString& text) {
 
 // Veusz CustomItemModel: one kind of custom definition
 class CustomItemModel final : public QAbstractTableModel {
+    Q_OBJECT
+
 public:
     CustomItemModel(Document* doc, Kind kind, QObject* parent)
         : QAbstractTableModel(parent), m_doc(doc), m_kind(kind) {
@@ -341,3 +343,5 @@ QString CustomDialog::loadFrom(const QString& filename) {
 }
 
 } // namespace feusz::app
+
+#include "customdialog.moc"

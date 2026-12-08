@@ -120,6 +120,8 @@ void populate(QComboBox* combo, QStringList items) {
 
 // Veusz MultiSettingWidget: a list of values, with + and - by each
 class MultiEdit final : public QWidget {
+    Q_OBJECT
+
 public:
     // `items`: the choices of each (editable) entry, or none for text
     MultiEdit(std::function<QStringList()> items, QWidget* parent)
@@ -631,3 +633,5 @@ void PluginDialog::apply() {
 }
 
 } // namespace feusz::app
+
+#include "plugindialog.moc"
