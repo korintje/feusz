@@ -2022,7 +2022,10 @@ void MainWindow::selectPath(const QString& path) {
     }
     if (!idx.isValid())
         idx = m_treeModel->index(0, 0);
-    m_tree->setCurrentIndex(idx);
+    // (that one alone: QTreeView::setCurrentIndex() would add it to the
+    // selection while Ctrl is held)
+    m_tree->selectionModel()->setCurrentIndex(
+        idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     m_tree->scrollTo(idx);
     onSelectionChanged();
 }
