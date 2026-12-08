@@ -14,6 +14,7 @@
 #include "core/widget.h"
 #include "databrowser.h"
 #include "historyview.h"
+#include "translation.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
@@ -834,8 +835,8 @@ void MainWindow::createActions() {
             QAction* a =
                 sub->addAction(tr("Add %1").arg(type), this, [this, type] { insertWidget(type); });
             a->setData(type);
-            a->setToolTip(t->description);
-            a->setStatusTip(t->description);
+            a->setToolTip(specText(t->description));
+            a->setStatusTip(specText(t->description));
             // (Feusz' implicit functions: the function's icon)
             a->setIcon(
                 icon(QStringLiteral("button_") +

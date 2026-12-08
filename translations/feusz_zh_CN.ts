@@ -216,6 +216,2921 @@
     </message>
 </context>
 <context>
+    <name>VeuszSpec</name>
+    <message>
+        <source>3D axis</source>
+        <translation>3维轴</translation>
+    </message>
+    <message>
+        <source>3D function</source>
+        <translation>3维函数</translation>
+    </message>
+    <message>
+        <source>3D points</source>
+        <translation>3D 点</translation>
+    </message>
+    <message>
+        <source>3D surface</source>
+        <translation>3D 曲面</translation>
+    </message>
+    <message>
+        <source>3D volume</source>
+        <translation>三维物体体积</translation>
+    </message>
+    <message>
+        <source>3d graph</source>
+        <translation>3D 图形</translation>
+    </message>
+    <message>
+        <source>3d scene</source>
+        <translation>3D 场景</translation>
+    </message>
+    <message>
+        <source>A scale factor to apply to the values of the tick labels</source>
+        <translation>刻度标识值缩放系数</translation>
+    </message>
+    <message>
+        <source>Additional offset of axis label from axis tick labels</source>
+        <translation>轴标识到刻度标识的偏移量</translation>
+    </message>
+    <message>
+        <source>Additional offset of axis tick labels from axis</source>
+        <translation>刻度标识到轴的偏移量</translation>
+    </message>
+    <message>
+        <source>Alignment of key symbols relative to text</source>
+        <translation>图例符号对齐到文本</translation>
+    </message>
+    <message>
+        <source>An axis based on a function of the values of another axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>角度</translation>
+    </message>
+    <message>
+        <source>Angle by which to rotate label by</source>
+        <translation>标识旋转角度</translation>
+    </message>
+    <message>
+        <source>Angle direction</source>
+        <translation>角度方向</translation>
+    </message>
+    <message>
+        <source>Angle of the label in degrees</source>
+        <translation>标识角度</translation>
+    </message>
+    <message>
+        <source>Angle of the labels in degrees</source>
+        <translation>标签的角度</translation>
+    </message>
+    <message>
+        <source>Angles</source>
+        <translation>角度</translation>
+    </message>
+    <message>
+        <source>Angular units</source>
+        <translation>角度单位</translation>
+    </message>
+    <message>
+        <source>Area fill 1</source>
+        <translation>区域填充1</translation>
+    </message>
+    <message>
+        <source>Area fill 2</source>
+        <translation>区域填充2</translation>
+    </message>
+    <message>
+        <source>Arrange graphs in a grid</source>
+        <translation>在网格中排列图形</translation>
+    </message>
+    <message>
+        <source>Arrow back</source>
+        <translation>箭头向后</translation>
+    </message>
+    <message>
+        <source>Arrow fill</source>
+        <translation>箭头填充</translation>
+    </message>
+    <message>
+        <source>Arrow front</source>
+        <translation>箭头向前</translation>
+    </message>
+    <message>
+        <source>Arrow in back direction</source>
+        <translation>箭头指向后方</translation>
+    </message>
+    <message>
+        <source>Arrow in front direction</source>
+        <translation>箭头指向前方</translation>
+    </message>
+    <message>
+        <source>Arrow left</source>
+        <translation>左箭头</translation>
+    </message>
+    <message>
+        <source>Arrow right</source>
+        <translation>右箭头</translation>
+    </message>
+    <message>
+        <source>Arrow size</source>
+        <translation>箭头大小</translation>
+    </message>
+    <message>
+        <source>Arrow to plot on left side</source>
+        <translation>在左侧绘制箭头</translation>
+    </message>
+    <message>
+        <source>Arrow to plot on right side</source>
+        <translation>在右侧绘制箭头</translation>
+    </message>
+    <message>
+        <source>Aspect ratio</source>
+        <translation>高宽比</translation>
+    </message>
+    <message>
+        <source>At edge</source>
+        <translation>在边缘</translation>
+    </message>
+    <message>
+        <source>Auto mirror</source>
+        <translation>自动镜像</translation>
+    </message>
+    <message>
+        <source>Auto range</source>
+        <translation>自动范围</translation>
+    </message>
+    <message>
+        <source>Automatic or fixed graph size scaling value</source>
+        <translation>自动或固定图形大小缩放值</translation>
+    </message>
+    <message>
+        <source>Axes of plot surface</source>
+        <translation>绘图表面的轴</translation>
+    </message>
+    <message>
+        <source>Axes to use for plotting coordinates</source>
+        <translation>用于绘制坐标的轴</translation>
+    </message>
+    <message>
+        <source>Axis label</source>
+        <translation>轴标识</translation>
+    </message>
+    <message>
+        <source>Axis label text</source>
+        <translation>轴标识文本</translation>
+    </message>
+    <message>
+        <source>Axis line</source>
+        <translation>轴线</translation>
+    </message>
+    <message>
+        <source>Axis position</source>
+        <translation>轴位置</translation>
+    </message>
+    <message>
+        <source>Axis position 1</source>
+        <translation>轴位置1</translation>
+    </message>
+    <message>
+        <source>Axis position 2</source>
+        <translation>轴位置2</translation>
+    </message>
+    <message>
+        <source>Axis to a plot or shared in a grid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axis which this axis is based on</source>
+        <translation>该轴所基于的轴</translation>
+    </message>
+    <message>
+        <source>Axis with breaks in it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation type="unfinished">返回</translation>
+    </message>
+    <message>
+        <source>Back color</source>
+        <translation type="unfinished">背景颜色</translation>
+    </message>
+    <message>
+        <source>Back hide</source>
+        <translation type="unfinished">隐藏背景</translation>
+    </message>
+    <message>
+        <source>Back trans.</source>
+        <translation type="unfinished">背景透明度.</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>背景</translation>
+    </message>
+    <message>
+        <source>Band</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band of the fitted function (confidence) or of new data (prediction), as lmfit&apos;s eval_uncertainty (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bar fill</source>
+        <translation>条填充</translation>
+    </message>
+    <message>
+        <source>Bars direction</source>
+        <translation>小棒指向</translation>
+    </message>
+    <message>
+        <source>Base graph</source>
+        <translation>底图</translation>
+    </message>
+    <message>
+        <source>Base length</source>
+        <translation>基准长度</translation>
+    </message>
+    <message>
+        <source>Base length of unit vector</source>
+        <translation>单位向量的基准长度</translation>
+    </message>
+    <message>
+        <source>Bin dataset</source>
+        <translation>分箱数据集</translation>
+    </message>
+    <message>
+        <source>Bin scaling</source>
+        <translation>Bin 缩放尺度</translation>
+    </message>
+    <message>
+        <source>Binning</source>
+        <translation>分箱</translation>
+    </message>
+    <message>
+        <source>Binning mode</source>
+        <translation>分箱筛选模式</translation>
+    </message>
+    <message>
+        <source>Blank page</source>
+        <translation>空白页</translation>
+    </message>
+    <message>
+        <source>Bold</source>
+        <translation>粗体</translation>
+    </message>
+    <message>
+        <source>Bold font</source>
+        <translation>加粗的字体</translation>
+    </message>
+    <message>
+        <source>Border</source>
+        <translation>边线</translation>
+    </message>
+    <message>
+        <source>Bottom axis label text</source>
+        <translation>底部轴标识文本</translation>
+    </message>
+    <message>
+        <source>Bottom margin</source>
+        <translation>下边距</translation>
+    </message>
+    <message>
+        <source>Bottom origin</source>
+        <translation>下原点</translation>
+    </message>
+    <message>
+        <source>Box border</source>
+        <translation>箱边线</translation>
+    </message>
+    <message>
+        <source>Box fill</source>
+        <translation>箱填充</translation>
+    </message>
+    <message>
+        <source>Box line</source>
+        <translation>箱体线条</translation>
+    </message>
+    <message>
+        <source>Box max</source>
+        <translation>箱最大值</translation>
+    </message>
+    <message>
+        <source>Box min</source>
+        <translation>箱最小值</translation>
+    </message>
+    <message>
+        <source>Break pairs</source>
+        <translation>中断值</translation>
+    </message>
+    <message>
+        <source>Break positions</source>
+        <translation>中断位置</translation>
+    </message>
+    <message>
+        <source>Calculate</source>
+        <translation type="unfinished">计算</translation>
+    </message>
+    <message>
+        <source>Calculate statistics from datasets rather than given manually</source>
+        <translation>从数据集计算统计数据而不是手动给出</translation>
+    </message>
+    <message>
+        <source>Calculate when binning</source>
+        <translation>分箱时计算</translation>
+    </message>
+    <message>
+        <source>Cartesian (dx,dy) or polar (r,theta)</source>
+        <translation>笛卡尔坐标(dx,dy)或极坐标(r,theta)</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>截取</translation>
+    </message>
+    <message>
+        <source>Clip line to its container</source>
+        <translation>将线截取到其容器</translation>
+    </message>
+    <message>
+        <source>Clip shape to its container</source>
+        <translation>将形状截取到其容器</translation>
+    </message>
+    <message>
+        <source>Clip text to its container</source>
+        <translation>将文本截取到其容器</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation type="unfinished">颜色</translation>
+    </message>
+    <message>
+        <source>Color function</source>
+        <translation>函数颜色</translation>
+    </message>
+    <message>
+        <source>Color map</source>
+        <translation>颜色表</translation>
+    </message>
+    <message>
+        <source>Color of lighting</source>
+        <translation>光源颜色</translation>
+    </message>
+    <message>
+        <source>Color of line</source>
+        <translation>线颜色</translation>
+    </message>
+    <message>
+        <source>Color of surface</source>
+        <translation>曲面颜色</translation>
+    </message>
+    <message>
+        <source>Color the gradient goes to (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Color theme</source>
+        <translation>颜色主题</translation>
+    </message>
+    <message>
+        <source>Colormap</source>
+        <translation>颜色表</translation>
+    </message>
+    <message>
+        <source>Column scalings</source>
+        <translation>列缩放</translation>
+    </message>
+    <message>
+        <source>Columns</source>
+        <translation type="unfinished">列</translation>
+    </message>
+    <message>
+        <source>Contour fills</source>
+        <translation>等高线填充</translation>
+    </message>
+    <message>
+        <source>Contour labels</source>
+        <translation>等高线标识</translation>
+    </message>
+    <message>
+        <source>Contour lines</source>
+        <translation>等高线</translation>
+    </message>
+    <message>
+        <source>Coord system</source>
+        <translation>坐标系</translation>
+    </message>
+    <message>
+        <source>Corresponding widget</source>
+        <translation>关联部件</translation>
+    </message>
+    <message>
+        <source>Cov(X,X)</source>
+        <translation>协方差矩阵(X,X)</translation>
+    </message>
+    <message>
+        <source>Cov(X,Y)</source>
+        <translation>协方差矩阵(X,Y)</translation>
+    </message>
+    <message>
+        <source>Cov(Y,X)</source>
+        <translation>协方差矩阵(Y,X)</translation>
+    </message>
+    <message>
+        <source>Cov(Y,Y)</source>
+        <translation>协方差矩阵(Y,Y)</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (X,X) [computed from data if blank]</source>
+        <translation>协方差矩阵输入(X,X)[空白则从数据计算]</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (X,Y) [computed from data if blank]</source>
+        <translation>协方差矩阵输入 (X,Y) [空白则从数据计算]</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (Y,X) [computed from data if blank]</source>
+        <translation>协方差矩阵输入 (Y,X) [空白则从数据计算]</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (Y,Y) [computed from data if blank]</source>
+        <translation>协方差矩阵输入 (Y,Y) [空白则从数据计算]</translation>
+    </message>
+    <message>
+        <source>Crop bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crop left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crop right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crop top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Data gaps</source>
+        <translation>数据缺口间隙</translation>
+    </message>
+    <message>
+        <source>Data scaling before creating bins</source>
+        <translation>创建分箱之前的数据尺度</translation>
+    </message>
+    <message>
+        <source>Dataset</source>
+        <translation type="unfinished">数据集</translation>
+    </message>
+    <message>
+        <source>Dataset 1</source>
+        <translation>数据集1</translation>
+    </message>
+    <message>
+        <source>Dataset 2</source>
+        <translation>数据集2</translation>
+    </message>
+    <message>
+        <source>Dataset containing 1st dataset, list of values or expression</source>
+        <translation>包含第1个数据集、值列表或表达式的数据集</translation>
+    </message>
+    <message>
+        <source>Dataset containing 2nd dataset, list of values or expression</source>
+        <translation>包含第2个数据集、值列表或表达式的数据集</translation>
+    </message>
+    <message>
+        <source>Dataset or list of values giving positions of boxes (optional)</source>
+        <translation>箱形位置数据集或列表(可选)</translation>
+    </message>
+    <message>
+        <source>Dataset or string to label bars</source>
+        <translation>条标识数据集和字符串</translation>
+    </message>
+    <message>
+        <source>Dataset or string to label points</source>
+        <translation>用于标识点的数据集或字符串</translation>
+    </message>
+    <message>
+        <source>Dataset to apply binning to</source>
+        <translation>要应用分箱的数据集</translation>
+    </message>
+    <message>
+        <source>Dataset to plot</source>
+        <translation>绘图数据集</translation>
+    </message>
+    <message>
+        <source>Dataset to use for transparency (0 to 1)</source>
+        <translation>透明度数据集(0到1)</translation>
+    </message>
+    <message>
+        <source>Dataset with box maxima or list of values</source>
+        <translation>箱最大值数据集或列表</translation>
+    </message>
+    <message>
+        <source>Dataset with box minima or list of values</source>
+        <translation>箱最小值数据集或列表</translation>
+    </message>
+    <message>
+        <source>Dataset with means or list of values</source>
+        <translation>平均值数据集或列表</translation>
+    </message>
+    <message>
+        <source>Dataset with medians or list of values</source>
+        <translation>中值数据集或列表</translation>
+    </message>
+    <message>
+        <source>Dataset with whisker maxima or list of values</source>
+        <translation>须最大值数据集或列表</translation>
+    </message>
+    <message>
+        <source>Dataset with whisker minima or list of values</source>
+        <translation>须最小值数据集或列表</translation>
+    </message>
+    <message>
+        <source>Datasets</source>
+        <translation type="unfinished">数据集</translation>
+    </message>
+    <message>
+        <source>Datasets containing lengths of bars</source>
+        <translation>条长度数据集</translation>
+    </message>
+    <message>
+        <source>Datasets containing values to calculate statistics for</source>
+        <translation>包含计算统计值的数据集</translation>
+    </message>
+    <message>
+        <source>Def. error type</source>
+        <translation>默认误差类型</translation>
+    </message>
+    <message>
+        <source>Default absolute/relative error value for data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default error</source>
+        <translation>默认误差</translation>
+    </message>
+    <message>
+        <source>Default error type</source>
+        <translation>默认错误类型</translation>
+    </message>
+    <message>
+        <source>Default font color</source>
+        <translation>默认字体颜色</translation>
+    </message>
+    <message>
+        <source>Default font size</source>
+        <translation>默认字体大小</translation>
+    </message>
+    <message>
+        <source>Default font style</source>
+        <translation>默认字体样式</translation>
+    </message>
+    <message>
+        <source>Default line color</source>
+        <translation>默认线颜色</translation>
+    </message>
+    <message>
+        <source>Default line width</source>
+        <translation>默认线宽</translation>
+    </message>
+    <message>
+        <source>Depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Description of the plotted data to appear in key</source>
+        <translation>图例中显示的数据描述</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>方向</translation>
+    </message>
+    <message>
+        <source>Direction of 0 angle</source>
+        <translation>0度角方向</translation>
+    </message>
+    <message>
+        <source>Direction of axis</source>
+        <translation>轴的方向</translation>
+    </message>
+    <message>
+        <source>Distance</source>
+        <translation>距离</translation>
+    </message>
+    <message>
+        <source>Distance from bottom of graph to edge</source>
+        <translation>图形底部到页面下边的距离</translation>
+    </message>
+    <message>
+        <source>Distance from bottom of grid to edge of page</source>
+        <translation>网格底部到页面下边的距离</translation>
+    </message>
+    <message>
+        <source>Distance from left of graph to edge</source>
+        <translation>图形左侧到页面左边的距离</translation>
+    </message>
+    <message>
+        <source>Distance from left of grid to edge of page</source>
+        <translation>网格左侧到页面左边的距离</translation>
+    </message>
+    <message>
+        <source>Distance from right of graph to edge</source>
+        <translation>图形右侧到页面右边的距离</translation>
+    </message>
+    <message>
+        <source>Distance from right of grid to edge of page</source>
+        <translation>网格右侧到页面右边的距离</translation>
+    </message>
+    <message>
+        <source>Distance from top of graph to edge</source>
+        <translation>图形顶部到页面上边的距离</translation>
+    </message>
+    <message>
+        <source>Distance from top of grid to edge of page</source>
+        <translation>网格顶部到页面上边的距离</translation>
+    </message>
+    <message>
+        <source>Divisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draw Mode</source>
+        <translation>绘图模式</translation>
+    </message>
+    <message>
+        <source>Drawing style</source>
+        <translation>绘图类型</translation>
+    </message>
+    <message>
+        <source>Edge to fill towards</source>
+        <translation>填充的边缘</translation>
+    </message>
+    <message>
+        <source>Effect of gaps or NaN values in input datasets</source>
+        <translation>输入数据集中的缺口或NaN值的影响</translation>
+    </message>
+    <message>
+        <source>Ellipse</source>
+        <translation>椭圆</translation>
+    </message>
+    <message>
+        <source>Ellipse fill</source>
+        <translation>椭圆填充</translation>
+    </message>
+    <message>
+        <source>Ellipse line</source>
+        <translation>椭圆线</translation>
+    </message>
+    <message>
+        <source>Embedded base 64-encoded image data, used if filename set to {embedded}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Embedded data</source>
+        <translation>嵌入数据</translation>
+    </message>
+    <message>
+        <source>Embedded scalable vector graphic data, used if filename set to {embedded}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation>启用</translation>
+    </message>
+    <message>
+        <source>Enable lighting</source>
+        <translation>启用光源</translation>
+    </message>
+    <message>
+        <source>End size</source>
+        <translation>末端大小</translation>
+    </message>
+    <message>
+        <source>English locale</source>
+        <translation>英语环境</translation>
+    </message>
+    <message>
+        <source>Error bar</source>
+        <translation>误差线</translation>
+    </message>
+    <message>
+        <source>Error bar line</source>
+        <translation>误差条线</translation>
+    </message>
+    <message>
+        <source>Error bar style to show</source>
+        <translation>误差条显示样式</translation>
+    </message>
+    <message>
+        <source>Error estimation</source>
+        <translation>错误估计</translation>
+    </message>
+    <message>
+        <source>Error style</source>
+        <translation>误差样式</translation>
+    </message>
+    <message>
+        <source>Exact interval between major ticks on linear axes; 0 for automatic (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exclude</source>
+        <translation>排除</translation>
+    </message>
+    <message>
+        <source>Exclude item from displaying (comma separated names)</source>
+        <translation>从显示中排除项目（以逗号分隔的名称）</translation>
+    </message>
+    <message>
+        <source>Extend axis to zero if close (UNUSED)</source>
+        <translation>如果关闭则延伸轴到0(UNUSED)</translation>
+    </message>
+    <message>
+        <source>Filename</source>
+        <translation type="unfinished">文件名</translation>
+    </message>
+    <message>
+        <source>Fill</source>
+        <translation>填充</translation>
+    </message>
+    <message>
+        <source>Fill 1</source>
+        <translation>填充1</translation>
+    </message>
+    <message>
+        <source>Fill 2</source>
+        <translation>填充2</translation>
+    </message>
+    <message>
+        <source>Fill above</source>
+        <translation>填充上方</translation>
+    </message>
+    <message>
+        <source>Fill below</source>
+        <translation>填充下方</translation>
+    </message>
+    <message>
+        <source>Fill between the line and these Y values (at the X data) where the line is above them, instead of to an edge (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill between the line and these Y values (at the X data) where the line is below them, instead of to an edge (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill colour</source>
+        <translation>填充颜色</translation>
+    </message>
+    <message>
+        <source>Fill factor</source>
+        <translation>填充因子</translation>
+    </message>
+    <message>
+        <source>Fill fraction</source>
+        <translation>填充率</translation>
+    </message>
+    <message>
+        <source>Fill fraction of boxes</source>
+        <translation>箱填充率</translation>
+    </message>
+    <message>
+        <source>Fill going from the color to the gradient color (solid fills; Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill over</source>
+        <translation>填充覆盖</translation>
+    </message>
+    <message>
+        <source>Fill style</source>
+        <translation type="unfinished">填充样式</translation>
+    </message>
+    <message>
+        <source>Fill styles</source>
+        <translation>填充样式</translation>
+    </message>
+    <message>
+        <source>Fill styles for dataset bars</source>
+        <translation>数据条填充样式</translation>
+    </message>
+    <message>
+        <source>Fill styles to plot between contours</source>
+        <translation>等高线之间的填充样式</translation>
+    </message>
+    <message>
+        <source>Fill to</source>
+        <translation>填充到</translation>
+    </message>
+    <message>
+        <source>Fill to data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill to this edge/position</source>
+        <translation>填充到此边缘/位置</translation>
+    </message>
+    <message>
+        <source>Fill type</source>
+        <translation>填充类型</translation>
+    </message>
+    <message>
+        <source>Fill under</source>
+        <translation>填充</translation>
+    </message>
+    <message>
+        <source>Filling factor (0-1)</source>
+        <translation>填充因子 (0-1)</translation>
+    </message>
+    <message>
+        <source>Filling fraction of bars (between 0 and 1)</source>
+        <translation>条填充率(介于0和1之间)</translation>
+    </message>
+    <message>
+        <source>Filling fraction of groups of bars (between 0 and 1)</source>
+        <translation>条组填充率(介于0和1之间)</translation>
+    </message>
+    <message>
+        <source>Fit &amp;chi;&lt;sup&gt;2&lt;/sup&gt;</source>
+        <translation>拟合&amp;chi;&lt;sup&gt;2&lt;/sup&gt;</translation>
+    </message>
+    <message>
+        <source>Fit a function to data</source>
+        <translation>将函数拟合到数据</translation>
+    </message>
+    <message>
+        <source>Fit d.o.f.</source>
+        <translation>拟合自由度d.o.f.</translation>
+    </message>
+    <message>
+        <source>Fit only range</source>
+        <translation>仅拟合轴范围</translation>
+    </message>
+    <message>
+        <source>Fit only the data between the minimum and maximum of the axis for the function variable</source>
+        <translation>仅拟合函数变量轴的最小值和最大值之间的数据</translation>
+    </message>
+    <message>
+        <source>Fit reduced &amp;chi;&lt;sup&gt;2&lt;/sup&gt;</source>
+        <translation>拟合减少&amp;chi;&lt;sup&gt;2&lt;/sup&gt;</translation>
+    </message>
+    <message>
+        <source>Fitter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fix aspect ratio of graph to this value</source>
+        <translation>设定图形高宽比为此数值</translation>
+    </message>
+    <message>
+        <source>Fixed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font</source>
+        <translation>字体</translation>
+    </message>
+    <message>
+        <source>Font color</source>
+        <translation>字体颜色</translation>
+    </message>
+    <message>
+        <source>Font name</source>
+        <translation>字体名称</translation>
+    </message>
+    <message>
+        <source>Font size</source>
+        <translation type="unfinished">字体大小</translation>
+    </message>
+    <message>
+        <source>Font style</source>
+        <translation>字体样式</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation type="unfinished">格式</translation>
+    </message>
+    <message>
+        <source>Format of the tick labels</source>
+        <translation>刻度标识格式</translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the bottom, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the left, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the right, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the top, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fractional origin of bottom axis at its left</source>
+        <translation>底轴左侧的分数原点</translation>
+    </message>
+    <message>
+        <source>Fractional origin of left axis at its top</source>
+        <translation>左轴顶部的分数原点</translation>
+    </message>
+    <message>
+        <source>Fractional position of axis in its perpendicular direction</source>
+        <translation>轴垂直方向位置</translation>
+    </message>
+    <message>
+        <source>Fractional position of axis in its perpendicular direction 1</source>
+        <translation>在垂直方向1上的坐标轴位置</translation>
+    </message>
+    <message>
+        <source>Fractional position of axis in its perpendicular direction 2</source>
+        <translation>在垂直方向2上的坐标轴位置</translation>
+    </message>
+    <message>
+        <source>Fractional position of lower end of axis on graph</source>
+        <translation>轴最小值在图形中的位置</translation>
+    </message>
+    <message>
+        <source>Fractional position of upper end of axis on graph</source>
+        <translation>轴最大值在图形中的位置</translation>
+    </message>
+    <message>
+        <source>Fractional size of plot</source>
+        <translation>绘图分数大小</translation>
+    </message>
+    <message>
+        <source>Function</source>
+        <translation>函数</translation>
+    </message>
+    <message>
+        <source>Function expression</source>
+        <translation>函数表达式</translation>
+    </message>
+    <message>
+        <source>Function for x coordinate</source>
+        <translation>x函数协调</translation>
+    </message>
+    <message>
+        <source>Function for y coordinate</source>
+        <translation>Y 函数协调拟合</translation>
+    </message>
+    <message>
+        <source>Function for z coordinate</source>
+        <translation>Z 函数拟合</translation>
+    </message>
+    <message>
+        <source>Function of x and y whose zeros are drawn: F(x, y) = 0</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Function to fit</source>
+        <translation>拟合函数</translation>
+    </message>
+    <message>
+        <source>Function to give color (0-1)</source>
+        <translation>函数颜色 （0-1）</translation>
+    </message>
+    <message>
+        <source>Gap between grid members</source>
+        <translation>网格成员之间的距离</translation>
+    </message>
+    <message>
+        <source>Gradient</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gradient color</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Grid line</source>
+        <translation>网格线</translation>
+    </message>
+    <message>
+        <source>Grid lines</source>
+        <translation>网格线</translation>
+    </message>
+    <message>
+        <source>Grid lines for minor ticks</source>
+        <translation>次刻度网格线</translation>
+    </message>
+    <message>
+        <source>Group fill</source>
+        <translation>组填充</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern background color</source>
+        <translation>剖面线或图案背景颜色</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern background transparency percentage</source>
+        <translation>剖面线或图案背景透明度百分比</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern line style</source>
+        <translation>剖面线或图案线样式</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern spacing</source>
+        <translation>剖面线或图案间距</translation>
+    </message>
+    <message>
+        <source>Height</source>
+        <translation>高度</translation>
+    </message>
+    <message>
+        <source>Height of colorbar</source>
+        <translation>颜色条高度</translation>
+    </message>
+    <message>
+        <source>Height of page</source>
+        <translation>页面高度</translation>
+    </message>
+    <message>
+        <source>Height of the pages</source>
+        <translation>页面高度</translation>
+    </message>
+    <message>
+        <source>Heights</source>
+        <translation>高度</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation type="unfinished">隐藏</translation>
+    </message>
+    <message>
+        <source>Hide edge fill</source>
+        <translation>隐藏边缘填充</translation>
+    </message>
+    <message>
+        <source>Hide error fill</source>
+        <translation>隐藏误差填充</translation>
+    </message>
+    <message>
+        <source>Hide fills</source>
+        <translation>隐藏填充</translation>
+    </message>
+    <message>
+        <source>Hide hatch or pattern background</source>
+        <translation>隐藏剖面线或图案背景</translation>
+    </message>
+    <message>
+        <source>Hide horizontal errors</source>
+        <translation>隐藏水平误差</translation>
+    </message>
+    <message>
+        <source>Hide horizontal lines</source>
+        <translation>隐藏水平线</translation>
+    </message>
+    <message>
+        <source>Hide horz.</source>
+        <translation>隐藏水平.</translation>
+    </message>
+    <message>
+        <source>Hide lines</source>
+        <translation>隐藏线条</translation>
+    </message>
+    <message>
+        <source>Hide object</source>
+        <translation>隐藏对象</translation>
+    </message>
+    <message>
+        <source>Hide radial</source>
+        <translation>隐藏径向</translation>
+    </message>
+    <message>
+        <source>Hide radial labels</source>
+        <translation>隐藏径向标识</translation>
+    </message>
+    <message>
+        <source>Hide spoke labels</source>
+        <translation>影响角向标识</translation>
+    </message>
+    <message>
+        <source>Hide spokes</source>
+        <translation>影响角向</translation>
+    </message>
+    <message>
+        <source>Hide surface</source>
+        <translation>隐藏曲面</translation>
+    </message>
+    <message>
+        <source>Hide the band</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide the fill</source>
+        <translation>隐藏填充</translation>
+    </message>
+    <message>
+        <source>Hide the filled region inside the error bars</source>
+        <translation>隐藏误差条内的填充区域</translation>
+    </message>
+    <message>
+        <source>Hide the filled region to the edge of the plot</source>
+        <translation>将填充区域隐藏到绘图边缘</translation>
+    </message>
+    <message>
+        <source>Hide the line</source>
+        <translation>隐藏线</translation>
+    </message>
+    <message>
+        <source>Hide the text</source>
+        <translation>隐藏文字</translation>
+    </message>
+    <message>
+        <source>Hide vert.</source>
+        <translation>隐藏垂直.</translation>
+    </message>
+    <message>
+        <source>Hide vertical errors</source>
+        <translation>隐藏垂直误差</translation>
+    </message>
+    <message>
+        <source>Hide vertical lines</source>
+        <translation>隐藏垂直线</translation>
+    </message>
+    <message>
+        <source>High res.</source>
+        <translation>高分辨率.</translation>
+    </message>
+    <message>
+        <source>High resolution surface (accurate bin centres)</source>
+        <translation>高分辨率表面（精确的料箱中心）</translation>
+    </message>
+    <message>
+        <source>Histogram of a dataset</source>
+        <translation>数据集的直方图</translation>
+    </message>
+    <message>
+        <source>Horizontal alignment of label</source>
+        <translation>标识水平对齐</translation>
+    </message>
+    <message>
+        <source>Horizontal key position</source>
+        <translation>图例水平位置</translation>
+    </message>
+    <message>
+        <source>Horizontal offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Horizontal or vertical bar chart</source>
+        <translation>水平或垂直条形图</translation>
+    </message>
+    <message>
+        <source>Horizontal or vertical boxes</source>
+        <translation>水平或垂直箱型</translation>
+    </message>
+    <message>
+        <source>Horizontal position</source>
+        <translation>水平位置</translation>
+    </message>
+    <message>
+        <source>Horizontal position of label</source>
+        <translation>标签的水平位置</translation>
+    </message>
+    <message>
+        <source>Horz alignment</source>
+        <translation>水平对齐</translation>
+    </message>
+    <message>
+        <source>Horz manual</source>
+        <translation>手动水平</translation>
+    </message>
+    <message>
+        <source>Horz position</source>
+        <translation>水平位置</translation>
+    </message>
+    <message>
+        <source>Horz posn</source>
+        <translation>水平位置</translation>
+    </message>
+    <message>
+        <source>How to fit: iminuit if installed, else Levenberg-Marquardt (auto, as Veusz); Levenberg-Marquardt (lm); or iminuit (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>If axis range not specified, use range of data and this setting</source>
+        <translation>如果未指定轴范围，则使用数据范围和此设置</translation>
+    </message>
+    <message>
+        <source>If color markers dataset is given, use this colormap for the line color</source>
+        <translation>如果给出了颜色标记数据集，请使用此颜色图作为线条颜色</translation>
+    </message>
+    <message>
+        <source>If color markers dataset is given, use this colormap for the line color (as for 3D lines; Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>If color markers dataset is given, use this colormap instead of the fill color</source>
+        <translation>如果已给定颜色标记数据集，则使用此颜色表而不是填充颜色</translation>
+    </message>
+    <message>
+        <source>Image color bar</source>
+        <translation>颜色条</translation>
+    </message>
+    <message>
+        <source>Image file</source>
+        <translation>图像文件</translation>
+    </message>
+    <message>
+        <source>Image filename</source>
+        <translation>图像文件名</translation>
+    </message>
+    <message>
+        <source>Intensity</source>
+        <translation>强度</translation>
+    </message>
+    <message>
+        <source>Internal margin</source>
+        <translation>间距</translation>
+    </message>
+    <message>
+        <source>Interpolation</source>
+        <translation>插值</translation>
+    </message>
+    <message>
+        <source>Invert color map</source>
+        <translation>反转颜色表</translation>
+    </message>
+    <message>
+        <source>Invert colormap</source>
+        <translation>反转颜色表</translation>
+    </message>
+    <message>
+        <source>Invert map</source>
+        <translation>反转色表</translation>
+    </message>
+    <message>
+        <source>Italic</source>
+        <translation>斜体</translation>
+    </message>
+    <message>
+        <source>Italic font</source>
+        <translation>倾斜的字体</translation>
+    </message>
+    <message>
+        <source>Key alignment</source>
+        <translation>图例对齐</translation>
+    </message>
+    <message>
+        <source>Key length</source>
+        <translation>图例长度</translation>
+    </message>
+    <message>
+        <source>Key order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Key text</source>
+        <translation>图例文本</translation>
+    </message>
+    <message>
+        <source>Key text for each dataset</source>
+        <translation>各数据集的图例文本</translation>
+    </message>
+    <message>
+        <source>Key title text</source>
+        <translation>图里标题文本</translation>
+    </message>
+    <message>
+        <source>Kind</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation>标识</translation>
+    </message>
+    <message>
+        <source>Label bottom</source>
+        <translation>下标识</translation>
+    </message>
+    <message>
+        <source>Label left</source>
+        <translation>左标识</translation>
+    </message>
+    <message>
+        <source>Label offset</source>
+        <translation>标识位移</translation>
+    </message>
+    <message>
+        <source>Label right</source>
+        <translation>右标识</translation>
+    </message>
+    <message>
+        <source>Labels</source>
+        <translation>标识</translation>
+    </message>
+    <message>
+        <source>Largest values of parameters while fitting (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left axis label text</source>
+        <translation>左侧轴标识文本</translation>
+    </message>
+    <message>
+        <source>Left margin</source>
+        <translation>左边距</translation>
+    </message>
+    <message>
+        <source>Left origin</source>
+        <translation>左原点</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>长度</translation>
+    </message>
+    <message>
+        <source>Length of line to show in sample</source>
+        <translation>示例中显示的线长度</translation>
+    </message>
+    <message>
+        <source>Length of major ticks</source>
+        <translation>主刻度长度</translation>
+    </message>
+    <message>
+        <source>Length of minor ticks</source>
+        <translation>次刻度长度</translation>
+    </message>
+    <message>
+        <source>Lengths</source>
+        <translation>长度</translation>
+    </message>
+    <message>
+        <source>Levels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Levels in key</source>
+        <translation>级别图例</translation>
+    </message>
+    <message>
+        <source>Levels to use for manual scaling</source>
+        <translation>手动缩放级别</translation>
+    </message>
+    <message>
+        <source>Levels used in the plot</source>
+        <translation>绘图级别</translation>
+    </message>
+    <message>
+        <source>Light intensity percentage</source>
+        <translation>光源强度百分比</translation>
+    </message>
+    <message>
+        <source>Lighting (1)</source>
+        <translation>光源(1)</translation>
+    </message>
+    <message>
+        <source>Lighting (2)</source>
+        <translation>光源(2)</translation>
+    </message>
+    <message>
+        <source>Lighting (3)</source>
+        <translation>光源(3)</translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>线</translation>
+    </message>
+    <message>
+        <source>Line or arrow</source>
+        <translation>线或箭头</translation>
+    </message>
+    <message>
+        <source>Line steps</source>
+        <translation>线条阶梯</translation>
+    </message>
+    <message>
+        <source>Line style</source>
+        <translation type="unfinished">线样式</translation>
+    </message>
+    <message>
+        <source>Line style (linear/curved) to connect points</source>
+        <translation>线条类型（直线/曲线）连接到点</translation>
+    </message>
+    <message>
+        <source>Line styles</source>
+        <translation>线样式</translation>
+    </message>
+    <message>
+        <source>Line styles for dataset bars</source>
+        <translation>数据条线条样式</translation>
+    </message>
+    <message>
+        <source>Line styles to plot the contours using</source>
+        <translation>等高线样式</translation>
+    </message>
+    <message>
+        <source>Line styles used for sub-contours</source>
+        <translation>次等高线样式</translation>
+    </message>
+    <message>
+        <source>Line width</source>
+        <translation type="unfinished">线宽</translation>
+    </message>
+    <message>
+        <source>Link axis to another axis</source>
+        <translation>关联此轴到另一个轴</translation>
+    </message>
+    <message>
+        <source>Linked</source>
+        <translation>已关联</translation>
+    </message>
+    <message>
+        <source>Linked axis</source>
+        <translation>已关联轴</translation>
+    </message>
+    <message>
+        <source>List of angle of lines, dataset or expression (degrees)</source>
+        <translation>线角度列表，数据集或表达式(度)</translation>
+    </message>
+    <message>
+        <source>List of fractional X coordinates or dataset</source>
+        <translation>X坐标列表或数据集</translation>
+    </message>
+    <message>
+        <source>List of fractional X coordinates, dataset or expression for point 2</source>
+        <translation>点2的X坐标分数列表，数据集或表达式</translation>
+    </message>
+    <message>
+        <source>List of fractional Y coordinates or dataset</source>
+        <translation>Y坐标列表或数据集</translation>
+    </message>
+    <message>
+        <source>List of fractional Y coordinates, dataset or expression for point 2</source>
+        <translation>点2的Y坐标分数列表，数据集或表达式</translation>
+    </message>
+    <message>
+        <source>List of fractional heights, dataset or expression</source>
+        <translation>高度分数列表，数据集或表达式</translation>
+    </message>
+    <message>
+        <source>List of fractional lengths, dataset or expression</source>
+        <translation>长度分数列表，数据集或表达式</translation>
+    </message>
+    <message>
+        <source>List of fractional widths, dataset or expression</source>
+        <translation>宽度分数列表，数据集或表达式</translation>
+    </message>
+    <message>
+        <source>List of tick values overriding defaults</source>
+        <translation>用于覆盖默认值的一系列刻度值</translation>
+    </message>
+    <message>
+        <source>Log</source>
+        <translation>对数</translation>
+    </message>
+    <message>
+        <source>Logarithmic radial axis</source>
+        <translation>对数极轴</translation>
+    </message>
+    <message>
+        <source>Lower bounds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Major ticks</source>
+        <translation>主刻度</translation>
+    </message>
+    <message>
+        <source>Major ticks are at offset plus multiples of step (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Manual</source>
+        <translation>手册</translation>
+    </message>
+    <message>
+        <source>Manual binning edges</source>
+        <translation>手动分箱边缘</translation>
+    </message>
+    <message>
+        <source>Manual horizontal fractional position</source>
+        <translation>手动调整水平位置</translation>
+    </message>
+    <message>
+        <source>Manual levels</source>
+        <translation>手动级别</translation>
+    </message>
+    <message>
+        <source>Manual ticks</source>
+        <translation>手动刻度</translation>
+    </message>
+    <message>
+        <source>Manual vertical fractional position</source>
+        <translation>手动调整垂直位置</translation>
+    </message>
+    <message>
+        <source>Map image using pixels or bound coordinates</source>
+        <translation>使用像素或绑定坐标映射图像</translation>
+    </message>
+    <message>
+        <source>Mapping</source>
+        <translation>贴图</translation>
+    </message>
+    <message>
+        <source>Margin</source>
+        <translation>边距</translation>
+    </message>
+    <message>
+        <source>Margin of fill/border</source>
+        <translation>填充/边线的边距</translation>
+    </message>
+    <message>
+        <source>Margin size</source>
+        <translation>边距</translation>
+    </message>
+    <message>
+        <source>Marker</source>
+        <translation>标记</translation>
+    </message>
+    <message>
+        <source>Marker border</source>
+        <translation>标记边线</translation>
+    </message>
+    <message>
+        <source>Marker fill</source>
+        <translation>标记填充</translation>
+    </message>
+    <message>
+        <source>Marker for mean</source>
+        <translation>平均值标记</translation>
+    </message>
+    <message>
+        <source>Marker for outliers</source>
+        <translation>异常值标记</translation>
+    </message>
+    <message>
+        <source>Marker size</source>
+        <translation>标记大小</translation>
+    </message>
+    <message>
+        <source>Markers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Markers border</source>
+        <translation>标记边线</translation>
+    </message>
+    <message>
+        <source>Markers fill</source>
+        <translation>标记填充</translation>
+    </message>
+    <message>
+        <source>Markers size</source>
+        <translation>标记大小</translation>
+    </message>
+    <message>
+        <source>Master color</source>
+        <translation>主色</translation>
+    </message>
+    <message>
+        <source>Match</source>
+        <translation>匹配</translation>
+    </message>
+    <message>
+        <source>Match the scale of this axis to the axis specified</source>
+        <translation>匹配已定义的轴缩放</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>最大值</translation>
+    </message>
+    <message>
+        <source>Max position</source>
+        <translation>最大值位置</translation>
+    </message>
+    <message>
+        <source>Max radius</source>
+        <translation>最大半径</translation>
+    </message>
+    <message>
+        <source>Max t</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Max val</source>
+        <translation>最大值</translation>
+    </message>
+    <message>
+        <source>Max. fit range</source>
+        <translation>最大拟合范围</translation>
+    </message>
+    <message>
+        <source>Max. value</source>
+        <translation>最大值</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation>最大值</translation>
+    </message>
+    <message>
+        <source>Maximum of range</source>
+        <translation>范围最大值</translation>
+    </message>
+    <message>
+        <source>Maximum value at which to fit function</source>
+        <translation>函数最大定义域范围</translation>
+    </message>
+    <message>
+        <source>Maximum value at which to plot function</source>
+        <translation>绘制函数的最大值</translation>
+    </message>
+    <message>
+        <source>Maximum value of axis</source>
+        <translation>轴最大值</translation>
+    </message>
+    <message>
+        <source>Maximum value of color dataset</source>
+        <translation>颜色数据集的最大值</translation>
+    </message>
+    <message>
+        <source>Maximum value of contour scale</source>
+        <translation>等高线最大值</translation>
+    </message>
+    <message>
+        <source>Maximum value of image scale</source>
+        <translation>图像最大值</translation>
+    </message>
+    <message>
+        <source>Maximum value of radius</source>
+        <translation>半径最大值</translation>
+    </message>
+    <message>
+        <source>Maximum value of t or Auto</source>
+        <translation>t的最大值或自动</translation>
+    </message>
+    <message>
+        <source>Mean</source>
+        <translation>平均值</translation>
+    </message>
+    <message>
+        <source>Median</source>
+        <translation>中值</translation>
+    </message>
+    <message>
+        <source>Method for drawing output</source>
+        <translation>绘图输出方法</translation>
+    </message>
+    <message>
+        <source>Method used to draw 3D plot</source>
+        <translation>3D图片绘图方法</translation>
+    </message>
+    <message>
+        <source>Min</source>
+        <translation>最小值</translation>
+    </message>
+    <message>
+        <source>Min position</source>
+        <translation>最小值位置</translation>
+    </message>
+    <message>
+        <source>Min radius</source>
+        <translation>最小半径</translation>
+    </message>
+    <message>
+        <source>Min t</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Min val</source>
+        <translation>最小值</translation>
+    </message>
+    <message>
+        <source>Min. fit range</source>
+        <translation>最小拟合范围</translation>
+    </message>
+    <message>
+        <source>Min. value</source>
+        <translation>最小值</translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation>最小值</translation>
+    </message>
+    <message>
+        <source>Minimum of range</source>
+        <translation>范围最小值</translation>
+    </message>
+    <message>
+        <source>Minimum value at which to fit function</source>
+        <translation>函数最小参数变量</translation>
+    </message>
+    <message>
+        <source>Minimum value at which to plot function</source>
+        <translation>绘制函数的最小值</translation>
+    </message>
+    <message>
+        <source>Minimum value of axis</source>
+        <translation>轴最小值</translation>
+    </message>
+    <message>
+        <source>Minimum value of color dataset</source>
+        <translation>颜色数据集的最小值</translation>
+    </message>
+    <message>
+        <source>Minimum value of contour scale</source>
+        <translation>等高线最小值</translation>
+    </message>
+    <message>
+        <source>Minimum value of image scale</source>
+        <translation>图像最小值</translation>
+    </message>
+    <message>
+        <source>Minimum value of radius</source>
+        <translation>半径最小值</translation>
+    </message>
+    <message>
+        <source>Minimum value of t or Auto</source>
+        <translation>t的最小值或自动</translation>
+    </message>
+    <message>
+        <source>Minor ticks</source>
+        <translation>次刻度</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>模式</translation>
+    </message>
+    <message>
+        <source>Monotonic function (use t as variable)</source>
+        <translation>单调函数(使用t作为变量)</translation>
+    </message>
+    <message>
+        <source>Name of X-axis to use</source>
+        <translation>要使用的X轴名称</translation>
+    </message>
+    <message>
+        <source>Name of Y-axis to use</source>
+        <translation>要使用的Y轴名称</translation>
+    </message>
+    <message>
+        <source>Name of Z-axis to use</source>
+        <translation>要使用的 Z 轴的名称</translation>
+    </message>
+    <message>
+        <source>New marker sizes</source>
+        <translation>新的标记大小</translation>
+    </message>
+    <message>
+        <source>Notes</source>
+        <translation>注释</translation>
+    </message>
+    <message>
+        <source>Number</source>
+        <translation>数量</translation>
+    </message>
+    <message>
+        <source>Number levels</source>
+        <translation>级数</translation>
+    </message>
+    <message>
+        <source>Number of bins</source>
+        <translation>分箱数量</translation>
+    </message>
+    <message>
+        <source>Number of columns</source>
+        <translation>列数</translation>
+    </message>
+    <message>
+        <source>Number of columns in grid</source>
+        <translation>网格中的列数</translation>
+    </message>
+    <message>
+        <source>Number of columns in key</source>
+        <translation>图例中的列数</translation>
+    </message>
+    <message>
+        <source>Number of contour levels to plot</source>
+        <translation>等高线级别数量</translation>
+    </message>
+    <message>
+        <source>Number of grid cells across each axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of line steps to draw</source>
+        <translation>要绘制的线步数&#xa0;</translation>
+    </message>
+    <message>
+        <source>Number of major ticks to aim for</source>
+        <translation>主刻度数量</translation>
+    </message>
+    <message>
+        <source>Number of minor intervals in each major interval on linear axes; 0 for automatic (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of minor ticks to aim for</source>
+        <translation>次刻度数量</translation>
+    </message>
+    <message>
+        <source>Number of radial ticks to aim for</source>
+        <translation>极轴刻度数量</translation>
+    </message>
+    <message>
+        <source>Number of rows</source>
+        <translation>行数</translation>
+    </message>
+    <message>
+        <source>Number of rows in grid</source>
+        <translation>网格中的行数</translation>
+    </message>
+    <message>
+        <source>Number of spokes to use</source>
+        <translation>极轴数量</translation>
+    </message>
+    <message>
+        <source>Number of steps to evaluate the function over</source>
+        <translation>评估函数的步数</translation>
+    </message>
+    <message>
+        <source>Number of steps to evaluate the function over for lines</source>
+        <translation>用于评估线函数的步骤数</translation>
+    </message>
+    <message>
+        <source>Number of steps to evaluate the function over for surfaces in each direction</source>
+        <translation>在每个方向上估计曲面函数的步骤数</translation>
+    </message>
+    <message>
+        <source>Number of sub-levels to plot between each contour</source>
+        <translation>各等高线之间的次等高线数量</translation>
+    </message>
+    <message>
+        <source>Offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On top</source>
+        <translation>在顶端</translation>
+    </message>
+    <message>
+        <source>Optional weight applied to counts of data</source>
+        <translation>应用于数据计数的可选权重</translation>
+    </message>
+    <message>
+        <source>Order</source>
+        <translation>顺序</translation>
+    </message>
+    <message>
+        <source>Order of the datasets in the key: as given, or reversed (the top of a stack first) (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Outer ticks</source>
+        <translation>外部刻度</translation>
+    </message>
+    <message>
+        <source>Outliers</source>
+        <translation>异常值</translation>
+    </message>
+    <message>
+        <source>Output best fitting expression</source>
+        <translation>输出最佳拟合表达式</translation>
+    </message>
+    <message>
+        <source>Output chi^2 from fitting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Output degrees of freedom from fitting</source>
+        <translation>拟合输出自由度</translation>
+    </message>
+    <message>
+        <source>Output expression</source>
+        <translation>输出表达式</translation>
+    </message>
+    <message>
+        <source>Output label</source>
+        <translation>输出标识</translation>
+    </message>
+    <message>
+        <source>Output levels</source>
+        <translation>输出级别</translation>
+    </message>
+    <message>
+        <source>Output reduced-chi-squared from fitting</source>
+        <translation>输出拟合减小卡方</translation>
+    </message>
+    <message>
+        <source>Override default item order (comma separated names)</source>
+        <translation>覆盖默认项顺序（用逗号分隔的名称）</translation>
+    </message>
+    <message>
+        <source>Page height</source>
+        <translation>页高</translation>
+    </message>
+    <message>
+        <source>Page width</source>
+        <translation>页宽</translation>
+    </message>
+    <message>
+        <source>Pairs of values to start and stop breaks</source>
+        <translation>轴中断起止值</translation>
+    </message>
+    <message>
+        <source>Parameters</source>
+        <translation>参数</translation>
+    </message>
+    <message>
+        <source>Parameters held at their values while fitting (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Perspective</source>
+        <translation>透视</translation>
+    </message>
+    <message>
+        <source>Place axis label close to edge of graph</source>
+        <translation>将轴标识放置在图形边缘附近</translation>
+    </message>
+    <message>
+        <source>Place axis on opposite side of graph if none</source>
+        <translation>如果没有，置轴于图形对侧</translation>
+    </message>
+    <message>
+        <source>Place axis text and ticks on other side of axis</source>
+        <translation>置轴文本和刻度于轴另一侧</translation>
+    </message>
+    <message>
+        <source>Place ticks on outside of graph</source>
+        <translation>置刻度于图形外侧</translation>
+    </message>
+    <message>
+        <source>Plot 90 degree steps instead of a line</source>
+        <translation>绘制90度阶梯而不是线</translation>
+    </message>
+    <message>
+        <source>Plot a 2d dataset as an image</source>
+        <translation>将2D数据集绘制为图像</translation>
+    </message>
+    <message>
+        <source>Plot a 2d dataset as contours</source>
+        <translation>使用2D数据集绘制等高线图</translation>
+    </message>
+    <message>
+        <source>Plot a function</source>
+        <translation>绘制函数</translation>
+    </message>
+    <message>
+        <source>Plot a function on graphs with non-orthogonal axes</source>
+        <translation>在具有非正交轴的图形上绘制函数</translation>
+    </message>
+    <message>
+        <source>Plot a polygon</source>
+        <translation>绘制多边形</translation>
+    </message>
+    <message>
+        <source>Plot a vector field</source>
+        <translation>绘制矢量场</translation>
+    </message>
+    <message>
+        <source>Plot bar charts</source>
+        <translation>绘制条形图</translation>
+    </message>
+    <message>
+        <source>Plot box plots</source>
+        <translation>绘制箱型图</translation>
+    </message>
+    <message>
+        <source>Plot covariance ellipses</source>
+        <translation>绘制协方差椭圆</translation>
+    </message>
+    <message>
+        <source>Plot key</source>
+        <translation>绘制图例</translation>
+    </message>
+    <message>
+        <source>Plot line</source>
+        <translation>绘制线</translation>
+    </message>
+    <message>
+        <source>Plot points on a graph with non-orthogonal axes</source>
+        <translation>在具有非正交轴的图形上绘制点</translation>
+    </message>
+    <message>
+        <source>Plot points with lines and errorbars</source>
+        <translation>绘制带线和误差条的点</translation>
+    </message>
+    <message>
+        <source>Plot the curve F(x, y) = 0 (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polar graph</source>
+        <translation>极坐标图</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>位置</translation>
+    </message>
+    <message>
+        <source>Position mode</source>
+        <translation>位置模式</translation>
+    </message>
+    <message>
+        <source>Position of 0°</source>
+        <translation>0°位置</translation>
+    </message>
+    <message>
+        <source>Position of axis label</source>
+        <translation>轴标识位置</translation>
+    </message>
+    <message>
+        <source>Position of bars, dataset or expression (optional)</source>
+        <translation>条形、数据集或表达式的位置(可选)</translation>
+    </message>
+    <message>
+        <source>Positions</source>
+        <translation>位置</translation>
+    </message>
+    <message>
+        <source>Positions (fractions) along axis where to break</source>
+        <translation>中断点位置</translation>
+    </message>
+    <message>
+        <source>Post line</source>
+        <translation>线条后</translation>
+    </message>
+    <message>
+        <source>Precision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Preserve aspect</source>
+        <translation>保持高宽</translation>
+    </message>
+    <message>
+        <source>Preserve aspect ratio</source>
+        <translation>保持高宽比</translation>
+    </message>
+    <message>
+        <source>Provide line position and length,angle or first and second points</source>
+        <translation>提供线的位置、长度、角度或第一和第二点</translation>
+    </message>
+    <message>
+        <source>Put grid lines on top of graph</source>
+        <translation>在图形顶端放置网格线</translation>
+    </message>
+    <message>
+        <source>Put key symbol on right and text on left</source>
+        <translation>将图例符号置于右侧，文本置于左侧</translation>
+    </message>
+    <message>
+        <source>Quadtree levels: cells crossed are divided 2^depth times across</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Radial tick labels</source>
+        <translation>极轴刻度标签</translation>
+    </message>
+    <message>
+        <source>Radii line</source>
+        <translation>径向线</translation>
+    </message>
+    <message>
+        <source>Rectangle</source>
+        <translation>矩形</translation>
+    </message>
+    <message>
+        <source>Reflect</source>
+        <translation>反转</translation>
+    </message>
+    <message>
+        <source>Reflect X</source>
+        <translation>反转X</translation>
+    </message>
+    <message>
+        <source>Reflect Y</source>
+        <translation>反转Y</translation>
+    </message>
+    <message>
+        <source>Reflect vector in X direction</source>
+        <translation>在X方向反转矢量</translation>
+    </message>
+    <message>
+        <source>Reflect vector in Y direction</source>
+        <translation>在Y方向反转矢量</translation>
+    </message>
+    <message>
+        <source>Reflectivity</source>
+        <translation>反射率</translation>
+    </message>
+    <message>
+        <source>Reflectivity percentage</source>
+        <translation>反射率百分比</translation>
+    </message>
+    <message>
+        <source>Render method</source>
+        <translation>渲染方式</translation>
+    </message>
+    <message>
+        <source>Reverse</source>
+        <translation>逆转</translation>
+    </message>
+    <message>
+        <source>Reverse axes</source>
+        <translation>逆转轴</translation>
+    </message>
+    <message>
+        <source>Reverse order</source>
+        <translation>倒序</translation>
+    </message>
+    <message>
+        <source>Reverse order of entries</source>
+        <translation>倒序输入项目</translation>
+    </message>
+    <message>
+        <source>Right axis label text</source>
+        <translation>右侧轴标识文本</translation>
+    </message>
+    <message>
+        <source>Right margin</source>
+        <translation>右边距</translation>
+    </message>
+    <message>
+        <source>Rotate</source>
+        <translation>旋转</translation>
+    </message>
+    <message>
+        <source>Rotate labels to follow lines</source>
+        <translation>跟随线旋转标识</translation>
+    </message>
+    <message>
+        <source>Rotate vector clockwise by this angle in degrees</source>
+        <translation>将向量顺时针旋转此角度</translation>
+    </message>
+    <message>
+        <source>Rotation angles of shape, dataset or expression</source>
+        <translation>形状旋转角度，数据集或表达式</translation>
+    </message>
+    <message>
+        <source>Rotation around x axis (°)</source>
+        <translation>绕 x 轴旋转 （°）</translation>
+    </message>
+    <message>
+        <source>Rotation around y axis (°)</source>
+        <translation>绕 y轴旋转 （°）</translation>
+    </message>
+    <message>
+        <source>Rotation around z axis (°)</source>
+        <translation>绕 z轴旋转 （°）</translation>
+    </message>
+    <message>
+        <source>Round corners with this percentage</source>
+        <translation>按此百分比设置圆角</translation>
+    </message>
+    <message>
+        <source>Rounding corners</source>
+        <translation>圆角</translation>
+    </message>
+    <message>
+        <source>Row scalings</source>
+        <translation>行缩放</translation>
+    </message>
+    <message>
+        <source>SVG filename</source>
+        <translation>SVG文件名</translation>
+    </message>
+    <message>
+        <source>Scalable vector graphic file</source>
+        <translation>可缩放矢量图形文件</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>缩放</translation>
+    </message>
+    <message>
+        <source>Scale arrow</source>
+        <translation>缩放箭头</translation>
+    </message>
+    <message>
+        <source>Scale arrow head by length</source>
+        <translation>按长度缩放箭头</translation>
+    </message>
+    <message>
+        <source>Scale border with marker size</source>
+        <translation>使用标记大小缩放边框</translation>
+    </message>
+    <message>
+        <source>Scale data plotted by this factor</source>
+        <translation>以该系数缩放绘制的数据</translation>
+    </message>
+    <message>
+        <source>Scale ends of error bars by this factor</source>
+        <translation>按此系数缩放误差条末端</translation>
+    </message>
+    <message>
+        <source>Scale line width with marker if scaling enabled</source>
+        <translation>如果启用缩放，则使用标记缩放线宽</translation>
+    </message>
+    <message>
+        <source>Scale marker size using perspective</source>
+        <translation>使用透视缩放标记大小</translation>
+    </message>
+    <message>
+        <source>Scale markers</source>
+        <translation>标记缩放</translation>
+    </message>
+    <message>
+        <source>Scale size of markers given by dataset, expression or list of values</source>
+        <translation>由数据集、表达式或值列表给定的标记缩放大小</translation>
+    </message>
+    <message>
+        <source>Scale size of plotted markers by this dataset,  list of values or expression</source>
+        <translation>由数据集、值列表或表达式给定的标记缩放大小</translation>
+    </message>
+    <message>
+        <source>Scaling</source>
+        <translation>缩放</translation>
+    </message>
+    <message>
+        <source>Scaling between contour levels</source>
+        <translation>等高线级别缩放</translation>
+    </message>
+    <message>
+        <source>Scaling to transform numbers to color</source>
+        <translation>数值转换为颜色的缩放方式</translation>
+    </message>
+    <message>
+        <source>Set of colors to plot data with</source>
+        <translation>用于绘制数据的一组颜色</translation>
+    </message>
+    <message>
+        <source>Show datasets grouped together or as a single bar</source>
+        <translation>分组或逐条显示数据集</translation>
+    </message>
+    <message>
+        <source>Show levels in key</source>
+        <translation>图例中显示级别</translation>
+    </message>
+    <message>
+        <source>Show percentages or fractions</source>
+        <translation>显示百分比或分数</translation>
+    </message>
+    <message>
+        <source>Sigma</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished">大小</translation>
+    </message>
+    <message>
+        <source>Size mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size of any arrows</source>
+        <translation>任意箭头的大小</translation>
+    </message>
+    <message>
+        <source>Size of arrow to plot</source>
+        <translation>要绘制的箭头大小</translation>
+    </message>
+    <message>
+        <source>Size of marker to plot</source>
+        <translation>要绘制标记的大小</translation>
+    </message>
+    <message>
+        <source>Size of markers (relative to plot)</source>
+        <translation>标记的大小（相对于图）</translation>
+    </message>
+    <message>
+        <source>Size of markers to plot</source>
+        <translation>标记绘制尺寸</translation>
+    </message>
+    <message>
+        <source>Smallest values of parameters while fitting (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spacing</source>
+        <translation type="unfinished">间距</translation>
+    </message>
+    <message>
+        <source>Spoke line</source>
+        <translation>角向线</translation>
+    </message>
+    <message>
+        <source>Step</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Steps</source>
+        <translation>阶梯</translation>
+    </message>
+    <message>
+        <source>Style</source>
+        <translation type="unfinished">样式</translation>
+    </message>
+    <message>
+        <source>Style of error bars to plot</source>
+        <translation>要绘制的误差条样式</translation>
+    </message>
+    <message>
+        <source>Style sheet</source>
+        <translation>样式表</translation>
+    </message>
+    <message>
+        <source>Sub-contour lines</source>
+        <translation>次等高线</translation>
+    </message>
+    <message>
+        <source>Surface</source>
+        <translation>曲面</translation>
+    </message>
+    <message>
+        <source>Surface steps</source>
+        <translation>曲面阶梯</translation>
+    </message>
+    <message>
+        <source>Swap symbol</source>
+        <translation>交换符号</translation>
+    </message>
+    <message>
+        <source>Ternary graph</source>
+        <translation>三元图</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation type="unfinished">文本</translation>
+    </message>
+    <message>
+        <source>Text dataset of marker names, one for each point (repeated); others use Marker (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text label</source>
+        <translation>文本标签</translation>
+    </message>
+    <message>
+        <source>Text to show or text dataset</source>
+        <translation>要显示的文本或文本数据集</translation>
+    </message>
+    <message>
+        <source>The scene moved down by this fraction of its height (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The scene moved right by this fraction of its width (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thin errors</source>
+        <translation>细误差</translation>
+    </message>
+    <message>
+        <source>Thin markers</source>
+        <translation>细标记</translation>
+    </message>
+    <message>
+        <source>Thin number of error bars plotted by this factor</source>
+        <translation>由该系数绘制误差条的细数</translation>
+    </message>
+    <message>
+        <source>Thin number of markers plotted for each datapoint by this factor</source>
+        <translation>由该系数绘制标记的细数</translation>
+    </message>
+    <message>
+        <source>Tick labels</source>
+        <translation>刻度标识</translation>
+    </message>
+    <message>
+        <source>Tick offset</source>
+        <translation>刻度偏移</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>标题</translation>
+    </message>
+    <message>
+        <source>Top margin</source>
+        <translation>上边距</translation>
+    </message>
+    <message>
+        <source>Trace the zeros on the grid, or refine the grid cells they cross (quadtree)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Trans. data</source>
+        <translation>透明度</translation>
+    </message>
+    <message>
+        <source>Transparency</source>
+        <translation type="unfinished">透明度</translation>
+    </message>
+    <message>
+        <source>Transparency dataset, optional, 0-1</source>
+        <translation>透明度数据集，可选，0-1</translation>
+    </message>
+    <message>
+        <source>Transparency percentage</source>
+        <translation>透明度百分比</translation>
+    </message>
+    <message>
+        <source>Type of function to plot</source>
+        <translation>图表函数类型</translation>
+    </message>
+    <message>
+        <source>Type of marker to plot</source>
+        <translation>要绘制的标记类型</translation>
+    </message>
+    <message>
+        <source>Type of ticks to show on on axis</source>
+        <translation>在轴上显示的刻度类型</translation>
+    </message>
+    <message>
+        <source>Uncertainty</source>
+        <translation>不确定</translation>
+    </message>
+    <message>
+        <source>Underline</source>
+        <translation>下划线</translation>
+    </message>
+    <message>
+        <source>Underline font</source>
+        <translation>带下划线的字体</translation>
+    </message>
+    <message>
+        <source>Units</source>
+        <translation>单位</translation>
+    </message>
+    <message>
+        <source>Upper bounds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use US/English number formatting for document</source>
+        <translation>对文档使用美式/英语数字格式</translation>
+    </message>
+    <message>
+        <source>Use axes or fractional position to place label</source>
+        <translation>使用轴或分数位置放置标识</translation>
+    </message>
+    <message>
+        <source>Use axes or fractional widths and heights (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use color value (0-1) in dataset</source>
+        <translation>在数据集中使用颜色值 （0-1）</translation>
+    </message>
+    <message>
+        <source>Use new marker sizes with equal area</source>
+        <translation>使用具有相等面积的新标记大小</translation>
+    </message>
+    <message>
+        <source>User-defined notes</source>
+        <translation>用户自定义注释</translation>
+    </message>
+    <message>
+        <source>Variable</source>
+        <translation>变量</translation>
+    </message>
+    <message>
+        <source>Variable the function is a function of</source>
+        <translation>该函数的变量为</translation>
+    </message>
+    <message>
+        <source>Variables and fit values</source>
+        <translation>变量和拟合值</translation>
+    </message>
+    <message>
+        <source>Vert alignment</source>
+        <translation>垂直对齐</translation>
+    </message>
+    <message>
+        <source>Vert manual</source>
+        <translation>手动垂直</translation>
+    </message>
+    <message>
+        <source>Vert position</source>
+        <translation>垂直位置</translation>
+    </message>
+    <message>
+        <source>Vert posn</source>
+        <translation>垂直位置</translation>
+    </message>
+    <message>
+        <source>Vertical alignment of label</source>
+        <translation>标识垂直对齐</translation>
+    </message>
+    <message>
+        <source>Vertical key position</source>
+        <translation>图例垂直位置</translation>
+    </message>
+    <message>
+        <source>Vertical offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical position</source>
+        <translation>垂直位置</translation>
+    </message>
+    <message>
+        <source>Vertical position of label</source>
+        <translation>标签的垂直位置</translation>
+    </message>
+    <message>
+        <source>Viewing distance</source>
+        <translation>观察点距离</translation>
+    </message>
+    <message>
+        <source>Weights</source>
+        <translation>宽度</translation>
+    </message>
+    <message>
+        <source>Whether axis is logarithmic</source>
+        <translation>是否为对数坐标轴</translation>
+    </message>
+    <message>
+        <source>Whisker line</source>
+        <translation>须线</translation>
+    </message>
+    <message>
+        <source>Whisker max</source>
+        <translation>须最大值</translation>
+    </message>
+    <message>
+        <source>Whisker min</source>
+        <translation>须最小值</translation>
+    </message>
+    <message>
+        <source>Whisker mode</source>
+        <translation>须模式</translation>
+    </message>
+    <message>
+        <source>Widget</source>
+        <translation>部件</translation>
+    </message>
+    <message>
+        <source>Width</source>
+        <translation>宽度</translation>
+    </message>
+    <message>
+        <source>Width of colorbar</source>
+        <translation>颜色条宽度</translation>
+    </message>
+    <message>
+        <source>Width of hatch or pattern line</source>
+        <translation>剖面线或图案线宽度</translation>
+    </message>
+    <message>
+        <source>Width of line</source>
+        <translation>线宽度</translation>
+    </message>
+    <message>
+        <source>Width of margin in characters</source>
+        <translation>字符边距宽度</translation>
+    </message>
+    <message>
+        <source>Width of page</source>
+        <translation>页面宽度</translation>
+    </message>
+    <message>
+        <source>Width of the band in standard deviations (1 for 68%, 2 for 95%) (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Width of the pages</source>
+        <translation>页面宽度</translation>
+    </message>
+    <message>
+        <source>Widths</source>
+        <translation>宽度</translation>
+    </message>
+    <message>
+        <source>Write best fit parameters to this text label after fitting</source>
+        <translation>拟合后将最佳拟合参数写入此文本标识</translation>
+    </message>
+    <message>
+        <source>X axis</source>
+        <translation>X轴</translation>
+    </message>
+    <message>
+        <source>X coordinate length or vector magnitude</source>
+        <translation>X坐标长度或矢量大小</translation>
+    </message>
+    <message>
+        <source>X coordinate of light (positive is right)</source>
+        <translation>光的X坐标（正值在右）</translation>
+    </message>
+    <message>
+        <source>X data</source>
+        <translation>X数据</translation>
+    </message>
+    <message>
+        <source>X data to fit (dataset name, list of values or expression)</source>
+        <translation>要拟合的X数据(数据集名称、值列表或表达式)</translation>
+    </message>
+    <message>
+        <source>X dataset</source>
+        <translation>X 数据集</translation>
+    </message>
+    <message>
+        <source>X function</source>
+        <translation>X 函数</translation>
+    </message>
+    <message>
+        <source>X position</source>
+        <translation>X 坐标</translation>
+    </message>
+    <message>
+        <source>X positions</source>
+        <translation>X位置</translation>
+    </message>
+    <message>
+        <source>X positions 2</source>
+        <translation>X位置2</translation>
+    </message>
+    <message>
+        <source>X rotation</source>
+        <translation>X轴旋转</translation>
+    </message>
+    <message>
+        <source>X size</source>
+        <translation>X 大小</translation>
+    </message>
+    <message>
+        <source>X values, given by dataset, expression or list of values</source>
+        <translation>X值，由数据集、表达式或值列表给出</translation>
+    </message>
+    <message>
+        <source>Y axis</source>
+        <translation>Y轴</translation>
+    </message>
+    <message>
+        <source>Y coordinate length or vector angle</source>
+        <translation>Y坐标长度或矢量角度</translation>
+    </message>
+    <message>
+        <source>Y coordinate of light (positive is below)</source>
+        <translation>光的y坐标（正值在下）</translation>
+    </message>
+    <message>
+        <source>Y data</source>
+        <translation>Y数据</translation>
+    </message>
+    <message>
+        <source>Y data to fit (dataset name, list of values or expression)</source>
+        <translation>要拟合的Y数据(数据集名称、值列表或表达式)</translation>
+    </message>
+    <message>
+        <source>Y dataset</source>
+        <translation>Y 数据集</translation>
+    </message>
+    <message>
+        <source>Y function</source>
+        <translation>Y 函数</translation>
+    </message>
+    <message>
+        <source>Y position</source>
+        <translation>Y 坐标</translation>
+    </message>
+    <message>
+        <source>Y positions</source>
+        <translation>Y位置</translation>
+    </message>
+    <message>
+        <source>Y positions 2</source>
+        <translation>Y位置2</translation>
+    </message>
+    <message>
+        <source>Y rotation</source>
+        <translation>Y轴旋转</translation>
+    </message>
+    <message>
+        <source>Y size</source>
+        <translation>Y 大小</translation>
+    </message>
+    <message>
+        <source>Y values, given by dataset, expression or list of values</source>
+        <translation>由数据集、表达式或列表给定的Y值</translation>
+    </message>
+    <message>
+        <source>Z axis</source>
+        <translation>Z轴</translation>
+    </message>
+    <message>
+        <source>Z coordinate of light (positive is towards viewer)</source>
+        <translation>光的z坐标（正值指向用户）</translation>
+    </message>
+    <message>
+        <source>Z data</source>
+        <translation>Z数据</translation>
+    </message>
+    <message>
+        <source>Z dataset</source>
+        <translation>Z 数据集</translation>
+    </message>
+    <message>
+        <source>Z function</source>
+        <translation>Z 函数</translation>
+    </message>
+    <message>
+        <source>Z position</source>
+        <translation>Z 坐标</translation>
+    </message>
+    <message>
+        <source>Z rotation</source>
+        <translation>Z轴旋转</translation>
+    </message>
+    <message>
+        <source>Z size</source>
+        <translation>Z 大小</translation>
+    </message>
+    <message>
+        <source>Z values, given by dataset, expression or list of values</source>
+        <translation>Z 值，由数据集、表达式或值列表给出</translation>
+    </message>
+    <message>
+        <source>Zero extend</source>
+        <translation>0轴拓展</translation>
+    </message>
+    <message>
+        <source>axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>axis-broken</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>axis-function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>axis3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>bar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>boxplot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>colorbar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>covariance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>dx or r</source>
+        <translation>dx或r</translation>
+    </message>
+    <message>
+        <source>dy or theta</source>
+        <translation>dy或theta</translation>
+    </message>
+    <message>
+        <source>ellipse</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>fit</source>
+        <translation>拟合</translation>
+    </message>
+    <message>
+        <source>function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>function3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>graph</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>graph3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>grid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>histo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>image</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>imagefile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>key</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>label</source>
+        <translation>标识</translation>
+    </message>
+    <message>
+        <source>line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>nonorthfunc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>nonorthpoint</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>page</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>point3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>polar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>polygon</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>rect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>scene3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>surface3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>svgfile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ternary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>vectorfield</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>volume3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>xy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Column scaling factors. A sequence of values
+by which to scale columns relative to each other.</source>
+        <translation>列缩放系数。
+用于缩放各列的一系列值。</translation>
+    </message>
+    <message>
+        <source>Row scaling factors. A sequence of values
+by which to scale rows relative to each other.</source>
+        <translation>行缩放系数。
+用于缩放各行的一系列值。</translation>
+    </message>
+</context>
+<context>
     <name>feusz::app::AboutDialog</name>
     <message>
         <source>About Feusz</source>

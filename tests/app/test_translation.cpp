@@ -80,6 +80,10 @@ private slots:
         for (QAction* a : w.menuBar()->actions())
             menus << a->text();
         QVERIFY2(menus.contains(QStringLiteral("ファイル(&F)")), qPrintable(menus.join(", ")));
+        // the texts of the widget specs (spectexts.cpp)
+        QCOMPARE(specText(QStringLiteral("3D axis")), QStringLiteral("3D軸"));
+        QCOMPARE(specText(QStringLiteral("No such text")), QStringLiteral("No such text"));
+        QCOMPARE(specText(QString()), QString());
         // only the first is used
         QCOMPARE(installTranslation(QStringLiteral("de_DE")), QString());
         QCOMPARE(QCoreApplication::translate("feusz::app::MainWindow", "&File"),

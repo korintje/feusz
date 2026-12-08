@@ -9,6 +9,7 @@
 #include "core/vszwriter.h"
 #include "core/widget.h"
 #include "propertyeditor.h"
+#include "translation.h"
 
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -39,8 +40,8 @@ StylesheetDialog::StylesheetDialog(Document* doc, QWidget* parent) : QDialog(par
             if (!style->isGroup())
                 continue;
             const auto* g = static_cast<const SettingsGroup*>(style.get());
-            auto* item =
-                new QListWidgetItem(g->usertext().isEmpty() ? g->name() : g->usertext(), m_styles);
+            auto* item = new QListWidgetItem(
+                g->usertext().isEmpty() ? g->name() : specText(g->usertext()), m_styles);
             item->setData(Qt::UserRole, g->name());
         }
     }

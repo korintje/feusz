@@ -70,4 +70,10 @@ QString installTranslation(const QString& which) {
     return {};
 }
 
+QString specText(const QString& text) {
+    if (text.isEmpty())
+        return text;
+    return QCoreApplication::translate("VeuszSpec", text.toUtf8().constData());
+}
+
 } // namespace feusz::app

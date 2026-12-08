@@ -34,6 +34,7 @@ add_library(feusz_gui STATIC
     batch.h batch.cpp
     fileopen.h fileopen.cpp
     translation.h translation.cpp
+    spectexts.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

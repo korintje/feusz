@@ -216,6 +216,2920 @@
     </message>
 </context>
 <context>
+    <name>VeuszSpec</name>
+    <message>
+        <source>3D axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3D function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3D points</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3D surface</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3D volume</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3d graph</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3d scene</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A scale factor to apply to the values of the tick labels</source>
+        <translation>Масштабный коэффициент для значений подписей меток</translation>
+    </message>
+    <message>
+        <source>Additional offset of axis label from axis tick labels</source>
+        <translation>Дополнительное смещение подписи оси от подписи метки оси</translation>
+    </message>
+    <message>
+        <source>Additional offset of axis tick labels from axis</source>
+        <translation>Дополнительное смещение подписи метки оси от оси</translation>
+    </message>
+    <message>
+        <source>Alignment of key symbols relative to text</source>
+        <translation>Выравнивание символов метки относительно текста</translation>
+    </message>
+    <message>
+        <source>An axis based on a function of the values of another axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>Угол</translation>
+    </message>
+    <message>
+        <source>Angle by which to rotate label by</source>
+        <translation>Угол, на который повернуть подпись</translation>
+    </message>
+    <message>
+        <source>Angle direction</source>
+        <translation>Направление угла</translation>
+    </message>
+    <message>
+        <source>Angle of the label in degrees</source>
+        <translation>Угол подписи в градусах</translation>
+    </message>
+    <message>
+        <source>Angle of the labels in degrees</source>
+        <translation>Угол подписей в градусах</translation>
+    </message>
+    <message>
+        <source>Angles</source>
+        <translation>Углы</translation>
+    </message>
+    <message>
+        <source>Angular units</source>
+        <translation>Угловые блоки</translation>
+    </message>
+    <message>
+        <source>Area fill 1</source>
+        <translation>Заполнение области 1</translation>
+    </message>
+    <message>
+        <source>Area fill 2</source>
+        <translation>Заполнение области 2</translation>
+    </message>
+    <message>
+        <source>Arrange graphs in a grid</source>
+        <translation>Расположить графики в сетке</translation>
+    </message>
+    <message>
+        <source>Arrow back</source>
+        <translation>Стрелка назад</translation>
+    </message>
+    <message>
+        <source>Arrow fill</source>
+        <translation>Заливка стрелки</translation>
+    </message>
+    <message>
+        <source>Arrow front</source>
+        <translation>Стрелка вперед</translation>
+    </message>
+    <message>
+        <source>Arrow in back direction</source>
+        <translation>Стрелка в направлении назад</translation>
+    </message>
+    <message>
+        <source>Arrow in front direction</source>
+        <translation>Стрелка в направлении вперед</translation>
+    </message>
+    <message>
+        <source>Arrow left</source>
+        <translation>Стрелка влево</translation>
+    </message>
+    <message>
+        <source>Arrow right</source>
+        <translation>Стрелка вправо</translation>
+    </message>
+    <message>
+        <source>Arrow size</source>
+        <translation>Размер стрелки</translation>
+    </message>
+    <message>
+        <source>Arrow to plot on left side</source>
+        <translation>Стрелка для печати на левой стороне</translation>
+    </message>
+    <message>
+        <source>Arrow to plot on right side</source>
+        <translation>Стрелка для печати на правой стороне</translation>
+    </message>
+    <message>
+        <source>Aspect ratio</source>
+        <translation>Соотношение сторон</translation>
+    </message>
+    <message>
+        <source>At edge</source>
+        <translation>С краю</translation>
+    </message>
+    <message>
+        <source>Auto mirror</source>
+        <translation>Автозеркалирование</translation>
+    </message>
+    <message>
+        <source>Auto range</source>
+        <translation>Автодиапазон</translation>
+    </message>
+    <message>
+        <source>Automatic or fixed graph size scaling value</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axes of plot surface</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axes to use for plotting coordinates</source>
+        <translation>Оси используемые для построения координат</translation>
+    </message>
+    <message>
+        <source>Axis label</source>
+        <translation>Подпись оси</translation>
+    </message>
+    <message>
+        <source>Axis label text</source>
+        <translation>Текст подписи оси</translation>
+    </message>
+    <message>
+        <source>Axis line</source>
+        <translation>Линия оси</translation>
+    </message>
+    <message>
+        <source>Axis position</source>
+        <translation>Позиция оси</translation>
+    </message>
+    <message>
+        <source>Axis position 1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axis position 2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axis to a plot or shared in a grid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axis which this axis is based on</source>
+        <translation>Ось, на которой основана эта ось</translation>
+    </message>
+    <message>
+        <source>Axis with breaks in it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back color</source>
+        <translation type="unfinished">Цвет фона</translation>
+    </message>
+    <message>
+        <source>Back hide</source>
+        <translation type="unfinished">Скрыть фон</translation>
+    </message>
+    <message>
+        <source>Back trans.</source>
+        <translation type="unfinished">Прозрач. фона</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Фон</translation>
+    </message>
+    <message>
+        <source>Band</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band of the fitted function (confidence) or of new data (prediction), as lmfit&apos;s eval_uncertainty (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bar fill</source>
+        <translation>Заливка панели</translation>
+    </message>
+    <message>
+        <source>Bars direction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Base graph</source>
+        <translation>Базовый график</translation>
+    </message>
+    <message>
+        <source>Base length</source>
+        <translation>Базовая длина</translation>
+    </message>
+    <message>
+        <source>Base length of unit vector</source>
+        <translation>Базовая длина единичного вектора</translation>
+    </message>
+    <message>
+        <source>Bin dataset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bin scaling</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Binning</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Binning mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Blank page</source>
+        <translation>Пустая страница</translation>
+    </message>
+    <message>
+        <source>Bold</source>
+        <translation>Жирный</translation>
+    </message>
+    <message>
+        <source>Bold font</source>
+        <translation>Жирный шрифт</translation>
+    </message>
+    <message>
+        <source>Border</source>
+        <translation>Рамка</translation>
+    </message>
+    <message>
+        <source>Bottom axis label text</source>
+        <translation>Текстовая подпись нижней оси</translation>
+    </message>
+    <message>
+        <source>Bottom margin</source>
+        <translation>Поле снизу</translation>
+    </message>
+    <message>
+        <source>Bottom origin</source>
+        <translation>Нижнее начало координат</translation>
+    </message>
+    <message>
+        <source>Box border</source>
+        <translation>Граница ящика</translation>
+    </message>
+    <message>
+        <source>Box fill</source>
+        <translation>Заливка бокса</translation>
+    </message>
+    <message>
+        <source>Box line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Box max</source>
+        <translation>Максимум бокса</translation>
+    </message>
+    <message>
+        <source>Box min</source>
+        <translation>Минимум бокса</translation>
+    </message>
+    <message>
+        <source>Break pairs</source>
+        <translation>Пары разрывов</translation>
+    </message>
+    <message>
+        <source>Break positions</source>
+        <translation>Позиции разрывов</translation>
+    </message>
+    <message>
+        <source>Calculate</source>
+        <translation type="unfinished">Рассчитать</translation>
+    </message>
+    <message>
+        <source>Calculate statistics from datasets rather than given manually</source>
+        <translation>Вычислить статистику из наборов данных, а не учитывая ручное</translation>
+    </message>
+    <message>
+        <source>Calculate when binning</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cartesian (dx,dy) or polar (r,theta)</source>
+        <translation>Декартовы (dx,dy) или полярная (r,theta)</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>Ограничить</translation>
+    </message>
+    <message>
+        <source>Clip line to its container</source>
+        <translation>Обрезать линию до размеров контейнера</translation>
+    </message>
+    <message>
+        <source>Clip shape to its container</source>
+        <translation>Обрезать форму до размеров контейнера</translation>
+    </message>
+    <message>
+        <source>Clip text to its container</source>
+        <translation>Обрезать текст до размеров контейнера</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation type="unfinished">Цвет</translation>
+    </message>
+    <message>
+        <source>Color function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Color map</source>
+        <translation>Палитра</translation>
+    </message>
+    <message>
+        <source>Color of lighting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Color of line</source>
+        <translation>Цвет линии</translation>
+    </message>
+    <message>
+        <source>Color of surface</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Color the gradient goes to (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Color theme</source>
+        <translation>Цветовая тема</translation>
+    </message>
+    <message>
+        <source>Colormap</source>
+        <translation>Цветовая палитра</translation>
+    </message>
+    <message>
+        <source>Column scalings</source>
+        <translation>Масштаб столбца</translation>
+    </message>
+    <message>
+        <source>Columns</source>
+        <translation type="unfinished">Столбцы</translation>
+    </message>
+    <message>
+        <source>Contour fills</source>
+        <translation>Контурные заливки</translation>
+    </message>
+    <message>
+        <source>Contour labels</source>
+        <translation>Контурные подписи</translation>
+    </message>
+    <message>
+        <source>Contour lines</source>
+        <translation>Контурные линии</translation>
+    </message>
+    <message>
+        <source>Coord system</source>
+        <translation>Система координат</translation>
+    </message>
+    <message>
+        <source>Corresponding widget</source>
+        <translation>Соответствующий виджет</translation>
+    </message>
+    <message>
+        <source>Cov(X,X)</source>
+        <translation>Ков(X,X)</translation>
+    </message>
+    <message>
+        <source>Cov(X,Y)</source>
+        <translation>Ков(X,Y)</translation>
+    </message>
+    <message>
+        <source>Cov(Y,X)</source>
+        <translation>Ков(Y,X)</translation>
+    </message>
+    <message>
+        <source>Cov(Y,Y)</source>
+        <translation>Ков(Y,Y)</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (X,X) [computed from data if blank]</source>
+        <translation>Запись ковариационной матрицы (X,X) [вычисляется из данных, если пусто]</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (X,Y) [computed from data if blank]</source>
+        <translation>Запись ковариационной матрицы (X,Y) [вычисляется из данных, если пусто]</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (Y,X) [computed from data if blank]</source>
+        <translation>Запись ковариационной матрицы (Y,X) [вычисляется из данных, если пусто]</translation>
+    </message>
+    <message>
+        <source>Covariance matrix entry (Y,Y) [computed from data if blank]</source>
+        <translation>Запись ковариационной матрицы (Y,Y) [вычисляется из данных, если пусто]</translation>
+    </message>
+    <message>
+        <source>Crop bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crop left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crop right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crop top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Data gaps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Data scaling before creating bins</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dataset</source>
+        <translation type="unfinished">Набор данных</translation>
+    </message>
+    <message>
+        <source>Dataset 1</source>
+        <translation>Набор данных 1</translation>
+    </message>
+    <message>
+        <source>Dataset 2</source>
+        <translation>Набор данных 2</translation>
+    </message>
+    <message>
+        <source>Dataset containing 1st dataset, list of values or expression</source>
+        <translation>Набор данных, содержащий 1-й набор данных, список значений или выражение</translation>
+    </message>
+    <message>
+        <source>Dataset containing 2nd dataset, list of values or expression</source>
+        <translation>Набор данных, содержащий 2-й набор данных, список значений или выражение</translation>
+    </message>
+    <message>
+        <source>Dataset or list of values giving positions of boxes (optional)</source>
+        <translation>Набор данных или список значений, дающих позиции боксов (опционально)</translation>
+    </message>
+    <message>
+        <source>Dataset or string to label bars</source>
+        <translation>Набор данных или строка для подписей панелей</translation>
+    </message>
+    <message>
+        <source>Dataset or string to label points</source>
+        <translation>Набор данных или строка для подписи точек</translation>
+    </message>
+    <message>
+        <source>Dataset to apply binning to</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dataset to plot</source>
+        <translation>Набор данных для построения</translation>
+    </message>
+    <message>
+        <source>Dataset to use for transparency (0 to 1)</source>
+        <translation>Набор данных для использования для прозрачности (от 0 до 1)</translation>
+    </message>
+    <message>
+        <source>Dataset with box maxima or list of values</source>
+        <translation>Набор данных с максимумом бокса или список значений</translation>
+    </message>
+    <message>
+        <source>Dataset with box minima or list of values</source>
+        <translation>Набор данных с минимумом бокса или список значений</translation>
+    </message>
+    <message>
+        <source>Dataset with means or list of values</source>
+        <translation>Набор данных с медианами или список значений</translation>
+    </message>
+    <message>
+        <source>Dataset with medians or list of values</source>
+        <translation>Набор данных с медианами или список значений</translation>
+    </message>
+    <message>
+        <source>Dataset with whisker maxima or list of values</source>
+        <translation>Набор данных с небольшим расстоянием максимума или список значений</translation>
+    </message>
+    <message>
+        <source>Dataset with whisker minima or list of values</source>
+        <translation>Набор данных с небольшим расстоянием минимума или список значений</translation>
+    </message>
+    <message>
+        <source>Datasets</source>
+        <translation type="unfinished">Наборы данных</translation>
+    </message>
+    <message>
+        <source>Datasets containing lengths of bars</source>
+        <translation>Наборы данных, содержащие длины панелей</translation>
+    </message>
+    <message>
+        <source>Datasets containing values to calculate statistics for</source>
+        <translation>Наборы данных, содержащие значения для расчёта статистики</translation>
+    </message>
+    <message>
+        <source>Def. error type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default absolute/relative error value for data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default error</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default error type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default font color</source>
+        <translation>Цвет шрифта по умолчанию</translation>
+    </message>
+    <message>
+        <source>Default font size</source>
+        <translation>Размер шрифта по умолчанию</translation>
+    </message>
+    <message>
+        <source>Default font style</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default line color</source>
+        <translation>Цвет линии по умолчанию</translation>
+    </message>
+    <message>
+        <source>Default line width</source>
+        <translation>Ширина линии по умолчанию</translation>
+    </message>
+    <message>
+        <source>Depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Description of the plotted data to appear in key</source>
+        <translation>Описание построенных данных для вывода в метке</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>Направление</translation>
+    </message>
+    <message>
+        <source>Direction of 0 angle</source>
+        <translation>Направление 0 угла</translation>
+    </message>
+    <message>
+        <source>Direction of axis</source>
+        <translation>Направление оси</translation>
+    </message>
+    <message>
+        <source>Distance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Distance from bottom of graph to edge</source>
+        <translation>Расстояние от нижней части графика до края</translation>
+    </message>
+    <message>
+        <source>Distance from bottom of grid to edge of page</source>
+        <translation>Расстояние от нижней части сетки до края страницы</translation>
+    </message>
+    <message>
+        <source>Distance from left of graph to edge</source>
+        <translation>Расстояние от левой части графика до края</translation>
+    </message>
+    <message>
+        <source>Distance from left of grid to edge of page</source>
+        <translation>Расстояние от левой части сетки до края страницы</translation>
+    </message>
+    <message>
+        <source>Distance from right of graph to edge</source>
+        <translation>Расстояние от правой части графика до края</translation>
+    </message>
+    <message>
+        <source>Distance from right of grid to edge of page</source>
+        <translation>Расстояние от правой части сетки до края страницы</translation>
+    </message>
+    <message>
+        <source>Distance from top of graph to edge</source>
+        <translation>Расстояние от верхней части графика до края</translation>
+    </message>
+    <message>
+        <source>Distance from top of grid to edge of page</source>
+        <translation>Расстояние от верхней части сетки до края страницы</translation>
+    </message>
+    <message>
+        <source>Divisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draw Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drawing style</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edge to fill towards</source>
+        <translation>Край к которому заполнять</translation>
+    </message>
+    <message>
+        <source>Effect of gaps or NaN values in input datasets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ellipse</source>
+        <translation>Эллипс</translation>
+    </message>
+    <message>
+        <source>Ellipse fill</source>
+        <translation>Заливка эллипса</translation>
+    </message>
+    <message>
+        <source>Ellipse line</source>
+        <translation>Линия эллипса</translation>
+    </message>
+    <message>
+        <source>Embedded base 64-encoded image data, used if filename set to {embedded}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Embedded data</source>
+        <translation>Встроить данные</translation>
+    </message>
+    <message>
+        <source>Embedded scalable vector graphic data, used if filename set to {embedded}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enable lighting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>End size</source>
+        <translation>Конечный размер</translation>
+    </message>
+    <message>
+        <source>English locale</source>
+        <translation>Код региона English </translation>
+    </message>
+    <message>
+        <source>Error bar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Error bar line</source>
+        <translation>Линия панели ошибок</translation>
+    </message>
+    <message>
+        <source>Error bar style to show</source>
+        <translation>Стиль панели ошибок для показа</translation>
+    </message>
+    <message>
+        <source>Error estimation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Error style</source>
+        <translation>Стиль ошибки</translation>
+    </message>
+    <message>
+        <source>Exact interval between major ticks on linear axes; 0 for automatic (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exclude</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exclude item from displaying (comma separated names)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extend axis to zero if close (UNUSED)</source>
+        <translation>Продлить ось до нуля при приближении к 0  (НЕ ИСПОЛЬЗУЕТСЯ)</translation>
+    </message>
+    <message>
+        <source>Filename</source>
+        <translation type="unfinished">Имя файла</translation>
+    </message>
+    <message>
+        <source>Fill</source>
+        <translation>Заливка</translation>
+    </message>
+    <message>
+        <source>Fill 1</source>
+        <translation>Заполнение 1</translation>
+    </message>
+    <message>
+        <source>Fill 2</source>
+        <translation>Заполнение 2</translation>
+    </message>
+    <message>
+        <source>Fill above</source>
+        <translation>Заполнить вверху</translation>
+    </message>
+    <message>
+        <source>Fill below</source>
+        <translation>Заполнить внизу</translation>
+    </message>
+    <message>
+        <source>Fill between the line and these Y values (at the X data) where the line is above them, instead of to an edge (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill between the line and these Y values (at the X data) where the line is below them, instead of to an edge (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill colour</source>
+        <translation>Цвет заполнения</translation>
+    </message>
+    <message>
+        <source>Fill factor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill fraction</source>
+        <translation>Заливка частей</translation>
+    </message>
+    <message>
+        <source>Fill fraction of boxes</source>
+        <translation>Заливка частей боксов</translation>
+    </message>
+    <message>
+        <source>Fill going from the color to the gradient color (solid fills; Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill over</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill style</source>
+        <translation type="unfinished">Стиль заливки</translation>
+    </message>
+    <message>
+        <source>Fill styles</source>
+        <translation>Стили заливки</translation>
+    </message>
+    <message>
+        <source>Fill styles for dataset bars</source>
+        <translation>Стили заливки для панелей набора данных</translation>
+    </message>
+    <message>
+        <source>Fill styles to plot between contours</source>
+        <translation>Стили заливки для построения между контурами</translation>
+    </message>
+    <message>
+        <source>Fill to</source>
+        <translation>Залить в</translation>
+    </message>
+    <message>
+        <source>Fill to data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill to this edge/position</source>
+        <translation>Заполните до этого края/позиции</translation>
+    </message>
+    <message>
+        <source>Fill type</source>
+        <translation>Тип заливки</translation>
+    </message>
+    <message>
+        <source>Fill under</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Filling factor (0-1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Filling fraction of bars (between 0 and 1)</source>
+        <translation>Заполнение дробной части панелей (от 0 до 1)</translation>
+    </message>
+    <message>
+        <source>Filling fraction of groups of bars (between 0 and 1)</source>
+        <translation>Заполнение дробной части групп панелей (от 0 до 1)</translation>
+    </message>
+    <message>
+        <source>Fit &amp;chi;&lt;sup&gt;2&lt;/sup&gt;</source>
+        <translation>Сопоставить &amp;chi;&lt;sup&gt;2&lt;/sup&gt;</translation>
+    </message>
+    <message>
+        <source>Fit a function to data</source>
+        <translation>Сопоставить функцию с данными</translation>
+    </message>
+    <message>
+        <source>Fit d.o.f.</source>
+        <translation>Сопоставить d.o.f.</translation>
+    </message>
+    <message>
+        <source>Fit only range</source>
+        <translation>Сопоставить только диапазон</translation>
+    </message>
+    <message>
+        <source>Fit only the data between the minimum and maximum of the axis for the function variable</source>
+        <translation>Сопоставить только данные между минимумом и максимумом  оси переменной функции</translation>
+    </message>
+    <message>
+        <source>Fit reduced &amp;chi;&lt;sup&gt;2&lt;/sup&gt;</source>
+        <translation>Сопоставить уменьшенный &amp;chi;&lt;sup&gt;2&lt;/sup&gt;</translation>
+    </message>
+    <message>
+        <source>Fitter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fix aspect ratio of graph to this value</source>
+        <translation>Присоединить соотношение сторон графика к этому значению</translation>
+    </message>
+    <message>
+        <source>Fixed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font</source>
+        <translation>Шрифт</translation>
+    </message>
+    <message>
+        <source>Font color</source>
+        <translation>Цвет шрифта</translation>
+    </message>
+    <message>
+        <source>Font name</source>
+        <translation>Имя шрифта</translation>
+    </message>
+    <message>
+        <source>Font size</source>
+        <translation type="unfinished">Размер шрифта</translation>
+    </message>
+    <message>
+        <source>Font style</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation type="unfinished">Формат</translation>
+    </message>
+    <message>
+        <source>Format of the tick labels</source>
+        <translation>Формат подписей меток</translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the bottom, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the left, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the right, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fraction of the image cut off at the top, not changing the file (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fractional origin of bottom axis at its left</source>
+        <translation>Дробное начало координат нижней оси слева</translation>
+    </message>
+    <message>
+        <source>Fractional origin of left axis at its top</source>
+        <translation>Дробное начало координат левой оси на ее вершине</translation>
+    </message>
+    <message>
+        <source>Fractional position of axis in its perpendicular direction</source>
+        <translation>Дробное позиция оси в перпендикулярном направлении</translation>
+    </message>
+    <message>
+        <source>Fractional position of axis in its perpendicular direction 1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fractional position of axis in its perpendicular direction 2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fractional position of lower end of axis on graph</source>
+        <translation>Дробная позиция нижнего конца оси на графике</translation>
+    </message>
+    <message>
+        <source>Fractional position of upper end of axis on graph</source>
+        <translation>Дробная позиция верхнего конца оси на графике</translation>
+    </message>
+    <message>
+        <source>Fractional size of plot</source>
+        <translation>Дробный размер графика</translation>
+    </message>
+    <message>
+        <source>Function</source>
+        <translation>Функция</translation>
+    </message>
+    <message>
+        <source>Function expression</source>
+        <translation>Выражение функции</translation>
+    </message>
+    <message>
+        <source>Function for x coordinate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Function for y coordinate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Function for z coordinate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Function of x and y whose zeros are drawn: F(x, y) = 0</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Function to fit</source>
+        <translation>Функция для сопоставления</translation>
+    </message>
+    <message>
+        <source>Function to give color (0-1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gap between grid members</source>
+        <translation>Зазор между членами сетки</translation>
+    </message>
+    <message>
+        <source>Gradient</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gradient color</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Grid line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Grid lines</source>
+        <translation>Линии сетки</translation>
+    </message>
+    <message>
+        <source>Grid lines for minor ticks</source>
+        <translation>Линии сетки для второстепенных меток</translation>
+    </message>
+    <message>
+        <source>Group fill</source>
+        <translation>Заливка группы</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern background color</source>
+        <translation>Цвет фона линии штриховки или образца</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern background transparency percentage</source>
+        <translation>Процент прозрачности фона штриховки или образца</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern line style</source>
+        <translation>Стиль штриховки или линии образца</translation>
+    </message>
+    <message>
+        <source>Hatch or pattern spacing</source>
+        <translation>Расстояние между линиями штриховки или образца</translation>
+    </message>
+    <message>
+        <source>Height</source>
+        <translation>Высота</translation>
+    </message>
+    <message>
+        <source>Height of colorbar</source>
+        <translation>Высота цветовой шкалы</translation>
+    </message>
+    <message>
+        <source>Height of page</source>
+        <translation>Высота страницы</translation>
+    </message>
+    <message>
+        <source>Height of the pages</source>
+        <translation>Высота страниц</translation>
+    </message>
+    <message>
+        <source>Heights</source>
+        <translation>Высоты</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation type="unfinished">Скрыть</translation>
+    </message>
+    <message>
+        <source>Hide edge fill</source>
+        <translation>Скрыть заполнение края</translation>
+    </message>
+    <message>
+        <source>Hide error fill</source>
+        <translation>Скрыть заполнение ошибки</translation>
+    </message>
+    <message>
+        <source>Hide fills</source>
+        <translation>Скрыть заливки</translation>
+    </message>
+    <message>
+        <source>Hide hatch or pattern background</source>
+        <translation>Скрыть фон штриховки или образца</translation>
+    </message>
+    <message>
+        <source>Hide horizontal errors</source>
+        <translation>Скрыть горизонтальные ошибки</translation>
+    </message>
+    <message>
+        <source>Hide horizontal lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide horz.</source>
+        <translation>Скрыть гориз.</translation>
+    </message>
+    <message>
+        <source>Hide lines</source>
+        <translation>Скрыть линии</translation>
+    </message>
+    <message>
+        <source>Hide object</source>
+        <translation>Скрыть объект</translation>
+    </message>
+    <message>
+        <source>Hide radial</source>
+        <translation>Спрятать лучи</translation>
+    </message>
+    <message>
+        <source>Hide radial labels</source>
+        <translation>Спрятать подписи лучей</translation>
+    </message>
+    <message>
+        <source>Hide spoke labels</source>
+        <translation>Спрятать подписи колец</translation>
+    </message>
+    <message>
+        <source>Hide spokes</source>
+        <translation>Спрятать кольца</translation>
+    </message>
+    <message>
+        <source>Hide surface</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide the band</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide the fill</source>
+        <translation>Скрыть заливку</translation>
+    </message>
+    <message>
+        <source>Hide the filled region inside the error bars</source>
+        <translation>Спрятать заполненный регион внутри панелей ошибок</translation>
+    </message>
+    <message>
+        <source>Hide the filled region to the edge of the plot</source>
+        <translation>Скрыть заполненную область к краю графика</translation>
+    </message>
+    <message>
+        <source>Hide the line</source>
+        <translation>Скрыть линию</translation>
+    </message>
+    <message>
+        <source>Hide the text</source>
+        <translation>Скрыть текст</translation>
+    </message>
+    <message>
+        <source>Hide vert.</source>
+        <translation>Скрыть вертик.</translation>
+    </message>
+    <message>
+        <source>Hide vertical errors</source>
+        <translation>Скрыть вертикальные ошибки</translation>
+    </message>
+    <message>
+        <source>Hide vertical lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High res.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High resolution surface (accurate bin centres)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Histogram of a dataset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Horizontal alignment of label</source>
+        <translation>Горизонтальное выравнивание подписи</translation>
+    </message>
+    <message>
+        <source>Horizontal key position</source>
+        <translation>Позиция горизонтального ключа</translation>
+    </message>
+    <message>
+        <source>Horizontal offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Horizontal or vertical bar chart</source>
+        <translation>Горизонтальная или вертикальная гистограмма</translation>
+    </message>
+    <message>
+        <source>Horizontal or vertical boxes</source>
+        <translation>Горизонтальные или вертикальные боксы</translation>
+    </message>
+    <message>
+        <source>Horizontal position</source>
+        <translation>Горизонтальная позиция</translation>
+    </message>
+    <message>
+        <source>Horizontal position of label</source>
+        <translation>Горизонтальная позиция подписи</translation>
+    </message>
+    <message>
+        <source>Horz alignment</source>
+        <translation>Гориз. выравнивание</translation>
+    </message>
+    <message>
+        <source>Horz manual</source>
+        <translation>Горизонтальная вручную</translation>
+    </message>
+    <message>
+        <source>Horz position</source>
+        <translation>Гориз. позиция</translation>
+    </message>
+    <message>
+        <source>Horz posn</source>
+        <translation>Гориз. поз.</translation>
+    </message>
+    <message>
+        <source>How to fit: iminuit if installed, else Levenberg-Marquardt (auto, as Veusz); Levenberg-Marquardt (lm); or iminuit (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>If axis range not specified, use range of data and this setting</source>
+        <translation>Если диапазон оси не задан, то используется диапазон данных и эта настройка</translation>
+    </message>
+    <message>
+        <source>If color markers dataset is given, use this colormap for the line color</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>If color markers dataset is given, use this colormap for the line color (as for 3D lines; Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>If color markers dataset is given, use this colormap instead of the fill color</source>
+        <translation>Если задан набор данных цветовых маркеров, используйте эту палитру вместо цвета заливки</translation>
+    </message>
+    <message>
+        <source>Image color bar</source>
+        <translation>Цветовая шкала изображения</translation>
+    </message>
+    <message>
+        <source>Image file</source>
+        <translation>Файл изображения</translation>
+    </message>
+    <message>
+        <source>Image filename</source>
+        <translation>Имя файла изображения</translation>
+    </message>
+    <message>
+        <source>Intensity</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Internal margin</source>
+        <translation>Внутренние поля</translation>
+    </message>
+    <message>
+        <source>Interpolation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invert color map</source>
+        <translation>Инвертировать палитру</translation>
+    </message>
+    <message>
+        <source>Invert colormap</source>
+        <translation>Инвертировать палитру</translation>
+    </message>
+    <message>
+        <source>Invert map</source>
+        <translation>Инвертировать карту</translation>
+    </message>
+    <message>
+        <source>Italic</source>
+        <translation>Курсив</translation>
+    </message>
+    <message>
+        <source>Italic font</source>
+        <translation>Курсив</translation>
+    </message>
+    <message>
+        <source>Key alignment</source>
+        <translation>Выравнивание ключа</translation>
+    </message>
+    <message>
+        <source>Key length</source>
+        <translation>Длина ключа</translation>
+    </message>
+    <message>
+        <source>Key order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Key text</source>
+        <translation>Текст метки</translation>
+    </message>
+    <message>
+        <source>Key text for each dataset</source>
+        <translation>Текст метки для каждого набора данных</translation>
+    </message>
+    <message>
+        <source>Key title text</source>
+        <translation>Текст заголовка метки</translation>
+    </message>
+    <message>
+        <source>Kind</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation>Подпись</translation>
+    </message>
+    <message>
+        <source>Label bottom</source>
+        <translation>Подпись внизу</translation>
+    </message>
+    <message>
+        <source>Label left</source>
+        <translation>Подпись слева</translation>
+    </message>
+    <message>
+        <source>Label offset</source>
+        <translation>Смещение подписи</translation>
+    </message>
+    <message>
+        <source>Label right</source>
+        <translation>Подпись справа</translation>
+    </message>
+    <message>
+        <source>Labels</source>
+        <translation>Подписи</translation>
+    </message>
+    <message>
+        <source>Largest values of parameters while fitting (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left axis label text</source>
+        <translation>Текстовая подпись левой оси</translation>
+    </message>
+    <message>
+        <source>Left margin</source>
+        <translation>Поле слева</translation>
+    </message>
+    <message>
+        <source>Left origin</source>
+        <translation>Левое начало координат</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>Длина</translation>
+    </message>
+    <message>
+        <source>Length of line to show in sample</source>
+        <translation>Длина линии для показа в образце</translation>
+    </message>
+    <message>
+        <source>Length of major ticks</source>
+        <translation>Длина главных меток</translation>
+    </message>
+    <message>
+        <source>Length of minor ticks</source>
+        <translation>Длина второстепенных меток</translation>
+    </message>
+    <message>
+        <source>Lengths</source>
+        <translation>Длины</translation>
+    </message>
+    <message>
+        <source>Levels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Levels in key</source>
+        <translation>Уровни в метке</translation>
+    </message>
+    <message>
+        <source>Levels to use for manual scaling</source>
+        <translation>Уровни для использования для ручного масштабирования</translation>
+    </message>
+    <message>
+        <source>Levels used in the plot</source>
+        <translation>Уровни, использованные в графике</translation>
+    </message>
+    <message>
+        <source>Light intensity percentage</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lighting (1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lighting (2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lighting (3)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>Линия</translation>
+    </message>
+    <message>
+        <source>Line or arrow</source>
+        <translation>Линия или стрелка</translation>
+    </message>
+    <message>
+        <source>Line steps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Line style</source>
+        <translation type="unfinished">Стиль линии</translation>
+    </message>
+    <message>
+        <source>Line style (linear/curved) to connect points</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Line styles</source>
+        <translation>Стили линии</translation>
+    </message>
+    <message>
+        <source>Line styles for dataset bars</source>
+        <translation>Стили линии для панелей набора данных</translation>
+    </message>
+    <message>
+        <source>Line styles to plot the contours using</source>
+        <translation>Стили линий, используемых для построения контуров</translation>
+    </message>
+    <message>
+        <source>Line styles used for sub-contours</source>
+        <translation>Стили линий, использованных для вложенных контуров</translation>
+    </message>
+    <message>
+        <source>Line width</source>
+        <translation type="unfinished">Толщина линии</translation>
+    </message>
+    <message>
+        <source>Link axis to another axis</source>
+        <translation>Привязать ось к другой оси</translation>
+    </message>
+    <message>
+        <source>Linked</source>
+        <translation>Присоединенный</translation>
+    </message>
+    <message>
+        <source>Linked axis</source>
+        <translation>Присоединенная ось</translation>
+    </message>
+    <message>
+        <source>List of angle of lines, dataset or expression (degrees)</source>
+        <translation>Список угла линий, набора данных или выражение (в градусах)</translation>
+    </message>
+    <message>
+        <source>List of fractional X coordinates or dataset</source>
+        <translation>Список дробных координат X или набора данных</translation>
+    </message>
+    <message>
+        <source>List of fractional X coordinates, dataset or expression for point 2</source>
+        <translation>Список дробной координаты X, набор данных или выражение для точки 2</translation>
+    </message>
+    <message>
+        <source>List of fractional Y coordinates or dataset</source>
+        <translation>Список дробных координат Y или набора данных</translation>
+    </message>
+    <message>
+        <source>List of fractional Y coordinates, dataset or expression for point 2</source>
+        <translation>Список дробной координаты Y, набор данных или выражение для точки 2</translation>
+    </message>
+    <message>
+        <source>List of fractional heights, dataset or expression</source>
+        <translation>Список дробных высот, набора данных или выражения</translation>
+    </message>
+    <message>
+        <source>List of fractional lengths, dataset or expression</source>
+        <translation>Список дробных длин, набора данных или выражения</translation>
+    </message>
+    <message>
+        <source>List of fractional widths, dataset or expression</source>
+        <translation>Список дробных ширин, набора данных или выражения</translation>
+    </message>
+    <message>
+        <source>List of tick values overriding defaults</source>
+        <translation>Список значений меток вместо стандартных</translation>
+    </message>
+    <message>
+        <source>Log</source>
+        <translation>Журнал</translation>
+    </message>
+    <message>
+        <source>Logarithmic radial axis</source>
+        <translation>Логарифмические радиальные оси</translation>
+    </message>
+    <message>
+        <source>Lower bounds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Major ticks</source>
+        <translation>Главные метки</translation>
+    </message>
+    <message>
+        <source>Major ticks are at offset plus multiples of step (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Manual</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Manual binning edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Manual horizontal fractional position</source>
+        <translation>Ручная горизонтальная дробная позиция</translation>
+    </message>
+    <message>
+        <source>Manual levels</source>
+        <translation>Ручные уровни</translation>
+    </message>
+    <message>
+        <source>Manual ticks</source>
+        <translation>Ручные метки</translation>
+    </message>
+    <message>
+        <source>Manual vertical fractional position</source>
+        <translation>Ручная вертикальная дробная позиция</translation>
+    </message>
+    <message>
+        <source>Map image using pixels or bound coordinates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mapping</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Margin</source>
+        <translation>Отступ</translation>
+    </message>
+    <message>
+        <source>Margin of fill/border</source>
+        <translation>Поле заполнения/границы</translation>
+    </message>
+    <message>
+        <source>Margin size</source>
+        <translation>Размер отступа</translation>
+    </message>
+    <message>
+        <source>Marker</source>
+        <translation>Маркер</translation>
+    </message>
+    <message>
+        <source>Marker border</source>
+        <translation>Граница маркера</translation>
+    </message>
+    <message>
+        <source>Marker fill</source>
+        <translation>Заполнение маркера</translation>
+    </message>
+    <message>
+        <source>Marker for mean</source>
+        <translation>Маркер для медианы</translation>
+    </message>
+    <message>
+        <source>Marker for outliers</source>
+        <translation>Маркер для выбросов</translation>
+    </message>
+    <message>
+        <source>Marker size</source>
+        <translation>Размер маркера</translation>
+    </message>
+    <message>
+        <source>Markers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Markers border</source>
+        <translation>Граница маркеров</translation>
+    </message>
+    <message>
+        <source>Markers fill</source>
+        <translation>Заливка маркеров</translation>
+    </message>
+    <message>
+        <source>Markers size</source>
+        <translation>Размер маркеров</translation>
+    </message>
+    <message>
+        <source>Master color</source>
+        <translation>Главный цвет</translation>
+    </message>
+    <message>
+        <source>Match</source>
+        <translation>Совпадение</translation>
+    </message>
+    <message>
+        <source>Match the scale of this axis to the axis specified</source>
+        <translation>Согласовать масштаб этой оси с указанной осью</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>Макс</translation>
+    </message>
+    <message>
+        <source>Max position</source>
+        <translation>Позиция макс.</translation>
+    </message>
+    <message>
+        <source>Max radius</source>
+        <translation>Макс. радиус</translation>
+    </message>
+    <message>
+        <source>Max t</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Max val</source>
+        <translation>Макс. значение</translation>
+    </message>
+    <message>
+        <source>Max. fit range</source>
+        <translation>Макс. диапазон сопоставления</translation>
+    </message>
+    <message>
+        <source>Max. value</source>
+        <translation>Макс. значение</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation>Максимум</translation>
+    </message>
+    <message>
+        <source>Maximum of range</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Maximum value at which to fit function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Maximum value at which to plot function</source>
+        <translation>Максимальное значение для печати функции</translation>
+    </message>
+    <message>
+        <source>Maximum value of axis</source>
+        <translation>Максимальное значение оси</translation>
+    </message>
+    <message>
+        <source>Maximum value of color dataset</source>
+        <translation>Максимальное значение цветового набора данных</translation>
+    </message>
+    <message>
+        <source>Maximum value of contour scale</source>
+        <translation>Максимальное значение шкалы контура</translation>
+    </message>
+    <message>
+        <source>Maximum value of image scale</source>
+        <translation>Максимальное значение масштаба картинки</translation>
+    </message>
+    <message>
+        <source>Maximum value of radius</source>
+        <translation>Максимальное значение радиуса</translation>
+    </message>
+    <message>
+        <source>Maximum value of t or Auto</source>
+        <translation>Максимальное значение t или Авто</translation>
+    </message>
+    <message>
+        <source>Mean</source>
+        <translation>Медиана</translation>
+    </message>
+    <message>
+        <source>Median</source>
+        <translation>Медиана</translation>
+    </message>
+    <message>
+        <source>Method for drawing output</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Method used to draw 3D plot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Min</source>
+        <translation>Мин</translation>
+    </message>
+    <message>
+        <source>Min position</source>
+        <translation>Позиция мин.</translation>
+    </message>
+    <message>
+        <source>Min radius</source>
+        <translation>Мин. радиус</translation>
+    </message>
+    <message>
+        <source>Min t</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Min val</source>
+        <translation>Мин. значение</translation>
+    </message>
+    <message>
+        <source>Min. fit range</source>
+        <translation>Мин. диапазон сопоставления</translation>
+    </message>
+    <message>
+        <source>Min. value</source>
+        <translation>Мин. значение</translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation>Минимум</translation>
+    </message>
+    <message>
+        <source>Minimum of range</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Minimum value at which to fit function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Minimum value at which to plot function</source>
+        <translation>Минимальное значение для печати функции</translation>
+    </message>
+    <message>
+        <source>Minimum value of axis</source>
+        <translation>Минимальное значение оси</translation>
+    </message>
+    <message>
+        <source>Minimum value of color dataset</source>
+        <translation>Минимальное значение цветового набора данных</translation>
+    </message>
+    <message>
+        <source>Minimum value of contour scale</source>
+        <translation>Минимальное значение шкалы контура</translation>
+    </message>
+    <message>
+        <source>Minimum value of image scale</source>
+        <translation>Минимальное значение масштаба картинки</translation>
+    </message>
+    <message>
+        <source>Minimum value of radius</source>
+        <translation>Минимальное значение радиуса</translation>
+    </message>
+    <message>
+        <source>Minimum value of t or Auto</source>
+        <translation>Минимальное значение t или Авто</translation>
+    </message>
+    <message>
+        <source>Minor ticks</source>
+        <translation>Второстепенные метки</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>Режим</translation>
+    </message>
+    <message>
+        <source>Monotonic function (use t as variable)</source>
+        <translation>Монотонная функция (использование t в качестве переменной)</translation>
+    </message>
+    <message>
+        <source>Name of X-axis to use</source>
+        <translation>Имя X-оси для использования</translation>
+    </message>
+    <message>
+        <source>Name of Y-axis to use</source>
+        <translation>Имя Y-оси для использования</translation>
+    </message>
+    <message>
+        <source>Name of Z-axis to use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New marker sizes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Notes</source>
+        <translation>Замечания</translation>
+    </message>
+    <message>
+        <source>Number</source>
+        <translation>Количество</translation>
+    </message>
+    <message>
+        <source>Number levels</source>
+        <translation>Количество уровней</translation>
+    </message>
+    <message>
+        <source>Number of bins</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of columns</source>
+        <translation>Кол-во столбцов</translation>
+    </message>
+    <message>
+        <source>Number of columns in grid</source>
+        <translation>Количество столбцов в сетке</translation>
+    </message>
+    <message>
+        <source>Number of columns in key</source>
+        <translation>Количество столбцов в метке</translation>
+    </message>
+    <message>
+        <source>Number of contour levels to plot</source>
+        <translation>Количество уровней контуров для построения</translation>
+    </message>
+    <message>
+        <source>Number of grid cells across each axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of line steps to draw</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of major ticks to aim for</source>
+        <translation>Количество целевых главных меток</translation>
+    </message>
+    <message>
+        <source>Number of minor intervals in each major interval on linear axes; 0 for automatic (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of minor ticks to aim for</source>
+        <translation>Количество целевых второстепенных меток</translation>
+    </message>
+    <message>
+        <source>Number of radial ticks to aim for</source>
+        <translation>Количество целевых радиальных меток</translation>
+    </message>
+    <message>
+        <source>Number of rows</source>
+        <translation>Кол-во строк</translation>
+    </message>
+    <message>
+        <source>Number of rows in grid</source>
+        <translation>Количество рядов в сетке</translation>
+    </message>
+    <message>
+        <source>Number of spokes to use</source>
+        <translation>Количество колец для использования</translation>
+    </message>
+    <message>
+        <source>Number of steps to evaluate the function over</source>
+        <translation>Количество шагов, чтобы оценить функцию над</translation>
+    </message>
+    <message>
+        <source>Number of steps to evaluate the function over for lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of steps to evaluate the function over for surfaces in each direction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Number of sub-levels to plot between each contour</source>
+        <translation>Количество подуровней для построения между каждым контуром</translation>
+    </message>
+    <message>
+        <source>Offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On top</source>
+        <translation>Наверх</translation>
+    </message>
+    <message>
+        <source>Optional weight applied to counts of data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Order of the datasets in the key: as given, or reversed (the top of a stack first) (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Outer ticks</source>
+        <translation>Внешние метки</translation>
+    </message>
+    <message>
+        <source>Outliers</source>
+        <translation>Выбросы</translation>
+    </message>
+    <message>
+        <source>Output best fitting expression</source>
+        <translation>Вывести наиболее соответствующее выражение</translation>
+    </message>
+    <message>
+        <source>Output chi^2 from fitting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Output degrees of freedom from fitting</source>
+        <translation>Вывести степени свободы от сопоставления</translation>
+    </message>
+    <message>
+        <source>Output expression</source>
+        <translation>Выходное выражение</translation>
+    </message>
+    <message>
+        <source>Output label</source>
+        <translation>Выходная подпись</translation>
+    </message>
+    <message>
+        <source>Output levels</source>
+        <translation>Уровни вывода</translation>
+    </message>
+    <message>
+        <source>Output reduced-chi-squared from fitting</source>
+        <translation>Вывести уменьшенный хи-квадрат из сопоставления</translation>
+    </message>
+    <message>
+        <source>Override default item order (comma separated names)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Page height</source>
+        <translation>Высота страницы</translation>
+    </message>
+    <message>
+        <source>Page width</source>
+        <translation>Ширина страницы</translation>
+    </message>
+    <message>
+        <source>Pairs of values to start and stop breaks</source>
+        <translation>Пары значений для начала и остановки разрывов</translation>
+    </message>
+    <message>
+        <source>Parameters</source>
+        <translation>Параметры</translation>
+    </message>
+    <message>
+        <source>Parameters held at their values while fitting (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Perspective</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Place axis label close to edge of graph</source>
+        <translation>Поместить подпись оси близко к краю графика</translation>
+    </message>
+    <message>
+        <source>Place axis on opposite side of graph if none</source>
+        <translation>Поместить ось на противоположной стороне графика, если не задано</translation>
+    </message>
+    <message>
+        <source>Place axis text and ticks on other side of axis</source>
+        <translation>Поместить текст оси и метки на другой стороне оси</translation>
+    </message>
+    <message>
+        <source>Place ticks on outside of graph</source>
+        <translation>Поместить метки на внешней стороне графика</translation>
+    </message>
+    <message>
+        <source>Plot 90 degree steps instead of a line</source>
+        <translation>Печатать 90 градусов шаги вместо линии</translation>
+    </message>
+    <message>
+        <source>Plot a 2d dataset as an image</source>
+        <translation>Построить набор данных 2D как картинку</translation>
+    </message>
+    <message>
+        <source>Plot a 2d dataset as contours</source>
+        <translation>Построить 2d набор данных как контуры</translation>
+    </message>
+    <message>
+        <source>Plot a function</source>
+        <translation>Построить функцию</translation>
+    </message>
+    <message>
+        <source>Plot a function on graphs with non-orthogonal axes</source>
+        <translation>Постройте функцию на графиках с неортогональными осями</translation>
+    </message>
+    <message>
+        <source>Plot a polygon</source>
+        <translation>Построить многоугольник</translation>
+    </message>
+    <message>
+        <source>Plot a vector field</source>
+        <translation>Построить векторное поле</translation>
+    </message>
+    <message>
+        <source>Plot bar charts</source>
+        <translation>Построить гистограммы</translation>
+    </message>
+    <message>
+        <source>Plot box plots</source>
+        <translation>Построить ящичковую диаграмму</translation>
+    </message>
+    <message>
+        <source>Plot covariance ellipses</source>
+        <translation>Построить ковариационные эллипсы</translation>
+    </message>
+    <message>
+        <source>Plot key</source>
+        <translation>Разместить метку</translation>
+    </message>
+    <message>
+        <source>Plot line</source>
+        <translation>Построить линию</translation>
+    </message>
+    <message>
+        <source>Plot points on a graph with non-orthogonal axes</source>
+        <translation>Построить точки на графике с неортогональными осями</translation>
+    </message>
+    <message>
+        <source>Plot points with lines and errorbars</source>
+        <translation>Построить точки с линиями и панелями ошибок</translation>
+    </message>
+    <message>
+        <source>Plot the curve F(x, y) = 0 (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polar graph</source>
+        <translation>Полярный график</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Позиция</translation>
+    </message>
+    <message>
+        <source>Position mode</source>
+        <translation>Режим позиции</translation>
+    </message>
+    <message>
+        <source>Position of 0°</source>
+        <translation>Позиция 0°</translation>
+    </message>
+    <message>
+        <source>Position of axis label</source>
+        <translation>Позиция подписи оси</translation>
+    </message>
+    <message>
+        <source>Position of bars, dataset or expression (optional)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Positions</source>
+        <translation>Позиции</translation>
+    </message>
+    <message>
+        <source>Positions (fractions) along axis where to break</source>
+        <translation>Позиции (части) вдоль оси, где разорвать</translation>
+    </message>
+    <message>
+        <source>Post line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Precision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Preserve aspect</source>
+        <translation>Сохранить сторону</translation>
+    </message>
+    <message>
+        <source>Preserve aspect ratio</source>
+        <translation>Сохранять соотношение сторон</translation>
+    </message>
+    <message>
+        <source>Provide line position and length,angle or first and second points</source>
+        <translation>Обеспечить позицию линии и длину, угол или первую и вторую точки</translation>
+    </message>
+    <message>
+        <source>Put grid lines on top of graph</source>
+        <translation>Поместить линии сетки в верхней части графика</translation>
+    </message>
+    <message>
+        <source>Put key symbol on right and text on left</source>
+        <translation>Поместите символ метки справа, а текст слева</translation>
+    </message>
+    <message>
+        <source>Quadtree levels: cells crossed are divided 2^depth times across</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Radial tick labels</source>
+        <translation>Подписи радиальных меток</translation>
+    </message>
+    <message>
+        <source>Radii line</source>
+        <translation>Радиальная линия</translation>
+    </message>
+    <message>
+        <source>Rectangle</source>
+        <translation>Прямоугольник</translation>
+    </message>
+    <message>
+        <source>Reflect</source>
+        <translation>Отразить</translation>
+    </message>
+    <message>
+        <source>Reflect X</source>
+        <translation>Отразить X</translation>
+    </message>
+    <message>
+        <source>Reflect Y</source>
+        <translation>Отразить Y</translation>
+    </message>
+    <message>
+        <source>Reflect vector in X direction</source>
+        <translation>Отразить вектор в направлении X</translation>
+    </message>
+    <message>
+        <source>Reflect vector in Y direction</source>
+        <translation>Отразить вектор в направлении Y</translation>
+    </message>
+    <message>
+        <source>Reflectivity</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reflectivity percentage</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Render method</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reverse</source>
+        <translation>Реверс</translation>
+    </message>
+    <message>
+        <source>Reverse axes</source>
+        <translation>Обратить оси</translation>
+    </message>
+    <message>
+        <source>Reverse order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reverse order of entries</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right axis label text</source>
+        <translation>Текстовая подпись правой оси</translation>
+    </message>
+    <message>
+        <source>Right margin</source>
+        <translation>Поле справа</translation>
+    </message>
+    <message>
+        <source>Rotate</source>
+        <translation>Повернуть</translation>
+    </message>
+    <message>
+        <source>Rotate labels to follow lines</source>
+        <translation>Повeрнуть подписи в соответствии с линиями</translation>
+    </message>
+    <message>
+        <source>Rotate vector clockwise by this angle in degrees</source>
+        <translation>Повeрнуть вектор по часовой стрелке на этот угол в градусах</translation>
+    </message>
+    <message>
+        <source>Rotation angles of shape, dataset or expression</source>
+        <translation>Углы поворота формы, набора данных или выражения</translation>
+    </message>
+    <message>
+        <source>Rotation around x axis (°)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rotation around y axis (°)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rotation around z axis (°)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Round corners with this percentage</source>
+        <translation>Округление углов с заданным процентом</translation>
+    </message>
+    <message>
+        <source>Rounding corners</source>
+        <translation>Округление углов</translation>
+    </message>
+    <message>
+        <source>Row scalings</source>
+        <translation>Масштаб ряда</translation>
+    </message>
+    <message>
+        <source>SVG filename</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Scalable vector graphic file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>Масштаб</translation>
+    </message>
+    <message>
+        <source>Scale arrow</source>
+        <translation>Масштаб стрелки</translation>
+    </message>
+    <message>
+        <source>Scale arrow head by length</source>
+        <translation>Масштабировать головку стрелки по длине</translation>
+    </message>
+    <message>
+        <source>Scale border with marker size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Scale data plotted by this factor</source>
+        <translation>Масштабировать напечатанные данные в соответствии с коэффициентом</translation>
+    </message>
+    <message>
+        <source>Scale ends of error bars by this factor</source>
+        <translation>Масштабировать конец панелей ошибок в соответствии с этим коэффициентом</translation>
+    </message>
+    <message>
+        <source>Scale line width with marker if scaling enabled</source>
+        <translation>Масштабировать ширину линии шкалы с маркером, если масштабирование включено</translation>
+    </message>
+    <message>
+        <source>Scale marker size using perspective</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Scale markers</source>
+        <translation>Маркеры масштаба</translation>
+    </message>
+    <message>
+        <source>Scale size of markers given by dataset, expression or list of values</source>
+        <translation>Масштабировать размер маркеров, заданных набором данных, выражением или списком значений</translation>
+    </message>
+    <message>
+        <source>Scale size of plotted markers by this dataset,  list of values or expression</source>
+        <translation>Масштабировать размер печатаемых маркеров с помощью этого набора данных, списка значений или выражения</translation>
+    </message>
+    <message>
+        <source>Scaling</source>
+        <translation>Масштабирование</translation>
+    </message>
+    <message>
+        <source>Scaling between contour levels</source>
+        <translation>Масштабирование между уровнями контура</translation>
+    </message>
+    <message>
+        <source>Scaling to transform numbers to color</source>
+        <translation>Масштабирование для преобразования чисел в цвет</translation>
+    </message>
+    <message>
+        <source>Set of colors to plot data with</source>
+        <translation>Набор цветов для печати данных</translation>
+    </message>
+    <message>
+        <source>Show datasets grouped together or as a single bar</source>
+        <translation>Показывать наборы данных сгруппированные вместе, либо как отдельную панель</translation>
+    </message>
+    <message>
+        <source>Show levels in key</source>
+        <translation>Показать уровни в метке</translation>
+    </message>
+    <message>
+        <source>Show percentages or fractions</source>
+        <translation>Показать проценты или доли</translation>
+    </message>
+    <message>
+        <source>Sigma</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished">Размер</translation>
+    </message>
+    <message>
+        <source>Size mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size of any arrows</source>
+        <translation>Размер некоторых стрелок</translation>
+    </message>
+    <message>
+        <source>Size of arrow to plot</source>
+        <translation>Размер стрелки для печати</translation>
+    </message>
+    <message>
+        <source>Size of marker to plot</source>
+        <translation>Размер маркера для печати</translation>
+    </message>
+    <message>
+        <source>Size of markers (relative to plot)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size of markers to plot</source>
+        <translation>Размер маркеров для построения</translation>
+    </message>
+    <message>
+        <source>Smallest values of parameters while fitting (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spacing</source>
+        <translation type="unfinished">Интервал</translation>
+    </message>
+    <message>
+        <source>Spoke line</source>
+        <translation>Линия кольца</translation>
+    </message>
+    <message>
+        <source>Step</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Steps</source>
+        <translation>Шаги</translation>
+    </message>
+    <message>
+        <source>Style</source>
+        <translation type="unfinished">Стиль</translation>
+    </message>
+    <message>
+        <source>Style of error bars to plot</source>
+        <translation>Стиль панелей ошибок для печати</translation>
+    </message>
+    <message>
+        <source>Style sheet</source>
+        <translation>Таблица стилей </translation>
+    </message>
+    <message>
+        <source>Sub-contour lines</source>
+        <translation>Вложенные контурные линии</translation>
+    </message>
+    <message>
+        <source>Surface</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surface steps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Swap symbol</source>
+        <translation>Переставить символы</translation>
+    </message>
+    <message>
+        <source>Ternary graph</source>
+        <translation>Троичный график</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation type="unfinished">Текст</translation>
+    </message>
+    <message>
+        <source>Text dataset of marker names, one for each point (repeated); others use Marker (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text label</source>
+        <translation>Текстовая подпись</translation>
+    </message>
+    <message>
+        <source>Text to show or text dataset</source>
+        <translation>Текст для отображения или текстовый набор данных</translation>
+    </message>
+    <message>
+        <source>The scene moved down by this fraction of its height (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The scene moved right by this fraction of its width (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thin errors</source>
+        <translation>Редкие ошибки</translation>
+    </message>
+    <message>
+        <source>Thin markers</source>
+        <translation>Редкие маркеры</translation>
+    </message>
+    <message>
+        <source>Thin number of error bars plotted by this factor</source>
+        <translation>Редкое количество панелей ошибок, построенных в соответствии с этим коэффициентом</translation>
+    </message>
+    <message>
+        <source>Thin number of markers plotted for each datapoint by this factor</source>
+        <translation>Редкое количество маркеров, построенных для каждой точки данных в соответствии с этим коэффициентом</translation>
+    </message>
+    <message>
+        <source>Tick labels</source>
+        <translation>Подписи меток</translation>
+    </message>
+    <message>
+        <source>Tick offset</source>
+        <translation>Смещение метки</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Top margin</source>
+        <translation>Поле сверху</translation>
+    </message>
+    <message>
+        <source>Trace the zeros on the grid, or refine the grid cells they cross (quadtree)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Trans. data</source>
+        <translation>Данные операции</translation>
+    </message>
+    <message>
+        <source>Transparency</source>
+        <translation type="unfinished">Прозрачность</translation>
+    </message>
+    <message>
+        <source>Transparency dataset, optional, 0-1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transparency percentage</source>
+        <translation>Процент прозрачности</translation>
+    </message>
+    <message>
+        <source>Type of function to plot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Type of marker to plot</source>
+        <translation>Тип маркера для печати</translation>
+    </message>
+    <message>
+        <source>Type of ticks to show on on axis</source>
+        <translation>Тип меток для отображения на осях</translation>
+    </message>
+    <message>
+        <source>Uncertainty</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Underline</source>
+        <translation>Подчёркнутый</translation>
+    </message>
+    <message>
+        <source>Underline font</source>
+        <translation>Подчеркнутый шрифт</translation>
+    </message>
+    <message>
+        <source>Units</source>
+        <translation>Единицы</translation>
+    </message>
+    <message>
+        <source>Upper bounds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use US/English number formatting for document</source>
+        <translation>Использовать формат числа US/English для документа</translation>
+    </message>
+    <message>
+        <source>Use axes or fractional position to place label</source>
+        <translation>Использовать оси или дробную позицию для размещения подписи</translation>
+    </message>
+    <message>
+        <source>Use axes or fractional widths and heights (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use color value (0-1) in dataset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use new marker sizes with equal area</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>User-defined notes</source>
+        <translation>Определяемые пользователем примечания</translation>
+    </message>
+    <message>
+        <source>Variable</source>
+        <translation>Переменная</translation>
+    </message>
+    <message>
+        <source>Variable the function is a function of</source>
+        <translation>Переменная функция является функцией</translation>
+    </message>
+    <message>
+        <source>Variables and fit values</source>
+        <translation>Переменные и значения соответствия</translation>
+    </message>
+    <message>
+        <source>Vert alignment</source>
+        <translation>Вертик. выравнивание</translation>
+    </message>
+    <message>
+        <source>Vert manual</source>
+        <translation>Вертикальная вручную</translation>
+    </message>
+    <message>
+        <source>Vert position</source>
+        <translation>Верт. позиция</translation>
+    </message>
+    <message>
+        <source>Vert posn</source>
+        <translation>Верт. поз.</translation>
+    </message>
+    <message>
+        <source>Vertical alignment of label</source>
+        <translation>Вертикальное выравнивание подписи</translation>
+    </message>
+    <message>
+        <source>Vertical key position</source>
+        <translation>Позиция вертикального ключа</translation>
+    </message>
+    <message>
+        <source>Vertical offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical position</source>
+        <translation>Вертикальная позиция</translation>
+    </message>
+    <message>
+        <source>Vertical position of label</source>
+        <translation>Вертикальная позиция подписи</translation>
+    </message>
+    <message>
+        <source>Viewing distance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Weights</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Whether axis is logarithmic</source>
+        <translation>Если ось логарифмическая</translation>
+    </message>
+    <message>
+        <source>Whisker line</source>
+        <translation>Линия небольшого расстояния</translation>
+    </message>
+    <message>
+        <source>Whisker max</source>
+        <translation>Максимум небольшого расстояния</translation>
+    </message>
+    <message>
+        <source>Whisker min</source>
+        <translation>Минимум небольшого расстояния</translation>
+    </message>
+    <message>
+        <source>Whisker mode</source>
+        <translation>Режим точеч. контакта</translation>
+    </message>
+    <message>
+        <source>Widget</source>
+        <translation>Виджет</translation>
+    </message>
+    <message>
+        <source>Width</source>
+        <translation>Ширина</translation>
+    </message>
+    <message>
+        <source>Width of colorbar</source>
+        <translation>Ширина цветовой шкалы</translation>
+    </message>
+    <message>
+        <source>Width of hatch or pattern line</source>
+        <translation>Ширина штриховки или линии образца</translation>
+    </message>
+    <message>
+        <source>Width of line</source>
+        <translation>Ширина линии</translation>
+    </message>
+    <message>
+        <source>Width of margin in characters</source>
+        <translation>Ширина поля в символах</translation>
+    </message>
+    <message>
+        <source>Width of page</source>
+        <translation>Ширина страницы</translation>
+    </message>
+    <message>
+        <source>Width of the band in standard deviations (1 for 68%, 2 for 95%) (Feusz)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Width of the pages</source>
+        <translation>Ширина страниц</translation>
+    </message>
+    <message>
+        <source>Widths</source>
+        <translation>Ширины</translation>
+    </message>
+    <message>
+        <source>Write best fit parameters to this text label after fitting</source>
+        <translation>Занести лучшие параметры соответствия в текстовую подпись после сопоставления</translation>
+    </message>
+    <message>
+        <source>X axis</source>
+        <translation>Ось X</translation>
+    </message>
+    <message>
+        <source>X coordinate length or vector magnitude</source>
+        <translation>Координата длины Х или амплитуда вектора</translation>
+    </message>
+    <message>
+        <source>X coordinate of light (positive is right)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X data</source>
+        <translation>Данные X</translation>
+    </message>
+    <message>
+        <source>X data to fit (dataset name, list of values or expression)</source>
+        <translation>Сопоставить данные X (имя набора данных, список значений или выражение)</translation>
+    </message>
+    <message>
+        <source>X dataset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X position</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X positions</source>
+        <translation>Позиции X</translation>
+    </message>
+    <message>
+        <source>X positions 2</source>
+        <translation>X позиции 2</translation>
+    </message>
+    <message>
+        <source>X rotation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X values, given by dataset, expression or list of values</source>
+        <translation>Значение X, данное набору данных, выражению или списку значений</translation>
+    </message>
+    <message>
+        <source>Y axis</source>
+        <translation>Ось Y</translation>
+    </message>
+    <message>
+        <source>Y coordinate length or vector angle</source>
+        <translation>Координата длины Y или амплитуда вектора</translation>
+    </message>
+    <message>
+        <source>Y coordinate of light (positive is below)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y data</source>
+        <translation>Данные Y</translation>
+    </message>
+    <message>
+        <source>Y data to fit (dataset name, list of values or expression)</source>
+        <translation>Сопоставить данные Y (имя набора данных, список значений или выражение)</translation>
+    </message>
+    <message>
+        <source>Y dataset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y position</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y positions</source>
+        <translation>Позиции Y</translation>
+    </message>
+    <message>
+        <source>Y positions 2</source>
+        <translation>Y позиции 2</translation>
+    </message>
+    <message>
+        <source>Y rotation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y values, given by dataset, expression or list of values</source>
+        <translation>Значение Y, данное набору данных, выражению или списку значений</translation>
+    </message>
+    <message>
+        <source>Z axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z coordinate of light (positive is towards viewer)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z dataset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z position</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z rotation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z values, given by dataset, expression or list of values</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Zero extend</source>
+        <translation>Продлить ноль</translation>
+    </message>
+    <message>
+        <source>axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>axis-broken</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>axis-function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>axis3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>bar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>boxplot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>colorbar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>covariance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>dx or r</source>
+        <translation>dx или r</translation>
+    </message>
+    <message>
+        <source>dy or theta</source>
+        <translation>dy или theta</translation>
+    </message>
+    <message>
+        <source>ellipse</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>fit</source>
+        <translation>сопоставить</translation>
+    </message>
+    <message>
+        <source>function</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>function3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>graph</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>graph3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>grid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>histo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>image</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>imagefile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>key</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>label</source>
+        <translation>подпись</translation>
+    </message>
+    <message>
+        <source>line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>nonorthfunc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>nonorthpoint</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>page</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>point3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>polar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>polygon</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>rect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>scene3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>surface3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>svgfile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ternary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>vectorfield</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>volume3d</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>xy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Column scaling factors. A sequence of values
+by which to scale columns relative to each other.</source>
+        <translation>Столбцы - коэффициенты масштабирования. Последовательность значений для масштабирования столбцов  по отношению друг к другу.</translation>
+    </message>
+    <message>
+        <source>Row scaling factors. A sequence of values
+by which to scale rows relative to each other.</source>
+        <translation>Строки - коэффициенты масштабирования. 
+Последовательность значений для масштабирования строк по отношению друг к другу.</translation>
+    </message>
+</context>
+<context>
     <name>feusz::app::AboutDialog</name>
     <message>
         <source>About Feusz</source>
