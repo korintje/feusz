@@ -92,8 +92,8 @@
 #include <QSignalSpy>
 #include <QSlider>
 #include <QSpinBox>
-#include <QStatusBar>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QStyle>
 #include <QTabWidget>
 #include <QTableView>
@@ -3942,6 +3942,8 @@ private slots:
         // (also as Office's "PNG"), a bitmap
         {
             const QMimeData* mime = QApplication::clipboard()->mimeData();
+            // (the plot offered first, or Word pastes a picture)
+            QCOMPARE(mime->formats().value(0), QLatin1String(feusz::app::kOlePlotMimeType));
             QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
             QImage png;
             QVERIFY(png.loadFromData(mime->data(QStringLiteral("image/png")), "PNG"));
