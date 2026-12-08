@@ -959,6 +959,63 @@ private slots:
         QCOMPARE(get("width"), 0.4);
     }
 
+    // Veusz PlotWindow.updateControlGraphs(): every selected shape shows its
+    // controls, and each can be dragged; other widgets are outlined
+    void multipleSelectedShapes() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Set(QStringLiteral("width"), QStringLiteral("10cm"));
+        ci.Set(QStringLiteral("height"), QStringLiteral("10cm"));
+        for (const char* name : {"rect1", "rect2"}) {
+            ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QLatin1String(name)}});
+            const QString r = QLatin1String(name) + QLatin1Char('/');
+            ci.Set(r + QStringLiteral("xPos"), QVariantList{name[4] == '1' ? 0.25 : 0.75});
+            ci.Set(r + QStringLiteral("yPos"), QVariantList{0.5});
+            ci.Set(r + QStringLiteral("width"), QVariantList{0.2});
+            ci.Set(r + QStringLiteral("height"), QVariantList{0.2});
+        }
+        auto* view = w.findChild<PageView*>();
+        w.selectWidget(QStringLiteral("/page1/rect1"), QStringLiteral("new"));
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(1));
+        emit view->widgetClicked(QStringLiteral("/page1/rect2"), Qt::ControlModifier);
+        QTRY_COMPARE(view->shapeBoxes().size(), size_t(2));
+        QVERIFY(view->isSelected(QStringLiteral("/page1/rect1")));
+        QVERIFY(view->isSelected(QStringLiteral("/page1/rect2")));
+        QVERIFY(!view->isSelected(QStringLiteral("/page1/graph1")));
+        // and with a graph too: the shapes' controls kept (the graph outlined)
+        emit view->widgetClicked(QStringLiteral("/page1/graph1"), Qt::ControlModifier);
+        QVERIFY(view->isSelected(QStringLiteral("/page1/graph1")));
+        QCOMPARE(view->shapeBoxes().size(), size_t(2));
+        emit view->widgetClicked(QStringLiteral("/page1/graph1"), Qt::ControlModifier);
+
+        // the one not current moved by its edge: the other stays
+        const QString current = view->selectedPath();
+        QVERIFY(current.startsWith(QLatin1String("/page1/rect")));
+        feusz::render::ShapeBox box;
+        for (const feusz::render::ShapeBox& b : view->shapeBoxes())
+            if (b.path != current)
+                box = b;
+        QVERIFY(!box.path.isEmpty());
+        const double cm = 72 / 2.54;
+        // (the left edge: the top edge's middle rotates)
+        const QPointF from = (box.corner(0) + box.corner(2)) / 2;
+        const QPointF to = from + QPointF(0, cm);
+        QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, view->viewPos(from).toPoint());
+        QMouseEvent move(QEvent::MouseMove, view->viewPos(to), view->mapToGlobal(view->viewPos(to)),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(view, &move);
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, view->viewPos(to).toPoint());
+        const auto yPos = [&](const QString& path) {
+            return ci.Get(path + QStringLiteral("/yPos")).toList()[0].toDouble();
+        };
+        QTRY_VERIFY(yPos(box.path) != 0.5);
+        QCOMPARE(yPos(current), 0.5);
+    }
+
     // plan §8.2: a widget dragged near the page's or another widget's edge
     // or centre snaps to it, showing guides; not with Alt
     void dragSnapping() {

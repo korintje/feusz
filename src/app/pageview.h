@@ -50,6 +50,11 @@ public:
     // The widget outlined (by path; empty for none)
     void setSelectedPath(const QString& path);
     QString selectedPath() const { return m_selected; }
+    // All the widgets selected (with the one above). As Veusz
+    // PlotWindow.updateControlGraphs(), the labels, shapes and lines among
+    // them show their controls and can be dragged; others are outlined.
+    void setSelectedPaths(const QStringList& paths);
+    bool isSelected(const QString& path) const;
 
     // The path of the widget drawn at `pos` (view coordinates), or of
     // the page where nothing is; empty outside the page
@@ -90,11 +95,11 @@ public:
     // its corners resize it and its edges move it
     std::optional<QRectF> marginBox() const;
     // Veusz ControlMovableBox: the text boxes (points) of the selected
-    // label's positions that may be dragged, as dragged so far
+    // labels' positions that may be dragged, as dragged so far
     std::vector<QRectF> labelBoxes() const;
     const std::vector<render::AxisBox>& axisBoxes() const { return m_axes; }
-    // Veusz ControlResizableBox: the boxes of the selected rect or
-    // ellipse's positions, as dragged so far; corners resize them (about
+    // Veusz ControlResizableBox: the boxes of the selected rects and
+    // ellipses' positions, as dragged so far; corners resize them (about
     // their centres with Shift), edges move them, the handle on the top
     // edge rotates them
     std::vector<render::ShapeBox> shapeBoxes() const;
@@ -102,7 +107,7 @@ public:
     // far; dragged near a place keys are aligned to, it takes that place
     std::optional<QRectF> keyBox() const;
     const render::KeyBox* selectedKey() const;
-    // Veusz ControlLine: the selected line's positions (their ends), as
+    // Veusz ControlLine: the selected lines' positions (their ends), as
     // dragged so far; the ends are dragged alone, the line by both
     std::vector<render::LineBox> lineBoxes() const;
     // Veusz ControlAxisLine: the selected axis, as dragged so far; its
@@ -253,6 +258,7 @@ private:
     render::DisplayList m_list;
     bool m_hasPage = false;
     QString m_selected;
+    QStringList m_selection; // all selected (setSelectedPaths)
     std::vector<render::MarginBox> m_boxes;
     std::vector<render::LabelBox> m_labels;
     std::vector<render::ShapeBox> m_shapes;

@@ -208,6 +208,17 @@ void PageView::setSelectedPath(const QString& path) {
     update();
 }
 
+void PageView::setSelectedPaths(const QStringList& paths) {
+    if (paths == m_selection)
+        return;
+    m_selection = paths;
+    update();
+}
+
+bool PageView::isSelected(const QString& path) const {
+    return !path.isEmpty() && (path == m_selected || m_selection.contains(path));
+}
+
 double PageView::scale() const {
     const QSizeF pt = m_list.pageSize();
     if (pt.isEmpty())
@@ -288,7 +299,7 @@ const render::MarginBox* PageView::selectedBox() const {
 std::vector<QRectF> PageView::labelBoxes() const {
     std::vector<QRectF> out;
     for (size_t i = 0; i < m_labels.size(); ++i)
-        if (m_labels[i].path == m_selected)
+        if (isSelected(m_labels[i].path))
             out.push_back(m_drag == 5 && m_dragItem == int(i) ? m_dragBox : m_labels[i].bounds);
     return out;
 }
@@ -296,7 +307,7 @@ std::vector<QRectF> PageView::labelBoxes() const {
 std::vector<render::ShapeBox> PageView::shapeBoxes() const {
     std::vector<render::ShapeBox> out;
     for (size_t i = 0; i < m_shapes.size(); ++i)
-        if (m_shapes[i].path == m_selected)
+        if (isSelected(m_shapes[i].path))
             out.push_back(m_drag >= 6 && m_dragItem == int(i) ? m_dragShape : m_shapes[i]);
     return out;
 }
@@ -311,7 +322,7 @@ const render::KeyBox* PageView::selectedKey() const {
 std::vector<render::LineBox> PageView::lineBoxes() const {
     std::vector<render::LineBox> out;
     for (size_t i = 0; i < m_lines.size(); ++i)
-        if (m_lines[i].path == m_selected)
+        if (isSelected(m_lines[i].path))
             out.push_back(m_drag >= 13 && m_dragItem == int(i) ? m_dragLine : m_lines[i]);
     return out;
 }
@@ -470,7 +481,7 @@ int PageView::handleAt(QPointF pos, int* item) const {
     // a line's ends, or the line (Veusz _GraphLine)
     for (size_t i = m_lines.size(); i-- > 0;) {
         const render::LineBox& l = m_lines[i];
-        if (l.path != m_selected || !m_hasPage)
+        if (!isSelected(l.path) || !m_hasPage)
             continue;
         const int h = at(l.p1)                                                    ? 14
                       : at(l.p2)                                                  ? 15
@@ -495,7 +506,7 @@ int PageView::handleAt(QPointF pos, int* item) const {
     // a shape's rotator, corners and edges (Veusz _GraphResizableBox)
     for (size_t i = m_shapes.size(); i-- > 0;) {
         const render::ShapeBox& s = m_shapes[i];
-        if (s.path != m_selected || !m_hasPage)
+        if (!isSelected(s.path) || !m_hasPage)
             continue;
         int h = -1;
         if (at(s.rotator()))
@@ -519,7 +530,7 @@ int PageView::handleAt(QPointF pos, int* item) const {
     // a label's box, or its position (Veusz _GraphMovableBox.cross)
     for (size_t i = m_labels.size(); i-- > 0;) {
         const render::LabelBox& l = m_labels[i];
-        if (l.path != m_selected || !m_hasPage)
+        if (!isSelected(l.path) || !m_hasPage)
             continue;
         const QRectF view = QRectF(viewPos(l.bounds.topLeft()), viewPos(l.bounds.bottomRight()))
                                 .normalized()
@@ -1450,8 +1461,13 @@ void PageView::paintEvent(QPaintEvent*) {
             p.drawText(r, Qt::AlignCenter, QString(QChar(glyphs[i])));
         }
     }
+    // The selected widgets' controls (Veusz PlotWindow.updateControlGraphs():
+    // those of each selected widget). The widget chosen last shows its
+    // margin box, axis or key; every selected line, shape and label its own.
+    bool controlled = sceneBox().has_value();
     // a margin box: its edges and corners (Veusz _GraphMarginBox)
     if (const std::optional<QRectF> box = marginBox()) {
+        controlled = true;
         const QColor c = uiColor(QStringLiteral("cntrlline"));
         p.setPen(QPen(c, 1, Qt::DashLine));
         p.setBrush(Qt::NoBrush);
@@ -1461,6 +1477,7 @@ void PageView::paintEvent(QPaintEvent*) {
         for (int i = 0; i < 4; ++i)
             p.drawRect(QRectF(viewPos(corner(*box, i)) - QPointF(3, 3), QSizeF(6, 6)));
     } else if (const std::optional<render::AxisBox> axis = axisBox()) {
+        controlled = true;
         // an axis' line (as zoomed), ends and range's ends (Veusz
         // _GraphAxisLine)
         const render::AxisBox& a = *axis;
@@ -1476,7 +1493,18 @@ void PageView::paintEvent(QPaintEvent*) {
             p.setBrush(i < 2 ? uiColor(QStringLiteral("cntrlcorner")) : c);
             p.drawRect(QRectF(viewPos(axisHandle(a, i)) - QPointF(3, 3), QSizeF(6, 6)));
         }
-    } else if (const std::vector<render::LineBox> lines = lineBoxes(); !lines.empty()) {
+    } else if (const std::optional<QRectF> key = keyBox()) {
+        controlled = true;
+        // a key's box: red and dotted where it would snap (Veusz
+        // _GraphControlKey.updatePen())
+        const render::KeyBox* k = selectedKey();
+        const bool snapped = m_drag == 12 && k && k->snap(*key, keySnap());
+        p.setPen(snapped ? QPen(Qt::red, 2, Qt::DotLine)
+                         : QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(viewPos(key->topLeft()), viewPos(key->bottomRight())));
+    }
+    if (const std::vector<render::LineBox> lines = lineBoxes(); !lines.empty()) {
         // a line and its ends (Veusz _GraphLine)
         const QColor c = uiColor(QStringLiteral("cntrlline"));
         for (const render::LineBox& l : lines) {
@@ -1487,16 +1515,8 @@ void PageView::paintEvent(QPaintEvent*) {
             p.drawEllipse(viewPos(l.p1), 3.5, 3.5);
             p.drawEllipse(viewPos(l.p2), 3.5, 3.5);
         }
-    } else if (const std::optional<QRectF> key = keyBox()) {
-        // a key's box: red and dotted where it would snap (Veusz
-        // _GraphControlKey.updatePen())
-        const render::KeyBox* k = selectedKey();
-        const bool snapped = m_drag == 12 && k && k->snap(*key, keySnap());
-        p.setPen(snapped ? QPen(Qt::red, 2, Qt::DotLine)
-                         : QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
-        p.setBrush(Qt::NoBrush);
-        p.drawRect(QRectF(viewPos(key->topLeft()), viewPos(key->bottomRight())));
-    } else if (const std::vector<render::ShapeBox> shapes = shapeBoxes(); !shapes.empty()) {
+    }
+    if (const std::vector<render::ShapeBox> shapes = shapeBoxes(); !shapes.empty()) {
         // a shape's outline, corners and rotator (Veusz _GraphResizableBox)
         const QColor c = uiColor(QStringLiteral("cntrlline"));
         for (const render::ShapeBox& s : shapes) {
@@ -1512,11 +1532,12 @@ void PageView::paintEvent(QPaintEvent*) {
                 p.drawRect(QRectF(viewPos(s.corner(i)) - QPointF(3, 3), QSizeF(6, 6)));
             p.drawEllipse(viewPos(s.rotator()), 3.5, 3.5);
         }
-    } else if (const std::vector<QRectF> labels = labelBoxes(); !labels.empty()) {
+    }
+    if (const std::vector<QRectF> labels = labelBoxes(); !labels.empty()) {
         // a label's boxes and positions (Veusz _GraphMovableBox)
         const QColor c = uiColor(QStringLiteral("cntrlline"));
         for (size_t i = 0, k = 0; i < m_labels.size(); ++i) {
-            if (m_labels[i].path != m_selected)
+            if (!isSelected(m_labels[i].path))
                 continue;
             const QRectF& r = labels[k++];
             p.setPen(QPen(c, 1, Qt::DashLine));
@@ -1528,13 +1549,31 @@ void PageView::paintEvent(QPaintEvent*) {
                 viewPos(m_labels[i].cross + (r.topLeft() - m_labels[i].bounds.topLeft()));
             p.drawRect(QRectF(cross - QPointF(3, 3), QSizeF(6, 6)));
         }
-    } else if (!m_selected.isEmpty() && m_selected != m_pagePath) {
-        // the selected widget (not the page itself)
-        const QRectF drawn = render::drawnBounds(m_list, m_selected);
-        if (!drawn.isNull()) {
-            const QRectF view(pageRect.topLeft() + drawn.topLeft() * scale, drawn.size() * scale);
-            p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
-            p.drawRect(view.adjusted(-2, -2, 2, 2));
+    }
+    // the other selected widgets (not the page itself): their outlines
+    {
+        QStringList others = m_selection;
+        if (!controlled && !others.contains(m_selected))
+            others << m_selected;
+        if (controlled)
+            others.removeAll(m_selected);
+        const auto hasControls = [this](const QString& path) {
+            const auto is = [&path](const auto& item) { return item.path == path; };
+            return std::any_of(m_lines.begin(), m_lines.end(), is) ||
+                   std::any_of(m_shapes.begin(), m_shapes.end(), is) ||
+                   std::any_of(m_labels.begin(), m_labels.end(), is);
+        };
+        p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        for (const QString& path : others) {
+            if (path.isEmpty() || path == m_pagePath || hasControls(path))
+                continue;
+            const QRectF drawn = render::drawnBounds(m_list, path);
+            if (!drawn.isNull()) {
+                const QRectF view(pageRect.topLeft() + drawn.topLeft() * scale,
+                                  drawn.size() * scale);
+                p.drawRect(view.adjusted(-2, -2, 2, 2));
+            }
         }
     }
     // the rectangle being dragged to select in

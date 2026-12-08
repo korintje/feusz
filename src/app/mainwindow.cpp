@@ -2047,6 +2047,7 @@ void MainWindow::onSelectionChanged() {
         page = m_doc->root()->children().front().get();
     m_pageView->setPagePath(page ? page->path() : QString());
     m_pageView->setSelectedPath(path);
+    m_pageView->setSelectedPaths(paths);
     updateActions();
 }
 
