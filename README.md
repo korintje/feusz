@@ -68,6 +68,35 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+### Command line
+
+`feusz` takes Veusz' options (`feusz --help` lists them):
+
+```sh
+feusz a.vsz b.vsz                     # each document in a window
+feusz --export a.pdf --export b.png --export-option dpi=300 a.vsz b.vsz
+```
+
+- `--export FILE` (one for each document) exports without a window and
+  exits: 0 when done, 1 when an export failed, 2 for wrong options. The
+  file's extension gives the format; several pages go to PDF only.
+- `--export-option` values are the arguments of Veusz' `Export` command
+  (`page=[0, 1]`, `dpi`, `antialias`, `quality`, `backcolor`), read as
+  values and never run as Python. `color=False` (grey scale) is refused;
+  `pdfdpi`, `svgdpi` and `svgtextastext` are accepted but change nothing
+  (Feusz writes exact coordinates, and SVG text as text).
+- A document that is a Python program is run only with `--unsafe-mode`
+  or from a trusted folder (plan §6); Veusz runs any document exported
+  from the command line as Python. `--unsafe-mode` also trusts every
+  document opened in a window, as in Veusz.
+- `--translation FILE.qm` loads a translation. `--veusz-plugin` is
+  accepted, but plugins are not loaded from files yet (Feusz says so).
+  Veusz' `--listen` and `--quiet` (veusz_listen, plan D8) are not kept:
+  use `feusz.embed` from Python.
+- On Windows, messages go to the console Feusz was started from; as for
+  any windowed program, `cmd` does not wait for it unless it is started
+  with `start /wait` or from a script.
+
 ### Python package (prototype)
 
 `import feusz` builds documents with Veusz' commands from an ordinary

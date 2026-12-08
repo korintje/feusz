@@ -66,6 +66,10 @@ public:
     // Veusz Evaluate.updateSecurityFromPath(): whether `filename` is in
     // one of the trusted folders (the preference secure_dirs)
     static bool isTrustedLocation(const QString& filename);
+    // Veusz --unsafe-mode (setting.transient_settings['unsafe_mode']):
+    // every document opened is trusted, its Python run without asking
+    static void setUnsafeMode(bool on);
+    static bool unsafeMode();
     // Veusz checkUnsafe() isbadloc: whether folder `dir` may not be made
     // trusted (none, the home folder, or in Downloads or the temporary
     // folder)

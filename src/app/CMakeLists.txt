@@ -31,6 +31,7 @@ add_library(feusz_gui STATIC
     updatecheck.h updatecheck.cpp
     aboutdialog.h aboutdialog.cpp
     oleclipboard.h oleclipboard.cpp
+    batch.h batch.cpp
 )
 add_library(Feusz::gui ALIAS feusz_gui)
 target_include_directories(feusz_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
