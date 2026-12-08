@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "batch.h"
+#include "fileopen.h"
 #include "icons.h"
 #include "mainwindow.h"
 #include "uicolors.h"
@@ -170,6 +171,10 @@ int main(int argc, char** argv) {
             QTimer::singleShot(0, into, [into, file] { into->openFile(file); });
         }
     }
+    // Veusz VeuszApp.event(): documents opened from the Finder or the Dock
+    // (macOS) once Feusz runs
+    feusz::app::FileOpenHandler fileOpen;
+    app.installEventFilter(&fileOpen);
     if (!problems.isEmpty())
         QTimer::singleShot(0, &w, [&w, problems] {
             for (const QString& p : problems)

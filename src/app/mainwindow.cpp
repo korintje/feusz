@@ -1106,6 +1106,10 @@ namespace {
 bool g_unsafeMode = false;
 } // namespace
 
+bool MainWindow::isBlank() const {
+    return m_doc && !m_doc->isModified() && m_filename.isEmpty() && !m_oleLink;
+}
+
 void MainWindow::setUnsafeMode(bool on) {
     g_unsafeMode = on;
 }

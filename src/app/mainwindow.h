@@ -51,6 +51,10 @@ public:
     // Write the document to `filename` (.vsz or .fsz). Returns success.
     bool saveFile(const QString& filename);
     QString fileName() const { return m_filename; }
+    // Veusz Document.isBlank(): the window has no document of its own yet
+    // (unchanged, never saved or opened, and no embedded plot), so a
+    // document opened may take its place
+    bool isBlank() const;
     // (for Feusz' OLE server: feusz --ole-edit <name> --ole-key <key>)
     // Edits the plot whose server listens at `name`: its document replaces
     // this one, and Save puts the document back into it (with its first

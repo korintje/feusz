@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Feusz from the command line (Veusz veusz_main.py): --export and its
-// options, --unsafe-mode, and the options Feusz does not have.
+// options, --unsafe-mode, the options Feusz does not have, and files the
+// system asks to open.
 #include "batch.h"
 #include "core/document.h"
 #include "core/preferences.h"
+#include "fileopen.h"
 #include "mainwindow.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QImage>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -238,6 +243,37 @@ private slots:
                      &err),
                  0);
         QVERIFY(err.contains("plugin p.py"));
+    }
+
+    // Veusz VeuszApp.event(): a file the system asks to open goes into a
+    // window without a document of its own, else into a new one
+    void fileOpenEvents() {
+        feusz::app::FileOpenHandler handler;
+        qApp->installEventFilter(&handler);
+        MainWindow w;
+        w.show();
+        QVERIFY(w.isBlank());
+        QFileOpenEvent first(kSin);
+        QApplication::sendEvent(qApp, &first);
+        QCOMPARE(QFileInfo(w.fileName()), QFileInfo(kSin));
+        QVERIFY(!w.isBlank());
+        const auto windows = [] {
+            QList<MainWindow*> out;
+            for (QWidget* t : QApplication::topLevelWidgets())
+                if (auto* m = qobject_cast<MainWindow*>(t))
+                    out << m;
+            return out;
+        };
+        QCOMPARE(windows().size(), 1);
+        QFileOpenEvent second(kSin);
+        QApplication::sendEvent(qApp, &second);
+        const QList<MainWindow*> now = windows();
+        QCOMPARE(now.size(), 2);
+        MainWindow* other = now.front() == &w ? now.back() : now.front();
+        QCOMPARE(QFileInfo(other->fileName()), QFileInfo(kSin));
+        QVERIFY(other->testAttribute(Qt::WA_DeleteOnClose));
+        delete other;
+        qApp->removeEventFilter(&handler);
     }
 
     // Veusz openMainWindow(): several documents, each in a window
