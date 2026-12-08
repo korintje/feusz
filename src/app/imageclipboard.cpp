@@ -31,7 +31,8 @@ PageImageMime::PageImageMime(render::DisplayList list, render::ExportOptions opt
     : m_list(std::move(list)), m_options(std::move(options)), m_widgets(std::move(widgets)) {}
 
 QStringList PageImageMime::formats() const {
-    QStringList f{kSvg, kPng, kPngName, kEmf, kImage};
+    QStringList f = m_withholdOffice ? QStringList{kPng, kEmf, kImage}
+                                     : QStringList{kSvg, kPng, kPngName, kEmf, kImage};
     if (!m_widgets.isEmpty())
         f.prepend(QLatin1String(kWidgetMimeType));
     // (and what was set, first: an OLE plot, an EMF already made)
@@ -43,6 +44,10 @@ QStringList PageImageMime::formats() const {
 
 bool PageImageMime::hasFormat(const QString& mimeType) const {
     return formats().contains(mimeType);
+}
+
+void PageImageMime::withholdOfficePictures() {
+    m_withholdOffice = true;
 }
 
 double PageImageMime::bitmapDpi() const {
@@ -62,6 +67,8 @@ QImage PageImageMime::bitmap() const {
 
 QVariant PageImageMime::retrieveData(const QString& mimeType, QMetaType type) const {
     if (QMimeData::formats().contains(mimeType))
+        return QMimeData::retrieveData(mimeType, type);
+    if (!formats().contains(mimeType))
         return QMimeData::retrieveData(mimeType, type);
     if (mimeType == kImage)
         return bitmap();

@@ -3938,16 +3938,17 @@ private slots:
                  feusz::render::writeEmf(feusz::render::renderPage(plot, *pages.front()).list,
                                          feusz::render::EmfOptions{QStringLiteral("copied")}));
 
-        // and pictures for other programs, made when pasted: SVG, PNG
-        // (also as Office's "PNG"), a bitmap
+        // and pictures for other programs, made when pasted: PNG, a bitmap
+        // (not SVG, nor PNG by Office's name: Word pastes those, not the plot)
         {
             const QMimeData* mime = QApplication::clipboard()->mimeData();
             // (the plot offered first, or Word pastes a picture)
             QCOMPARE(mime->formats().value(0), QLatin1String(feusz::app::kOlePlotMimeType));
-            QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
+            QVERIFY(!mime->hasFormat(QStringLiteral("image/svg+xml")));
+            QVERIFY(!mime->hasFormat(QStringLiteral("PNG")));
+            QVERIFY(mime->data(QStringLiteral("image/svg+xml")).isEmpty());
             QImage png;
             QVERIFY(png.loadFromData(mime->data(QStringLiteral("image/png")), "PNG"));
-            QVERIFY(mime->hasFormat(QStringLiteral("PNG")));
             QCOMPARE(qvariant_cast<QImage>(mime->imageData()).size(), png.size());
             // (as large as the part copied, at the export resolution)
             const double dpi =
