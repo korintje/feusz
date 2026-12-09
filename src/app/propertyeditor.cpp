@@ -173,6 +173,8 @@ PropertyEditor::PropertyEditor(Document* doc, Mode mode, QWidget* parent)
     : QTreeWidget(parent), m_doc(doc), m_mode(mode) {
     setColumnCount(2);
     setHeaderLabels({tr("Setting"), tr("Value")});
+    // (Veusz PropertyList: names and controls with no column titles)
+    setHeaderHidden(true);
     // Veusz SettingLabel: a mark beside the name, and its menu on a click
     setItemDelegateForColumn(0, new LabelDelegate(this));
     viewport()->setAttribute(Qt::WA_Hover);

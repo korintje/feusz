@@ -4295,6 +4295,9 @@ private slots:
         QCOMPARE(color->childCount(), 3);
         QVERIFY(!color->isExpanded());
         QVERIFY(props->rootIsDecorated());
+        // (no column titles, as Veusz)
+        QVERIFY(props->isHeaderHidden());
+        QVERIFY(tabs->currentEditor()->isHeaderHidden());
     }
 
     void multipleSelection() {
