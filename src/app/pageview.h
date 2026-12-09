@@ -9,6 +9,7 @@
 #include <optional>
 
 class QAbstractScrollArea;
+class QLineEdit;
 class QTimer;
 
 namespace feusz {
@@ -76,6 +77,12 @@ public:
         DistributeDown
     };
     void arrange(const QStringList& paths, Arrange how);
+    // (plan §8.2, as PowerPoint) a selected label's text edited where it
+    // is drawn, as by double-clicking it: false if there is none at `pos`
+    // (view coordinates). Enter or clicking elsewhere sets it, as one
+    // step; Esc leaves it
+    bool editLabelAt(QPointF pos);
+    QLineEdit* labelEditor() const { return m_labelEdit; }
     // how many of `paths` can be moved on the page shown
     int movableCount(const QStringList& paths) const;
     // (plan §8.2: PowerPoint's Ctrl+D and Ctrl+drag) copies of the widgets
@@ -338,6 +345,11 @@ private:
     double m_cropValue = 0;
     // (plan §8.2) the button pressed inside a shape: let go there, a click
     bool m_bodyPress = false;
+    // the label being edited (editLabelAt()), and done with it: set to
+    // the text typed if `accept`
+    QLineEdit* m_labelEdit = nullptr;
+    QString m_labelEditPath;
+    void finishLabelEdit(bool accept);
     Qt::KeyboardModifiers m_dragModifiers; // (as last moved)
     // (plan §8.2) the mouse over a handle (view), and which (handleAt())
     std::optional<QPointF> m_hover;
