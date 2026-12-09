@@ -38,11 +38,13 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStyleOption>
 #include <QStyledItemDelegate>
 #include <QTabBar>
 #include <QTableView>
@@ -359,6 +361,16 @@ public:
         if (orientation == Qt::Horizontal && role == Qt::ToolTipRole && section >= 0 &&
             section < int(m_columns.size()))
             return m_columns[size_t(section)].name; // (Veusz #430: the whole name)
+        if (orientation == Qt::Horizontal &&
+            (role == DatasetHeaderRole || role == ColumnHeaderRole) && section >= 0 &&
+            section < int(m_columns.size())) {
+            const Col& c = m_columns[size_t(section)];
+            const auto ds = values(c.name);
+            if (!ds)
+                return {};
+            return role == DatasetHeaderRole ? derivedMark(c.name) + c.name
+                                             : columnLabel(*ds, c.column);
+        }
         if (role != Qt::DisplayRole)
             return {};
         if (orientation == Qt::Horizontal) {
@@ -603,9 +615,66 @@ private:
 
 // Feusz (dataset_editor.md §6.2): the editor's table, moving as
 // spreadsheets do: Enter goes down (Shift+Enter up), also after typing
+// Feusz (dataset_editor.md §6.1): the header in two levels, each
+// dataset's name above its columns, what each column is below
+class GroupHeader final : public QHeaderView {
+public:
+    explicit GroupHeader(QWidget* parent) : QHeaderView(Qt::Horizontal, parent) {}
+
+protected:
+    QString group(int logical) const {
+        return model() ? model()->headerData(logical, Qt::Horizontal, DatasetHeaderRole).toString()
+                       : QString();
+    }
+    void paintSection(QPainter* painter, const QRect& rect, int logical) const override {
+        const QString name = group(logical);
+        if (name.isEmpty()) {
+            QHeaderView::paintSection(painter, rect, logical);
+            return;
+        }
+        // (the lower half; the upper is painted across the group)
+        QStyleOptionHeader opt;
+        initStyleOption(&opt);
+        opt.rect = rect.adjusted(0, rect.height() / 2, 0, 0);
+        opt.section = logical;
+        opt.text = model()->headerData(logical, Qt::Horizontal, ColumnHeaderRole).toString();
+        opt.textAlignment = Qt::AlignCenter;
+        if (selectionModel() && selectionModel()->columnIntersectsSelection(logical, rootIndex()))
+            opt.state |= QStyle::State_On;
+        style()->drawControl(QStyle::CE_Header, &opt, painter, this);
+    }
+    void paintEvent(QPaintEvent* event) override {
+        QHeaderView::paintEvent(event);
+        if (!model() || count() == 0 || group(logicalIndex(0)).isEmpty())
+            return;
+        QPainter painter(viewport());
+        const int half = viewport()->height() / 2;
+        for (int v = 0; v < count();) {
+            const QString name = group(logicalIndex(v));
+            int end = v + 1;
+            while (end < count() && group(logicalIndex(end)) == name)
+                ++end;
+            const int left = sectionViewportPosition(logicalIndex(v));
+            const int last = logicalIndex(end - 1);
+            const int right = sectionViewportPosition(last) + sectionSize(last);
+            QStyleOptionHeader opt;
+            initStyleOption(&opt);
+            opt.rect = QRect(left, 0, right - left, half);
+            opt.text = opt.fontMetrics.elidedText(name, Qt::ElideMiddle, opt.rect.width() - 8);
+            opt.textAlignment = Qt::AlignCenter;
+            opt.position = QStyleOptionHeader::Middle;
+            if (opt.rect.intersects(event->rect()))
+                style()->drawControl(QStyle::CE_Header, &opt, &painter, this);
+            v = end;
+        }
+    }
+};
+
 class DataTable final : public QTableView {
 public:
-    using QTableView::QTableView;
+    explicit DataTable(QWidget* parent) : QTableView(parent) {
+        setHorizontalHeader(new GroupHeader(this));
+    }
 
     void moveBy(int rows) {
         const QModelIndex i = currentIndex();
@@ -1061,6 +1130,10 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     layout->addWidget(m_panel);
 
     connect(m_browser, &DataBrowser::selectedChanged, this, &DataEditor::datasetsSelected);
+    // (§6.1) a header dragged: its dataset moved among those shown
+    m_table->horizontalHeader()->setSectionsMovable(true);
+    connect(m_table->horizontalHeader(), &QHeaderView::sectionMoved, this,
+            &DataEditor::columnMoved);
     connect(m_doc, &Document::changed, this, &DataEditor::updateButtons);
     connect(m_doc, &Document::changed, this, &DataEditor::updateSheets);
     connect(m_doc, &Document::changed, this, &DataEditor::updateFormula);
@@ -1256,6 +1329,45 @@ void DataEditor::updateButtons() {
     m_delete->setEnabled(!m_names.isEmpty());
     m_duplicate->setEnabled(!m_names.isEmpty());
     updateUsages();
+}
+
+void DataEditor::columnMoved(int logical, int oldVisual, int newVisual) {
+    // Feusz (dataset_editor.md §6.1): the table keeps its columns in the
+    // model's order (copying, pasting and filling go by it), so the
+    // header is put back and the datasets are shown in the new order,
+    // each with all its columns
+    QHeaderView* header = m_table->horizontalHeader();
+    {
+        const QSignalBlocker block(header);
+        header->moveSection(newVisual, oldVisual);
+    }
+    auto* model = qobject_cast<DataTableModel*>(m_table->model());
+    if (!model || m_names.size() < 2 || oldVisual == newVisual)
+        return;
+    const QString moved = model->source(model->index(0, logical)).name;
+    const int at = header->logicalIndex(newVisual);
+    const QString target = model->source(model->index(0, at)).name;
+    if (moved.isEmpty() || target.isEmpty() || moved == target)
+        return;
+    QStringList names = m_names;
+    names.removeAll(moved);
+    // (to the right: after the target; to the left: before it)
+    const int t = int(names.indexOf(target));
+    names.insert(newVisual > oldVisual ? t + 1 : t, moved);
+    const QModelIndex current = m_table->currentIndex();
+    const DataTableModel::Source was =
+        current.isValid() ? model->source(current) : DataTableModel::Source{};
+    const int row = current.row();
+    showDatasets(names);
+    // (the same cell current again)
+    if (auto* now = qobject_cast<DataTableModel*>(m_table->model()); now && !was.name.isEmpty())
+        for (int c = 0; c < now->columnCount(); ++c) {
+            const DataTableModel::Source s = now->source(now->index(0, c));
+            if (s.name == was.name && s.column == was.column) {
+                m_table->setCurrentIndex(now->index(row, c));
+                break;
+            }
+        }
 }
 
 void DataEditor::updateUsages() {

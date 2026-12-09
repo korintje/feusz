@@ -36,6 +36,11 @@ namespace feusz::app {
 class DataBrowser;
 class DataTableModel;
 
+// Feusz (dataset_editor.md §6.1): the table's header in two levels: a
+// column's dataset (above, across its columns) and what it is of it
+// (below); none for a table of one dataset
+enum DataHeaderRole { DatasetHeaderRole = Qt::UserRole + 10, ColumnHeaderRole };
+
 class DataEditor : public QWidget {
     Q_OBJECT
 
@@ -81,6 +86,10 @@ public:
     // sorted by the current cell's column, one undo step; only when they
     // have one length and can all be edited (else says why)
     bool sortRows(bool descending);
+    // Feusz (dataset_editor.md §6.1): the datasets shown in this order (a
+    // header dragged moves its dataset's columns); only how they are
+    // shown, not saved
+    QStringList shownDatasets() const { return m_names; }
     // Feusz (dataset_editor.md §8.3): the clipboard's table as a draft of
     // new datasets in place of the table, its guessed names, types and
     // error columns to change, then made datasets (Create, one undo step)
@@ -124,6 +133,7 @@ private:
     void sheetChosen(int index);
     void updateButtons();
     void updateUsages();
+    void columnMoved(int logical, int oldVisual, int newVisual);
     void usageClicked(QListWidgetItem* item);
     void deleteDatasets();
     void unlinkDatasets();
