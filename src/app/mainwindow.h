@@ -16,6 +16,7 @@ class QLabel;
 class QMenu;
 class QMimeData;
 class QScrollArea;
+class QStackedWidget;
 class QToolButton;
 class QTreeView;
 
@@ -35,6 +36,7 @@ namespace feusz::app {
 
 class ConsoleWindow;
 class DataBrowser;
+class DataEditor;
 class PropertyEditor;
 class WidgetTreeModel;
 
@@ -128,9 +130,16 @@ public:
 
     // Veusz slotDataImport(): the import dialog (not modal; one at a time)
     void showImportDialog();
-    // Veusz slotDataEdit(): the dataset editor (not modal; one at a time),
-    // showing `dataset` if given
-    void showDataEditDialog(const QString& dataset = {});
+    // Veusz slotDataEdit(): the dataset editor, showing `dataset` if
+    // given. Feusz shows it in the Data mode (dataset_editor.md E1).
+    void showDataEditor(const QString& dataset = {});
+    // Feusz (dataset_editor.md E1-E3, E10): the Plot mode (the page, with
+    // the Editing, Properties and Formatting panes) or the Data mode (the
+    // dataset editor's table, with the Dataset pane); the Data pane and
+    // the history are in both. Ctrl+E switches.
+    bool dataMode() const { return m_dataMode; }
+    void setDataMode(bool toData);
+    DataEditor* dataEditor() const { return m_dataEditor; }
     // Veusz slotDataCreate() and recreateDataset(): the dataset creation
     // dialog (one at a time), re-editing `dataset` if given
     void showDataCreateDialog(const QString& dataset = {});
@@ -225,6 +234,12 @@ private:
     ConsoleWindow* m_console = nullptr; // (builds with Python; kept across documents)
     PageView* m_pageView = nullptr;
     QScrollArea* m_pageScroll = nullptr; // holds the page view
+    QStackedWidget* m_modes = nullptr;   // the page or the dataset editor
+    DataEditor* m_dataEditor = nullptr;
+    bool m_dataMode = false;
+    QStringList m_plotShown; // the Plot mode's panes and toolbars shown when it was left
+    QAction* m_modePlot = nullptr;
+    QAction* m_modeData = nullptr;
     QLabel* m_zoomLabel = nullptr;
     QLabel* m_axisValuesLabel = nullptr;
     QLabel* m_pageLabel = nullptr;

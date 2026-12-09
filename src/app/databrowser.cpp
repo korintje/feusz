@@ -13,7 +13,7 @@
 #include "core/setting.h"
 #include "core/spec.h"
 #include "core/widget.h"
-#include "dataeditdialog.h"
+#include "dataeditor.h"
 #include "icons.h"
 
 #include <QAction>
@@ -156,6 +156,11 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
         rename->setShortcutContext(Qt::WidgetShortcut);
         connect(rename, &QAction::triggered, this, &DataBrowser::editName);
         m_view->addAction(rename);
+        // (dataset_editor.md §4) its values shown in the Data mode
+        connect(m_view, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item) {
+            if (const QString n = item->data(Name, kNameRole).toString(); !n.isEmpty())
+                emit editDataRequested(n);
+        });
     } else {
         m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
     }
@@ -425,7 +430,7 @@ QMenu* DataBrowser::createContextMenu() {
     // editing: again in the dialog that made it, or the values
     QStringList recreate, plain;
     for (const QString& n : names)
-        (DataEditDialog::canRecreate(*m_doc, n) ? recreate : plain) << n;
+        (DataEditor::canRecreate(*m_doc, n) ? recreate : plain) << n;
     if (!recreate.isEmpty())
         menu->addAction(tr("Edit"), this, [this, recreate] {
             for (const QString& n : recreate)

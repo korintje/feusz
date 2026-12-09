@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The dataset editor (Veusz dialogs/dataeditdialog.py): the document's
-// datasets, the values of those selected as a table to edit, and
-// buttons to delete, duplicate, unlink and add datasets.
+// The dataset editor (Veusz dialogs/dataeditdialog.py): the values of
+// the datasets selected in a data browser as a table to edit, and a
+// panel saying what they are linked to, with buttons to delete,
+// duplicate, unlink and add datasets. Veusz shows it as a dialog with its
+// own list of datasets; Feusz shows it in the main window's Data mode
+// (docs/plan/dataset_editor.md E1-E3), the table in the middle, the panel
+// on the left and the Data pane choosing the datasets.
 #pragma once
 
-#include <QDialog>
+#include <QWidget>
 
 #include <memory>
 
@@ -21,12 +25,13 @@ namespace feusz::app {
 
 class DataBrowser;
 
-class DataEditDialog : public QDialog {
+class DataEditor : public QWidget {
     Q_OBJECT
 
 public:
-    explicit DataEditDialog(Document* doc, QWidget* parent = nullptr);
-    ~DataEditDialog() override;
+    // `browser` chooses the datasets shown
+    DataEditor(Document* doc, DataBrowser* browser, QWidget* parent = nullptr);
+    ~DataEditor() override;
 
     // Veusz recreate_register: datasets a dialog can show again as they
     // were made (expressions, ranges, ...)
@@ -38,6 +43,9 @@ public:
     DataBrowser* browser() const { return m_browser; }
     QTableView* table() const { return m_table; }
     QPlainTextEdit* linkedInfo() const { return m_linked; }
+    // the panel of what the datasets are, with the buttons (laid out
+    // below the table until it is put elsewhere)
+    QWidget* panel() const { return m_panel; }
 
 signals:
     // the Import… button (Veusz slotDatasetImport)
@@ -71,6 +79,7 @@ private:
     DataBrowser* m_browser;
     QTableView* m_table;
     QPlainTextEdit* m_linked;
+    QWidget* m_panel;
     QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
     QStringList m_names; // shown in the table
 };

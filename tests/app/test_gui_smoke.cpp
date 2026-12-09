@@ -23,7 +23,7 @@
 #include "customdialog.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
-#include "dataeditdialog.h"
+#include "dataeditor.h"
 #include "exportdialog.h"
 #include "filterdialog.h"
 #include "fullscreenview.h"
@@ -92,6 +92,7 @@
 #include <QSignalSpy>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
@@ -121,7 +122,7 @@
 
 using feusz::app::DataBrowser;
 using feusz::app::DataCreateDialog;
-using feusz::app::DataEditDialog;
+using feusz::app::DataEditor;
 using feusz::app::datasetDescription;
 using feusz::app::ImportDialog;
 using feusz::app::MainWindow;
@@ -1748,8 +1749,9 @@ private slots:
         QTest::mouseRelease(view, Qt::LeftButton, Qt::ShiftModifier,
                             (mid + QPointF(40, -20)).toPoint());
         QTRY_VERIFY(get("xOffset").toDouble() != 0);
-        QVERIFY(std::abs(get("xOffset").toDouble() - 40 * pixel / b.width()) < 0.002);
-        QVERIFY(std::abs(get("yOffset").toDouble() + 20 * pixel / b.height()) < 0.002);
+        // (rounded to two or three figures)
+        QVERIFY(std::abs(get("xOffset").toDouble() - 40 * pixel / b.width()) < 0.005);
+        QVERIFY(std::abs(get("yOffset").toDouble() + 20 * pixel / b.height()) < 0.005);
         QCOMPARE(get("xRotation").toDouble(), rotX);
         // (drawn there: the box's corner moved as far)
         QTRY_VERIFY((view->sceneBox()->corners()[0] - corner0 - moved).manhattanLength() <
@@ -2185,8 +2187,8 @@ private slots:
         QCOMPARE(combo("YExpr")->currentText(), QStringLiteral("0:2:1"));
         QCOMPARE(combo("ZExpr")->currentText(), QStringLiteral("x+y"));
         QVERIFY(!d.reEdit(QStringLiteral("a")));
-        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("f")));
-        QVERIFY(!feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("a")));
+        QVERIFY(feusz::app::DataEditor::canRecreate(doc, QStringLiteral("f")));
+        QVERIFY(!feusz::app::DataEditor::canRecreate(doc, QStringLiteral("a")));
     }
 
     // Veusz HistoDataDialog: a histogram made; bad parameters; bins
@@ -2260,7 +2262,7 @@ private slots:
         QCOMPARE(combo("MaxVal")->currentText(), QStringLiteral("Auto"));
         QVERIFY(d.findChild<QRadioButton*>(QStringLiteral("fractions"))->isChecked());
         QVERIFY(!d.reEdit(QStringLiteral("a")));
-        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("hv")));
+        QVERIFY(feusz::app::DataEditor::canRecreate(doc, QStringLiteral("hv")));
     }
 
     // Veusz FilterDialog: missing settings reported; checked datasets
@@ -2324,7 +2326,7 @@ private slots:
         QVERIFY(d.findChild<QCheckBox*>(QStringLiteral("Invert"))->isChecked());
         QCOMPARE(browser->checkedNames(), (QStringList{QStringLiteral("x"), QStringLiteral("y")}));
         QVERIFY(!d.reEdit(QStringLiteral("x")));
-        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("x_f")));
+        QVERIFY(feusz::app::DataEditor::canRecreate(doc, QStringLiteral("x_f")));
     }
 
     // Veusz PluginDialog: the Operations menu; a plugin run from its
@@ -2592,7 +2594,7 @@ private slots:
                  QStringLiteral("x"));
         QCOMPARE(factor->currentText(), QStringLiteral("2"));
         QVERIFY(!d.reEdit(QStringLiteral("x")));
-        QVERIFY(feusz::app::DataEditDialog::canRecreate(doc, QStringLiteral("y")));
+        QVERIFY(feusz::app::DataEditor::canRecreate(doc, QStringLiteral("y")));
 
         // a list of datasets, with + and -
         feusz::app::PluginDialog c(
@@ -3041,7 +3043,8 @@ private slots:
         find(menu.get(), QStringLiteral("Edit data"))->trigger();
         QCOMPARE(editData.size(), 1);
         QCOMPARE(editData[0][0].toString(), QStringLiteral("a"));
-        delete w.findChild<feusz::app::DataEditDialog*>();
+        QVERIFY(w.dataMode()); // (its values shown)
+        w.setDataMode(false);
         QMenu* useAs = find(menu.get(), QStringLiteral("Use as"))->menu();
         QVERIFY(texts(useAs).contains(QStringLiteral("/page1/graph1/xy1/xData")));
         QVERIFY(texts(useAs).contains(QStringLiteral("/page1/graph1/xy1/yData")));
@@ -3063,7 +3066,7 @@ private slots:
         QCOMPARE(edit.size(), 1);
         find(menu.get(), QStringLiteral("Unlink relation"))->trigger();
         QCOMPARE(w.document()->undoDescription(), QStringLiteral("unlink datasets"));
-        QVERIFY(!feusz::app::DataEditDialog::canRecreate(*w.document(), QStringLiteral("r")));
+        QVERIFY(!feusz::app::DataEditor::canRecreate(*w.document(), QStringLiteral("r")));
 
         // tags: added to both, then taken off by choosing it again
         w.document()->applyOperation(std::make_unique<feusz::OperationDataTag>(
@@ -3612,6 +3615,72 @@ private slots:
         answer("yes");
         del->trigger();
         QVERIFY(!doc.dataset(QStringLiteral("x")));
+    }
+
+    // Feusz (dataset_editor.md E1-E3, E10): the Plot and Data modes, from
+    // the bar at the left or Ctrl+E; the Data pane in both, choosing what
+    // the editor shows; the Plot mode's panes back as they were
+    void dataMode() {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.document()->applyOperation(feusz::OperationDatasetsSet::one(
+            QStringLiteral("a"), std::make_shared<feusz::Dataset1D>(feusz::Column{1.0, 2.0})));
+        auto dock = [&](const char* n) {
+            return w.findChild<QDockWidget*>(QLatin1String(n), Qt::FindDirectChildrenOnly);
+        };
+        auto* modes = w.findChild<QStackedWidget*>(QStringLiteral("Modes"));
+        QVERIFY(!w.dataMode());
+        QVERIFY(dock("EditingDock")->isVisible());
+        QVERIFY(!dock("DatasetDock")->isVisible());
+        dock("FormattingDock")->hide(); // (hidden by the user)
+        auto* data = w.findChild<QAction*>(QStringLiteral("DataEdit"));
+        QCOMPARE(data->shortcut(), QKeySequence(QStringLiteral("Ctrl+E")));
+        data->trigger();
+        QVERIFY(w.dataMode());
+        QCOMPARE(modes->currentWidget(), static_cast<QWidget*>(w.dataEditor()));
+        QVERIFY(w.findChild<QAction*>(QStringLiteral("ModeData"))->isChecked());
+        for (const char* n : {"EditingDock", "PropertiesDock", "FormattingDock"})
+            QVERIFY2(!dock(n)->isVisible(), n);
+        QVERIFY(!w.findChild<QToolBar*>(QStringLiteral("InsertToolbar"))->isVisible());
+        QVERIFY(dock("DatasetDock")->isVisible());
+        QVERIFY(dock("DataDock")->isVisible());
+        // the Data pane chooses
+        auto* browser = dock("DataDock")->findChild<DataBrowser*>();
+        browser->select({QStringLiteral("a")});
+        QVERIFY(w.dataEditor()->table()->model());
+        QCOMPARE(w.dataEditor()->table()->model()->rowCount(), 3);
+        // the table's keys, not the widgets' (off in this mode)
+        w.selectWidget(QStringLiteral("/page1/graph1"), QStringLiteral("new"));
+        QVERIFY(!w.findChild<QAction*>(QStringLiteral("EditDuplicate"))->isEnabled());
+        QAbstractItemView* table = w.dataEditor()->table();
+        table->setFocus();
+        table->setCurrentIndex(table->model()->index(1, 0));
+        table->selectionModel()->select(table->currentIndex(), QItemSelectionModel::ClearAndSelect);
+        QApplication::clipboard()->clear();
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("2.0\n"));
+        // back with the bar's Plot button
+        w.findChild<QAction*>(QStringLiteral("ModePlot"))->trigger();
+        QVERIFY(!w.dataMode());
+        QCOMPARE(modes->currentWidget()->objectName(), QStringLiteral("PageScroll"));
+        QVERIFY(dock("EditingDock")->isVisible());
+        QVERIFY(!dock("FormattingDock")->isVisible()); // (as the user left it)
+        QVERIFY(w.findChild<QToolBar*>(QStringLiteral("InsertToolbar"))->isVisible());
+        QVERIFY(!dock("DatasetDock")->isVisible());
+        // a double click in the Data pane shows the values
+        auto* tree = browser->findChild<QTreeWidget*>();
+        QTreeWidgetItem* item = tree->findItems(QStringLiteral("a"), Qt::MatchRecursive)[0];
+        emit tree->itemDoubleClicked(item, 0);
+        QVERIFY(w.dataMode());
+        // a new document keeps the mode
+        answerNextBox(QMessageBox::Discard);
+        w.findChild<QAction*>(QStringLiteral("FileNew.graph"))->trigger();
+        QVERIFY(w.dataMode());
+        QVERIFY(!w.findChild<QDockWidget*>(QStringLiteral("EditingDock"))->isVisible());
+        QVERIFY(w.findChild<QDockWidget*>(QStringLiteral("DatasetDock"))->isVisible());
+        w.setDataMode(false);
+        QVERIFY(w.findChild<QDockWidget*>(QStringLiteral("EditingDock"))->isVisible());
     }
 
     // Feusz (dataset_editor.md E5): tables of cells on the clipboard
@@ -5165,36 +5234,36 @@ private slots:
         // (names entered before are offered again)
         QVERIFY(combo("NameEdit")->findText(QStringLiteral("r")) >= 0);
 
-        DataEditDialog editor(&doc);
+        DataBrowser editorBrowser(&doc);
+        DataEditor editor(&doc, &editorBrowser);
         editor.selectDatasets({QStringLiteral("a")});
         auto* edit = editor.findChild<QPushButton*>(QStringLiteral("EditButton"));
         QVERIFY(!edit->isVisibleTo(&editor));
         editor.selectDatasets({QStringLiteral("e")});
         QVERIFY(edit->isVisibleTo(&editor));
-        QSignalSpy spy(&editor, &DataEditDialog::editRequested);
+        QSignalSpy spy(&editor, &DataEditor::editRequested);
         edit->click();
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy[0][0].toString(), QStringLiteral("e"));
     }
 
-    // Veusz DataEditDialog: the first dataset shown; values edited, rows
-    // added at the "+" row, inserted and deleted; several datasets side
-    // by side; 2D headers; new, duplicated, unlinked and deleted datasets
+    // Veusz DataEditDialog: values edited, rows added at the "+" row,
+    // inserted and deleted; several datasets side by side; 2D headers;
+    // new, duplicated, unlinked and deleted datasets. (Feusz: the
+    // datasets chosen in a Data pane, dataset_editor.md E3)
     void dataEditDialog() {
-        {
-            MainWindow w;
-            w.findChild<QAction*>(QStringLiteral("DataEdit"))->trigger();
-            QVERIFY(w.findChild<DataEditDialog*>());
-        }
         feusz::Document doc;
         feusz::CommandInterface ci(doc);
         ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0}, QVariantList{0.1, 0.2});
         ci.SetDataText(QStringLiteral("b"), QStringList{QStringLiteral("p")});
         ci.ImportString2D(QStringLiteral("c"),
                           QStringLiteral("xrange 0 2\nyrange 0 1\n1 2\n3 4\n"));
-        DataEditDialog d(&doc);
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
         d.show();
         QVERIFY(QTest::qWaitForWindowExposed(&d));
+        QVERIFY(!d.table()->model()); // (nothing chosen yet)
+        browser.select({QStringLiteral("a")});
         QCOMPARE(d.browser()->selectedNames(), QStringList{QStringLiteral("a")});
         QAbstractItemModel* m = d.table()->model();
         QCOMPARE(m->rowCount(), 3);
