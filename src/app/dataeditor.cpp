@@ -7,6 +7,7 @@
 #include "core/error.h"
 #include "core/expression.h"
 #include "core/operations.h"
+#include "core/pastedata.h"
 #include "core/pyrepr.h"
 #include "databrowser.h"
 #include "datacreate2ddialog.h"
@@ -20,10 +21,14 @@
 #include <QAbstractTableModel>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
@@ -36,6 +41,7 @@
 #include <QStyledItemDelegate>
 #include <QTabBar>
 #include <QTableView>
+#include <QTableWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -705,6 +711,20 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
             connect(a, &QAction::triggered, this, slot);
         m_table->addAction(a);
     }
+    // (Feusz, dataset_editor.md §8.3: a table from elsewhere, as new
+    // datasets; with Paste too when nothing is shown, so both stay on)
+    for (QAction* a : m_table->actions())
+        if (a->text() == tr("Paste"))
+            a->setObjectName(QStringLiteral("TablePaste"));
+    auto* pasteNew = new QAction(tr("Paste as new datasets…"), m_table);
+    pasteNew->setObjectName(QStringLiteral("PasteNew"));
+    pasteNew->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V));
+    pasteNew->setShortcutContext(Qt::WidgetShortcut);
+    connect(pasteNew, &QAction::triggered, this, [this] {
+        if (!pasteAsNew())
+            emit message(tr("The clipboard has no table to paste."));
+    });
+    m_table->addAction(pasteNew);
     // (Feusz, dataset_editor.md §6.1, Veusz #69: 2D grids either way up)
     auto* lowFirst = new QAction(tr("Lowest y at top"), m_table);
     lowFirst->setObjectName(QStringLiteral("LowestFirst"));
@@ -837,6 +857,39 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     fl->addWidget(m_replaceRow, 1, 0, 1, 3);
     m_findBar->hide();
     layout->addWidget(m_findBar);
+
+    // (§8.3) the paste draft, in place of the table while shown
+    m_draft = new QWidget(this);
+    m_draft->setObjectName(QStringLiteral("PasteDraft"));
+    m_draftHeader = new QCheckBox(tr("First row has the names"), m_draft);
+    m_draftHeader->setObjectName(QStringLiteral("PasteHeader"));
+    auto* create = new QPushButton(tr("Create datasets"), m_draft);
+    create->setObjectName(QStringLiteral("PasteCreate"));
+    create->setDefault(true);
+    auto* cancel = new QPushButton(tr("Cancel"), m_draft);
+    cancel->setObjectName(QStringLiteral("PasteCancel"));
+    m_draftColumns = new QTableWidget(m_draft);
+    m_draftColumns->setObjectName(QStringLiteral("PasteColumns"));
+    m_draftError = new QLabel(m_draft);
+    m_draftError->setObjectName(QStringLiteral("PasteError"));
+    m_draftError->setStyleSheet(QStringLiteral("color: #c00000"));
+    m_draftError->setWordWrap(true);
+    connect(m_draftHeader, &QCheckBox::toggled, this, &DataEditor::fillDraft);
+    connect(create, &QPushButton::clicked, this, &DataEditor::createFromDraft);
+    connect(cancel, &QPushButton::clicked, this, &DataEditor::closeDraft);
+    auto* dl = new QVBoxLayout(m_draft);
+    dl->setContentsMargins(0, 0, 0, 0);
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(tr("<b>New datasets from the clipboard</b>"), m_draft));
+    row->addWidget(m_draftHeader);
+    row->addStretch();
+    row->addWidget(create);
+    row->addWidget(cancel);
+    dl->addLayout(row);
+    dl->addWidget(m_draftColumns, 1);
+    dl->addWidget(m_draftError);
+    m_draft->hide();
+    layout->addWidget(m_draft, 1);
     layout->addWidget(m_table, 1);
     // (E7) the sheets
     m_sheets = new QTabBar(this);
@@ -992,7 +1045,8 @@ void DataEditor::showDatasets(const QStringList& names) {
         model = new ModelMulti(m_doc, names, this);
     }
     for (QAction* a : m_table->actions())
-        a->setEnabled(model != nullptr);
+        a->setEnabled(model != nullptr || a->objectName() == QLatin1String("TablePaste") ||
+                      a->objectName() == QLatin1String("PasteNew"));
     if (auto* low = m_table->findChild<QAction*>(QStringLiteral("LowestFirst")))
         low->setVisible(dynamic_cast<Model2D*>(model) != nullptr);
     QAbstractItemModel* old = m_table->model();
@@ -1152,9 +1206,12 @@ void DataEditor::copyCellsAs(CopyFormat format) {
 }
 
 void DataEditor::pasteCells() {
+    // (Feusz, dataset_editor.md §8.3: with nothing shown, as new datasets)
     auto* model = dynamic_cast<DataTableModel*>(m_table->model());
-    if (!model)
+    if (!model) {
+        pasteAsNew();
         return;
+    }
     const TableCells rows =
         tableFromText(QApplication::clipboard()->text(), QLocale().decimalPoint().front());
     if (rows.isEmpty())
@@ -1387,6 +1444,105 @@ void DataEditor::applyRowFilter() {
                 cellText(model->index(r, c).data(Qt::EditRole)).contains(text, Qt::CaseInsensitive);
         m_table->setRowHidden(r, !show);
     }
+}
+
+namespace {
+
+QChar decimalPoint() {
+    return QLocale().decimalPoint().front();
+}
+
+} // namespace
+
+bool DataEditor::pasteAsNew() {
+    // Feusz (dataset_editor.md §8.3): no dialog; the draft replaces the
+    // table until the datasets are made or it is cancelled. The cells are
+    // only read as text (§8.4).
+    const TableCells rows = tableFromText(QApplication::clipboard()->text(), decimalPoint());
+    if (rows.isEmpty())
+        return false;
+    m_pasteRows = rows;
+    {
+        const QSignalBlocker block(m_draftHeader);
+        m_draftHeader->setChecked(guessPaste(rows, *m_doc, decimalPoint()).header);
+    }
+    fillDraft();
+    m_findBar->hide();
+    m_table->hide();
+    m_draft->show();
+    m_draftColumns->setFocus();
+    return true;
+}
+
+void DataEditor::fillDraft() {
+    // a column of the table for each pasted column: its name, type and
+    // use, then the first values
+    const PastePlan plan =
+        guessPaste(m_pasteRows, *m_doc, decimalPoint(), m_draftHeader->isChecked());
+    const qsizetype first = plan.header ? 1 : 0;
+    const int preview = int(std::min<qsizetype>(m_pasteRows.size() - first, 50));
+    QTableWidget* t = m_draftColumns;
+    t->clear();
+    t->setColumnCount(int(plan.columns.size()));
+    t->setRowCount(3 + preview);
+    QStringList rowNames{tr("Name"), tr("Type"), tr("Use as")};
+    for (int r = 1; r <= preview; ++r)
+        rowNames << QString::number(r);
+    t->setVerticalHeaderLabels(rowNames);
+    for (int c = 0; c < int(plan.columns.size()); ++c) {
+        const PastedColumn& col = plan.columns[size_t(c)];
+        t->setItem(0, c, new QTableWidgetItem(col.name));
+        auto* type = new QComboBox(t);
+        type->addItems({tr("Numbers"), tr("Text"), tr("Dates")});
+        type->setCurrentIndex(int(col.type));
+        t->setCellWidget(1, c, type);
+        auto* role = new QComboBox(t);
+        role->addItems({tr("Dataset"), tr("Symmetric errors (+-)"), tr("Positive errors (+)"),
+                        tr("Negative errors (-)")});
+        role->setCurrentIndex(int(col.role));
+        role->setToolTip(tr("Errors are those of the nearest numeric dataset to the left"));
+        t->setCellWidget(2, c, role);
+        for (int r = 0; r < preview; ++r) {
+            const QStringList& row = m_pasteRows[first + r];
+            auto* item = new QTableWidgetItem(c < row.size() ? row[c] : QString());
+            item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+            t->setItem(3 + r, c, item);
+        }
+    }
+    m_draftError->clear();
+}
+
+void DataEditor::createFromDraft() {
+    PastePlan plan;
+    plan.header = m_draftHeader->isChecked();
+    QTableWidget* t = m_draftColumns;
+    for (int c = 0; c < t->columnCount(); ++c) {
+        PastedColumn col;
+        col.name = t->item(0, c) ? t->item(0, c)->text() : QString();
+        col.type = PastedColumn::Type(static_cast<QComboBox*>(t->cellWidget(1, c))->currentIndex());
+        col.role = PastedColumn::Role(static_cast<QComboBox*>(t->cellWidget(2, c))->currentIndex());
+        plan.columns.push_back(col);
+    }
+    try {
+        auto sets = pastedDatasets(m_pasteRows, plan, *m_doc, decimalPoint());
+        QStringList names;
+        for (const auto& [name, ds] : sets)
+            names << name;
+        // (plain datasets, saved in the document: Veusz #305)
+        m_doc->applyOperation(std::make_unique<OperationDatasetsSet>(
+            OperationDatasetsSet::Datasets(sets.begin(), sets.end()), tr("paste datasets")));
+        closeDraft();
+        m_browser->select(names);
+    } catch (const Error& e) {
+        m_draftError->setText(e.message());
+    }
+}
+
+void DataEditor::closeDraft() {
+    m_draft->hide();
+    m_table->show();
+    m_pasteRows.clear();
+    m_table->setFocus();
 }
 
 QList<int> DataEditor::selectedRows() const {

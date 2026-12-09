@@ -14,6 +14,7 @@
 #include "core/importplugins.h"
 #include "core/linkedfile.h"
 #include "core/operations.h"
+#include "core/pastedata.h"
 #include "core/pyrepr.h"
 #include "core/readfits.h"
 #include "core/reload.h"
@@ -382,6 +383,81 @@ private slots:
                  QStringLiteral("Histogram of 'r' with 4 bins from 0.0 to Auto (bin values)"));
         QVERIFY(!datasetCanUnlink(entry("hb")));
         QVERIFY(!datasetEditable(*entry("hb").dataset));
+    }
+
+    // Feusz (dataset_editor.md §8.3, §8.4): a pasted table guessed, then
+    // made datasets
+    void pasteAsDatasets() {
+        using Type = PastedColumn::Type;
+        using Role = PastedColumn::Role;
+        Document doc;
+        CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1.0});
+        const QList<QStringList> rows{
+            {QStringLiteral("x"), QStringLiteral("+-"), QStringLiteral("y"),
+             QStringLiteral("y_err"), QStringLiteral("when"), QStringLiteral("label"),
+             QStringLiteral("+")},
+            {QStringLiteral("1"), QStringLiteral("0.1"), QStringLiteral("2"), QStringLiteral("0.2"),
+             QStringLiteral("2024-01-02"), QStringLiteral("a b"), QStringLiteral("5")},
+            {QStringLiteral("3"), QStringLiteral(""), QStringLiteral("nan"), QStringLiteral("0.4"),
+             QStringLiteral("2024-01-03"), QStringLiteral("c")}};
+        const PastePlan plan = guessPaste(rows, doc);
+        QVERIFY(plan.header);
+        QCOMPARE(plan.columns.size(), size_t(7));
+        QCOMPARE(plan.columns[0].name, QStringLiteral("x_2")); // (x exists)
+        QVERIFY(plan.columns[0].role == Role::Data);
+        QVERIFY(plan.columns[1].role == Role::SymErr);
+        QCOMPARE(plan.columns[2].name, QStringLiteral("y"));
+        QVERIFY(plan.columns[3].role == Role::SymErr); // (y_err after y)
+        QVERIFY(plan.columns[4].type == Type::Date);
+        QVERIFY(plan.columns[5].type == Type::Text);
+        // ("+" after a text column: no numeric data column to join)
+        QVERIFY(plan.columns[6].role == Role::Data);
+
+        // no names: numbers in the first row
+        const QList<QStringList> plain{{QStringLiteral("1,5"), QStringLiteral("2,5")},
+                                       {QStringLiteral("3"), QStringLiteral("4")}};
+        PastePlan p2 = guessPaste(plain, doc, QLatin1Char(','));
+        QVERIFY(!p2.header);
+        QCOMPARE(p2.columns[0].name, QStringLiteral("pasted"));
+        QCOMPARE(p2.columns[1].name, QStringLiteral("pasted_2"));
+        auto sets = pastedDatasets(plain, p2, doc, QLatin1Char(','));
+        QCOMPARE(dynamic_cast<const Dataset1D&>(*sets.at(QStringLiteral("pasted"))).data(),
+                 (Column{1.5, 3}));
+        // (a "." is not a decimal point where "," is)
+        QVERIFY(!pastedNumber(QStringLiteral("1.5"), QLatin1Char(',')));
+        QVERIFY(guessPaste(plain, doc, QLatin1Char(','), true).header);
+
+        // the datasets: errors joined, NaN where not a number, dates, text
+        sets = pastedDatasets(rows, plan, doc);
+        QCOMPARE(sets.size(), size_t(5));
+        const auto& x = dynamic_cast<const Dataset1D&>(*sets.at(QStringLiteral("x_2")));
+        QCOMPARE(x.data(), (Column{1, 3}));
+        QCOMPARE(x.serr()->at(0), 0.1);
+        QVERIFY(std::isnan(x.serr()->at(1)));
+        QVERIFY(
+            std::isnan(dynamic_cast<const Dataset1D&>(*sets.at(QStringLiteral("y"))).data().at(1)));
+        QCOMPARE(*dynamic_cast<const Dataset1D&>(*sets.at(QStringLiteral("y"))).serr(),
+                 (Column{0.2, 0.4}));
+        QCOMPARE(dynamic_cast<const DatasetText&>(*sets.at(QStringLiteral("label"))).data(),
+                 (QStringList{QStringLiteral("a b"), QStringLiteral("c")}));
+        QCOMPARE(dynamic_cast<const DatasetDateTime&>(*sets.at(QStringLiteral("when"))).data(),
+                 (Column{dateStringToDate(QStringLiteral("2024-01-02")),
+                         dateStringToDate(QStringLiteral("2024-01-03"))}));
+        // the user's changes: names checked
+        PastePlan bad = plan;
+        bad.columns[2].name = QStringLiteral("x");
+        QVERIFY_THROWS_EXCEPTION(Error, pastedDatasets(rows, bad, doc));
+        bad.columns[2].name = QStringLiteral("x_2");
+        QVERIFY_THROWS_EXCEPTION(Error, pastedDatasets(rows, bad, doc));
+        bad.columns[2].name = QStringLiteral("a`b");
+        QVERIFY_THROWS_EXCEPTION(Error, pastedDatasets(rows, bad, doc));
+        // a role changed: y's errors
+        PastePlan joined = plan;
+        joined.columns[3].role = Role::NegErr;
+        sets = pastedDatasets(rows, joined, doc);
+        QCOMPARE(*dynamic_cast<const Dataset1D&>(*sets.at(QStringLiteral("y"))).nerr(),
+                 (Column{-0.2, -0.4}));
     }
 
     // Feusz (dataset_editor.md E8): the order sorting by a column, and the

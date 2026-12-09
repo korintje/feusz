@@ -15,10 +15,13 @@
 #include <memory>
 #include <vector>
 
+class QCheckBox;
+class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QTabBar;
+class QTableWidget;
 class QTableView;
 
 namespace feusz {
@@ -72,6 +75,13 @@ public:
     // sorted by the current cell's column, one undo step; only when they
     // have one length and can all be edited (else says why)
     bool sortRows(bool descending);
+    // Feusz (dataset_editor.md §8.3): the clipboard's table as a draft of
+    // new datasets in place of the table, its guessed names, types and
+    // error columns to change, then made datasets (Create, one undo step)
+    // or dropped (Cancel). False if the clipboard has no table.
+    bool pasteAsNew();
+    // (the draft, while shown)
+    QWidget* pasteDraft() const { return m_draft; }
     // the panel of what the datasets are, with the buttons (laid out
     // below the table until it is put elsewhere)
     QWidget* panel() const { return m_panel; }
@@ -94,6 +104,9 @@ private:
     void datasetsSelected(const QStringList& names);
     void showDatasets(const QStringList& names);
     void updateSheets();
+    void fillDraft();
+    void createFromDraft();
+    void closeDraft();
     void sheetChosen(int index);
     void updateButtons();
     void deleteDatasets();
@@ -142,6 +155,12 @@ private:
     QWidget* m_replaceRow;
     bool m_lowFirst = false; // 2D grids shown lowest y first
     QTabBar* m_sheets;
+    // the paste draft (§8.3)
+    QWidget* m_draft;
+    QCheckBox* m_draftHeader;
+    QTableWidget* m_draftColumns;
+    QLabel* m_draftError;
+    QList<QStringList> m_pasteRows;
     QWidget* m_panel;
     QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
     QStringList m_names; // shown in the table

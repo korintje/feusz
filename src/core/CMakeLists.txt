@@ -13,6 +13,7 @@ add_library(feusz_core STATIC
     dataset.h dataset.cpp
     datasetedit.h datasetedit.cpp
     datasetrename.h datasetrename.cpp
+    pastedata.h pastedata.cpp
     dates.h dates.cpp
     simpleread.h simpleread.cpp
     capture.h capture.cpp
