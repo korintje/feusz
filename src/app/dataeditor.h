@@ -168,6 +168,8 @@ private:
     QTableWidget* m_draftColumns;
     QLabel* m_draftError;
     QList<QStringList> m_pasteRows;
+    QWidget* m_linkBanner; // (E6)
+    QLabel* m_linkText;
     QWidget* m_newBar; // (the "+")
     QLineEdit *m_newName, *m_newValue;
     QWidget* m_panel;

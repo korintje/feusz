@@ -5597,6 +5597,53 @@ private slots:
         QVERIFY(!d.pasteAsNew());
     }
 
+    // Feusz (dataset_editor.md E6): a dataset linked to a file is edited
+    // only once unlinked, which the editor offers above the table
+    void dataLinkedEdit() {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("d.dat"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1\n2\n");
+        }
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.ImportFile(file, QStringLiteral("x"), false, true);
+        ci.SetData(QStringLiteral("y"), QVariantList{5.0});
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        auto* banner = d.findChild<QWidget*>(QStringLiteral("LinkBanner"));
+        d.selectDatasets({QStringLiteral("y")});
+        QVERIFY(!banner->isVisible());
+        d.selectDatasets({QStringLiteral("x")});
+        QVERIFY(banner->isVisible());
+        QTableView* t = d.table();
+        QVERIFY(!(t->model()->flags(t->model()->index(0, 0)) & Qt::ItemIsEditable));
+        // not changed by pasting or filling either
+        QApplication::clipboard()->setText(QStringLiteral("9"));
+        t->setCurrentIndex(t->model()->index(0, 0));
+        t->findChild<QAction*>(QStringLiteral("TablePaste"))->trigger();
+        const auto x = [&] {
+            return dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("x"))).data();
+        };
+        QCOMPARE(x(), (feusz::Column{1, 2}));
+        QVERIFY(!d.sortRows(true));
+        // unlinked: edited
+        d.findChild<QPushButton*>(QStringLiteral("UnlinkEditButton"))->click();
+        QVERIFY(!doc.datasets().at(QStringLiteral("x")).link);
+        QVERIFY(!banner->isVisible());
+        QVERIFY(t->model()->flags(t->model()->index(0, 0)) & Qt::ItemIsEditable);
+        QVERIFY(d.sortRows(true));
+        QCOMPARE(x(), (feusz::Column{2, 1}));
+        doc.undo();
+        doc.undo();
+        QVERIFY(doc.datasets().at(QStringLiteral("x")).link);
+        QVERIFY(banner->isVisible());
+    }
+
     // Feusz (dataset_editor.md §6.2): the selection's corner dragged down
     // continues the numbers in equal steps, repeats other values
     void dataDragSeries() {

@@ -169,10 +169,17 @@ protected:
     }
     Qt::ItemFlags editFlags(const QModelIndex& index, const QString& name) const {
         Qt::ItemFlags f = QAbstractTableModel::flags(index);
-        const auto ds = stored(name);
-        if (ds && datasetEditable(*ds))
+        if (editable(name))
             f |= Qt::ItemIsEditable;
         return f;
+    }
+    // Veusz Dataset.editable, and Feusz (dataset_editor.md E6): not
+    // linked to a file (reading it again would undo the edits; the
+    // editor offers to unlink first)
+    bool editable(const QString& name) const {
+        const auto it = m_doc->datasets().find(name);
+        return it != m_doc->datasets().end() && !it->second.link &&
+               datasetEditable(*it->second.dataset);
     }
     virtual void refresh() {}
     // Feusz (dataset_editor.md §6.1): "ƒ " before a read-only column
@@ -271,7 +278,7 @@ public:
     bool setData(const QModelIndex& index, const QVariant& value, int role) override {
         // Veusz setData(): adds the column or row if needed
         const auto ds = stored(m_name);
-        if (!index.isValid() || role != Qt::EditRole || !ds)
+        if (!index.isValid() || role != Qt::EditRole || !ds || !editable(m_name))
             return false;
         const auto v = uiValue(*ds, value);
         if (!v)
@@ -287,9 +294,10 @@ public:
     bool insertRows(int row, int count, const QModelIndex& = {}) override {
         const auto ds = stored(m_name);
         try {
-            return ds && apply(std::make_unique<OperationDatasetEdit>(
-                             m_name, datasetedit::withRowsInserted(*ds, row, count),
-                             tr("insert dataset row")));
+            return ds && editable(m_name) &&
+                   apply(std::make_unique<OperationDatasetEdit>(
+                       m_name, datasetedit::withRowsInserted(*ds, row, count),
+                       tr("insert dataset row")));
         } catch (const Error&) {
             return false;
         }
@@ -297,9 +305,10 @@ public:
     bool removeRows(int row, int count, const QModelIndex& = {}) override {
         const auto ds = stored(m_name);
         try {
-            return ds && apply(std::make_unique<OperationDatasetEdit>(
-                             m_name, datasetedit::withRowsDeleted(*ds, row, count),
-                             tr("delete dataset row")));
+            return ds && editable(m_name) &&
+                   apply(std::make_unique<OperationDatasetEdit>(
+                       m_name, datasetedit::withRowsDeleted(*ds, row, count),
+                       tr("delete dataset row")));
         } catch (const Error&) {
             return false;
         }
@@ -371,7 +380,7 @@ public:
             return false;
         const Col& c = m_columns[size_t(index.column())];
         auto ds = stored(c.name);
-        if (!ds)
+        if (!ds || !editable(c.name))
             return false;
         const auto v = uiValue(*ds, value);
         if (!v)
@@ -427,7 +436,7 @@ private:
             std::make_unique<OperationMultiple>(insert ? tr("insert rows") : tr("delete rows"));
         for (const QString& name : m_names) {
             const auto ds = stored(name);
-            if (!ds || ds->dimensions() != 1 || !datasetEditable(*ds) || ds->size() < row)
+            if (!ds || ds->dimensions() != 1 || !editable(name) || ds->size() < row)
                 continue;
             op->add(std::make_unique<OperationDatasetEdit>(
                 name,
@@ -493,7 +502,7 @@ public:
     bool setData(const QModelIndex& index, const QVariant& value, int role) override {
         const auto d = std::dynamic_pointer_cast<const Dataset2D>(stored(m_name));
         const auto v = uiNumber(value);
-        if (!index.isValid() || role != Qt::EditRole || !d || !v || !datasetEditable(*d))
+        if (!index.isValid() || role != Qt::EditRole || !d || !v || !editable(m_name))
             return false;
         try {
             return apply(std::make_unique<OperationDatasetEdit>(
@@ -970,6 +979,31 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     m_findBar->hide();
     layout->addWidget(m_findBar);
 
+    // (E6) datasets linked to files: edited only once unlinked
+    m_linkBanner = new QWidget(this);
+    m_linkBanner->setObjectName(QStringLiteral("LinkBanner"));
+    m_linkBanner->setAutoFillBackground(true);
+    m_linkBanner->setBackgroundRole(QPalette::ToolTipBase);
+    m_linkText = new QLabel(m_linkBanner);
+    m_linkText->setWordWrap(true);
+    m_linkText->setForegroundRole(QPalette::ToolTipText);
+    auto* unlinkEdit = new QPushButton(tr("Unlink and edit"), m_linkBanner);
+    unlinkEdit->setObjectName(QStringLiteral("UnlinkEditButton"));
+    connect(unlinkEdit, &QPushButton::clicked, this, [this] {
+        auto op = std::make_unique<OperationMultiple>(tr("unlink datasets"));
+        for (const QString& n : m_names)
+            if (const auto it = m_doc->datasets().find(n);
+                it != m_doc->datasets().end() && it->second.link)
+                op->add(std::make_unique<OperationDatasetUnlink>(n));
+        if (!op->isEmpty())
+            apply(std::move(op));
+    });
+    auto* bl = new QHBoxLayout(m_linkBanner);
+    bl->addWidget(m_linkText, 1);
+    bl->addWidget(unlinkEdit);
+    m_linkBanner->hide();
+    layout->addWidget(m_linkBanner);
+
     // (§8.3) the paste draft, in place of the table while shown
     m_draft = new QWidget(this);
     m_draft->setObjectName(QStringLiteral("PasteDraft"));
@@ -1111,7 +1145,7 @@ bool DataEditor::sortRows(bool descending) {
     qsizetype length = -1;
     for (const QString& n : shown) {
         const auto ds = m_doc->dataset(n);
-        if (!ds || ds->dimensions() != 1 || !datasetEditable(*ds)) {
+        if (!ds || ds->dimensions() != 1 || !datasetEditable(*ds) || m_doc->datasets().at(n).link) {
             emit message(tr("Not sorted: '%1' cannot be edited.").arg(n));
             return false;
         }
@@ -1193,6 +1227,19 @@ void DataEditor::updateButtons() {
     }
     m_unlink->setEnabled(canUnlink);
     m_edit->setVisible(canEdit);
+    // Feusz (dataset_editor.md E6): those linked to files are edited only
+    // once unlinked (reading the file again would undo the edits)
+    QStringList linked;
+    for (const QString& name : m_names)
+        if (const auto it = m_doc->datasets().find(name); it != m_doc->datasets().end() &&
+                                                          it->second.link &&
+                                                          datasetEditable(*it->second.dataset))
+            linked << name;
+    m_linkBanner->setVisible(!linked.isEmpty());
+    m_linkText->setText(
+        tr("%1 linked to a file: reading it again would undo changes. Unlink to edit.")
+            .arg(linked.size() == 1 ? tr("'%1' is").arg(linked.front())
+                                    : tr("%n datasets are", nullptr, int(linked.size()))));
     m_linked->setPlainText(info.join(QLatin1Char('\n')));
     m_delete->setEnabled(!m_names.isEmpty());
     m_duplicate->setEnabled(!m_names.isEmpty());
@@ -1350,11 +1397,11 @@ void DataEditor::pasteCells() {
                     refused += !model->setCell(at.row() + int(r), at.column() + int(c), rows[r][c]);
     }
     m_doc->endBatch();
+    // (Feusz: in passing, as the other edits of many cells)
     if (refused)
-        QMessageBox::warning(this, tr("Paste"),
-                             tr("%n value(s) could not be pasted (not a number, or no column "
-                                "there).",
-                                nullptr, refused));
+        emit message(tr("%n value(s) could not be pasted (read only, not a number, or no "
+                        "column there).",
+                        nullptr, refused));
 }
 
 namespace {
