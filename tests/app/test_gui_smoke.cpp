@@ -5597,6 +5597,38 @@ private slots:
         QVERIFY(!d.pasteAsNew());
     }
 
+    // Feusz (dataset_editor.md §6.2): the selection's corner dragged down
+    // continues the numbers in equal steps, repeats other values
+    void dataDragSeries() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 3.0});
+        ci.SetDataText(QStringLiteral("t"), QStringList{QStringLiteral("p"), QStringLiteral("q")});
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.resize(600, 400);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a"), QStringLiteral("t")});
+        QTableView* t = d.table();
+        QAbstractItemModel* m = t->model();
+        t->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(1, 1)),
+                                    QItemSelectionModel::ClearAndSelect);
+        QWidget* vp = t->viewport();
+        const QPoint corner = t->visualRect(m->index(1, 1)).bottomRight();
+        QTest::mousePress(vp, Qt::LeftButton, {}, corner);
+        QTest::mouseMove(vp, t->visualRect(m->index(2, 1)).center());
+        QTest::mouseRelease(vp, Qt::LeftButton, {}, t->visualRect(m->index(2, 1)).center());
+        QCOMPARE(dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a"))).data(),
+                 (feusz::Column{1, 3, 5}));
+        QCOMPARE(dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("t"))).data(),
+                 (QStringList{QStringLiteral("p"), QStringLiteral("q"), QStringLiteral("p")}));
+        QCOMPARE(t->selectionModel()->selectedIndexes().size(), 6);
+        doc.undo(); // (one step)
+        QCOMPARE(dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a"))).data(),
+                 (feusz::Column{1, 3}));
+    }
+
     // Feusz (dataset_editor.md §6.2): the "+": a new dataset from a name
     // and a value or an expression, shown beside the others
     void dataNewColumn() {

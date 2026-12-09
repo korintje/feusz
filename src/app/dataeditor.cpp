@@ -35,6 +35,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -604,6 +606,73 @@ public:
     }
     // set while an editor is closed to fill the selection (Ctrl+Enter)
     bool m_noMove = false;
+    // Feusz (dataset_editor.md §6.2): the selection's bottom right corner
+    // dragged down to row `to`, to continue its columns
+    std::function<void(int to)> m_extend;
+
+    // the handle at the bottom right of the selection (viewport
+    // coordinates), or an empty rectangle
+    QRect handleRect() const {
+        if (!selectionModel() || !model())
+            return {};
+        const QModelIndexList cells = selectionModel()->selectedIndexes();
+        if (cells.isEmpty())
+            return {};
+        int bottom = -1, right = -1;
+        for (const QModelIndex& i : cells) {
+            bottom = std::max(bottom, i.row());
+            right = std::max(right, i.column());
+        }
+        const QRect r = visualRect(model()->index(bottom, right));
+        if (!r.isValid())
+            return {};
+        return QRect(r.right() - 3, r.bottom() - 3, 7, 7);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* e) override {
+        QTableView::paintEvent(e);
+        if (const QRect h = handleRect(); h.isValid() && m_extend) {
+            QPainter p(viewport());
+            p.fillRect(h, palette().color(QPalette::Highlight));
+            p.setPen(palette().color(QPalette::Base));
+            p.drawRect(h.adjusted(0, 0, -1, -1));
+        }
+    }
+    void mousePressEvent(QMouseEvent* e) override {
+        if (e->button() == Qt::LeftButton && m_extend && handleRect().contains(e->pos())) {
+            m_dragging = true;
+            m_dragTo = -1;
+            viewport()->setCursor(Qt::CrossCursor);
+            return;
+        }
+        QTableView::mousePressEvent(e);
+    }
+    void mouseMoveEvent(QMouseEvent* e) override {
+        if (!m_dragging) {
+            viewport()->setCursor(m_extend && handleRect().contains(e->pos()) ? Qt::CrossCursor
+                                                                              : Qt::ArrowCursor);
+            QTableView::mouseMoveEvent(e);
+            return;
+        }
+        const int row = rowAt(e->pos().y());
+        m_dragTo = row >= 0 ? row : (e->pos().y() > 0 && model() ? model()->rowCount() - 1 : -1);
+        viewport()->update();
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override {
+        if (!m_dragging) {
+            QTableView::mouseReleaseEvent(e);
+            return;
+        }
+        m_dragging = false;
+        viewport()->setCursor(Qt::ArrowCursor);
+        if (m_dragTo >= 0)
+            m_extend(m_dragTo);
+    }
+
+private:
+    bool m_dragging = false;
+    int m_dragTo = -1;
 
 protected:
     void keyPressEvent(QKeyEvent* e) override {
@@ -673,6 +742,7 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     m_table->setObjectName(QStringLiteral("DataTable"));
     m_linked = new QPlainTextEdit(m_panel);
     auto* table = static_cast<DataTable*>(m_table);
+    table->m_extend = [this](int to) { extendSelection(to); };
     m_table->setItemDelegate(
         new ViewDelegate(table, [this](const QString& text) { fillSelection(text); }));
 
@@ -1625,6 +1695,50 @@ bool DataEditor::newColumn(const QString& name, const QString& value) {
     m_browser->select(shown);
     datasetsSelected(m_browser->selectedNames());
     return true;
+}
+
+void DataEditor::extendSelection(int toRow) {
+    // Feusz (dataset_editor.md §6.2): the selection's corner dragged down
+    // to `toRow`: each column's numbers continued in equal steps (the
+    // mean step of those selected), other values repeated; one undo step
+    const auto columns = selectedColumns();
+    std::vector<int> added;
+    editCells(tr("extend series"), [&](DataTableModel& model) {
+        int refused = 0;
+        for (const auto& [column, rows] : columns) {
+            std::vector<QVariant> values;
+            for (int r : rows)
+                values.push_back(model.index(r, column).data(Qt::EditRole));
+            bool numbers = true;
+            for (const QVariant& v : values)
+                numbers = numbers && v.metaType().id() == QMetaType::Double &&
+                          std::isfinite(v.toDouble());
+            const int last = rows.back();
+            const double step = numbers && values.size() > 1
+                                    ? (values.back().toDouble() - values.front().toDouble()) /
+                                          double(rows.back() - rows.front())
+                                    : 0;
+            for (int r = last + 1; r <= toRow; ++r) {
+                const QVariant v =
+                    numbers ? QVariant(values.back().toDouble() + double(r - last) * step)
+                            : values[size_t(r - last - 1) % values.size()];
+                if (!v.isValid())
+                    continue;
+                refused += !model.setCell(r, column, v);
+            }
+        }
+        return refused;
+    });
+    // the cells filled selected
+    if (QAbstractItemModel* m = m_table->model(); m && !columns.empty()) {
+        const int top = columns.begin()->second.front();
+        const int bottom = std::min(toRow, m->rowCount() - 1);
+        if (bottom >= top)
+            m_table->selectionModel()->select(
+                QItemSelection(m->index(top, columns.begin()->first),
+                               m->index(bottom, columns.rbegin()->first)),
+                QItemSelectionModel::ClearAndSelect);
+    }
 }
 
 QList<int> DataEditor::selectedRows() const {
