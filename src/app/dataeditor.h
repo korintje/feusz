@@ -104,6 +104,10 @@ private:
     // cells as text and as an HTML table, with the columns' names first
     // if `names`
     void copyCells(bool names = false);
+    // Feusz (dataset_editor.md §8.1): "copy as", with the names
+    enum class CopyFormat { Csv, Markdown, Latex };
+    void copyCellsAs(CopyFormat format);
+    QList<QStringList> selectedCells(bool names) const;
     // Feusz (dataset_editor.md E5): the clipboard's table pasted at the
     // current cell, adding rows as needed; one value fills the selection.
     // One undo step.

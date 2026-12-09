@@ -25,4 +25,13 @@ QString tableToText(const TableCells& rows);
 // An HTML table, which spreadsheets read cell by cell
 QString tableToHtml(const TableCells& rows);
 
+// Feusz (dataset_editor.md §8.1): "copy as" formats. `header`: the
+// first row is the columns' names.
+// CSV (RFC 4180)
+QString tableToCsv(const TableCells& rows);
+// A Markdown (GitHub) table
+QString tableToMarkdown(const TableCells& rows, bool header);
+// A LaTeX tabular
+QString tableToLatex(const TableCells& rows, bool header);
+
 } // namespace feusz::app

@@ -77,6 +77,13 @@ double uiDate(const QVariant& value) {
     return v;
 }
 
+// a cell's value as the formula bar shows it (numbers with all digits)
+QString cellText(const QVariant& v) {
+    if (!v.isValid())
+        return {};
+    return v.metaType().id() == QMetaType::Double ? pyReprFloat(v.toDouble()) : v.toString();
+}
+
 } // namespace
 
 // The base of the editor's table models: the document's changes as
@@ -665,6 +672,10 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     const std::tuple<QString, QKeySequence, std::function<void()>> actions[] = {
         {tr("Copy"), QKeySequence::Copy, [this] { copyCells(); }},
         {tr("Copy with names"), {}, [this] { copyCells(true); }},
+        // (Feusz, dataset_editor.md §8.1)
+        {tr("Copy as CSV"), {}, [this] { copyCellsAs(CopyFormat::Csv); }},
+        {tr("Copy as Markdown"), {}, [this] { copyCellsAs(CopyFormat::Markdown); }},
+        {tr("Copy as LaTeX"), {}, [this] { copyCellsAs(CopyFormat::Latex); }},
         {tr("Paste"), QKeySequence::Paste, [this] { pasteCells(); }},
         {{}, {}, {}},
         // (Feusz, dataset_editor.md §6.2: the rows of the selection)
@@ -1078,17 +1089,16 @@ void DataEditor::newDataset(int kind) {
     selectDatasets({name});
 }
 
-void DataEditor::copyCells(bool names) {
-    // Veusz slotCopy(): the selected cells, rows by lines and cells by
-    // tabs, numbers as Python str() gives them (all their digits). Feusz
-    // leaves empty cells blank where Veusz writes None, so that
-    // spreadsheets see no value, and adds an HTML table (E12).
+TableCells DataEditor::selectedCells(bool names) const {
+    // Veusz slotCopy(): the selected cells by rows, numbers as Python
+    // str() gives them (all their digits). Feusz leaves empty cells blank
+    // where Veusz writes None, so that spreadsheets see no value.
     QAbstractItemModel* model = m_table->model();
     if (!model)
-        return;
+        return {};
     QModelIndexList indexes = m_table->selectionModel()->selectedIndexes();
     if (indexes.isEmpty())
-        return;
+        return {};
     std::sort(indexes.begin(), indexes.end(), [](const QModelIndex& a, const QModelIndex& b) {
         return std::pair(a.row(), a.column()) < std::pair(b.row(), b.column());
     });
@@ -1098,25 +1108,47 @@ void DataEditor::copyCells(bool names) {
         if (i.row() != last)
             rows << QStringList();
         last = i.row();
-        const QVariant v = i.data();
-        rows.last() << (!v.isValid()                             ? QString()
-                        : v.metaType().id() == QMetaType::Double ? pyReprFloat(v.toDouble())
-                                                                 : v.toString());
+        rows.last() << cellText(i.data());
     }
     if (names) {
-        // the columns of the first row's cells
+        // the columns of the first row's cells (without the read-only mark)
+        const QString mark = QStringLiteral("ƒ ");
         QStringList header;
         for (const QModelIndex& i : indexes)
-            if (i.row() == indexes.front().row())
-                header << model->headerData(i.column(), Qt::Horizontal)
-                              .toString()
-                              .replace(QLatin1Char('\n'), QLatin1Char(' '));
+            if (i.row() == indexes.front().row()) {
+                QString h = model->headerData(i.column(), Qt::Horizontal)
+                                .toString()
+                                .replace(QLatin1Char('\n'), QLatin1Char(' '));
+                if (h.startsWith(mark))
+                    h.remove(0, mark.size());
+                header << h;
+            }
         rows.prepend(header);
     }
+    return rows;
+}
+
+void DataEditor::copyCells(bool names) {
+    // (rows by lines, cells by tabs) and Feusz: an HTML table too (E12)
+    const TableCells rows = selectedCells(names);
+    if (rows.isEmpty())
+        return;
     auto* mime = new QMimeData;
     mime->setText(tableToText(rows));
     mime->setHtml(tableToHtml(rows));
     QApplication::clipboard()->setMimeData(mime);
+}
+
+void DataEditor::copyCellsAs(CopyFormat format) {
+    // Feusz (dataset_editor.md §8.1): the selected cells with their
+    // columns' names, as text in another format
+    const TableCells rows = selectedCells(true);
+    if (rows.isEmpty())
+        return;
+    QApplication::clipboard()->setText(format == CopyFormat::Csv ? tableToCsv(rows)
+                                       : format == CopyFormat::Markdown
+                                           ? tableToMarkdown(rows, true)
+                                           : tableToLatex(rows, true));
 }
 
 void DataEditor::pasteCells() {
@@ -1224,17 +1256,6 @@ void DataEditor::commitFormula() {
         updateFormula();
     }
 }
-
-namespace {
-
-// a cell's value as the formula bar shows it (numbers with all digits)
-QString cellText(const QVariant& v) {
-    if (!v.isValid())
-        return {};
-    return v.metaType().id() == QMetaType::Double ? pyReprFloat(v.toDouble()) : v.toString();
-}
-
-} // namespace
 
 QString DataEditor::selectionSummary() const {
     // Feusz (dataset_editor.md §6.3), as spreadsheets show it: the cells
