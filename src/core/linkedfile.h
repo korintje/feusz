@@ -57,8 +57,33 @@ QString relativeFilePath(const QString& filename, const QString& dir);
 // universal newlines. Throws feusz::Error if the file cannot be read or
 // the encoding is unknown. With `maxBytes` (>= 0) only that many bytes are
 // read (for previews; a character cut at the end is dropped).
+// The file "{clipboard}" is the text on the clipboard (Veusz
+// openEncoding()), only while a ClipboardText is in scope.
 QString readTextFile(const QString& filename, const QString& encoding = QStringLiteral("utf_8"),
                      qint64 maxBytes = -1);
+
+// Veusz utils.openEncoding(): the file name that reads the clipboard
+inline const QString& clipboardFileName() {
+    static const QString name = QStringLiteral("{clipboard}");
+    return name;
+}
+
+// While one exists, readTextFile(clipboardFileName()) gives `text` (the
+// GUI puts the clipboard's text here; core has no clipboard). Feusz lets
+// only the import dialog read the clipboard: in Veusz an ImportFile()
+// command of any document opened reads it, so that saving keeps
+// whatever was copied (plan §6).
+class ClipboardText {
+public:
+    explicit ClipboardText(QString text);
+    ~ClipboardText();
+    ClipboardText(const ClipboardText&) = delete;
+    ClipboardText& operator=(const ClipboardText&) = delete;
+
+private:
+    const QString* m_outer;
+    QString m_text;
+};
 
 // Python truth value of a QVariant (None, False, 0, '' and empty
 // containers are false).

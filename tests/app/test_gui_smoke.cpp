@@ -14,6 +14,7 @@
 #include "core/readhdf5.h"
 #include "core/vszreader.h"
 #include "databrowser.h"
+#include "tabletext.h"
 #ifdef FEUSZ_WITH_PYTHON
 #include "consolewindow.h"
 #endif
@@ -3613,6 +3614,56 @@ private slots:
         QVERIFY(!doc.dataset(QStringLiteral("x")));
     }
 
+    // Feusz (dataset_editor.md E5): tables of cells on the clipboard
+    void tableText() {
+        using feusz::app::TableCells;
+        using feusz::app::tableFromText;
+        QCOMPARE(tableFromText(QStringLiteral("1\t2\r\n3\t\r\n")),
+                 (TableCells{{QStringLiteral("1"), QStringLiteral("2")},
+                             {QStringLiteral("3"), QString()}}));
+        // without tabs: CSV if each line has as many commas
+        QCOMPARE(tableFromText(QStringLiteral("a, b\n1,2\n")),
+                 (TableCells{{QStringLiteral("a"), QStringLiteral("b")},
+                             {QStringLiteral("1"), QStringLiteral("2")}}));
+        QCOMPARE(tableFromText(QStringLiteral("1,5\n2,5\n"), QLatin1Char(',')),
+                 (TableCells{{QStringLiteral("1,5")}, {QStringLiteral("2,5")}}));
+        QCOMPARE(tableFromText(QStringLiteral("a,b\nc\n")),
+                 (TableCells{{QStringLiteral("a,b")}, {QStringLiteral("c")}}));
+        QVERIFY(tableFromText(QString()).isEmpty());
+        QCOMPARE(feusz::app::tableToHtml({{QStringLiteral("<a&b>")}}),
+                 QStringLiteral("<table><tr><td>&lt;a&amp;b&gt;</td></tr></table>"));
+    }
+
+    // Veusz' import from the clipboard ("{clipboard}" as the file):
+    // never linked; read only while the dialog imports (Feusz)
+    void importFromClipboard() {
+        MainWindow w;
+        w.findChild<QAction*>(QStringLiteral("DataImport"))->trigger();
+        auto* d = w.findChild<ImportDialog*>();
+        QVERIFY(d);
+        QApplication::clipboard()->setText(QStringLiteral("1 2\n3 4\n"));
+        d->findChild<QToolButton*>(QStringLiteral("ClipboardButton"))->click();
+        QCOMPARE(d->fileName(), QStringLiteral("{clipboard}"));
+        QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("Linked"))->isEnabled());
+        auto* preview = d->findChild<QWidget*>(QStringLiteral("StandardTab"))
+                            ->findChild<QPlainTextEdit*>(QStringLiteral("Preview"));
+        QVERIFY(preview->toPlainText().startsWith(QLatin1String("1 2\n3 4")));
+        // (a new clipboard: previewed again)
+        QApplication::clipboard()->setText(QStringLiteral("5 6\n7 8\n"));
+        QTRY_VERIFY(preview->toPlainText().startsWith(QLatin1String("5 6")));
+        d->findChild<QComboBox*>(QStringLiteral("Descriptor"))->setEditText(QStringLiteral("p q"));
+        d->doImport();
+        feusz::Document& doc = *w.document();
+        const auto& p = dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("p")));
+        QCOMPARE(p.data(), (feusz::Column{5.0, 7.0}));
+        QVERIFY(!doc.datasets().at(QStringLiteral("p")).link);
+        // a document's command cannot read the clipboard
+        feusz::CommandInterface ci(doc);
+        QVERIFY_THROWS_EXCEPTION(feusz::Error,
+                                 ci.ImportFile(QStringLiteral("{clipboard}"), QStringLiteral("z")));
+        QVERIFY(!doc.dataset(QStringLiteral("z")));
+    }
+
     // Owner decision (D13 withdrawn): no Δ button beside the numbers;
     // shapes are moved on the page instead
     void noDeltaButton() {
@@ -5179,12 +5230,42 @@ private slots:
         action(QStringLiteral("Delete row"))->trigger();
         QCOMPARE(m->rowCount(), 3);
         QCOMPARE(m->index(1, 0).data().toDouble(), 7.5);
-        // copying cells: as Python str() gives them
+        // copying cells: as Python str() gives them, empty ones blank
+        // (Veusz: None), and as an HTML table (E12)
         d.table()->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(1, 2)),
                                             QItemSelectionModel::ClearAndSelect);
         action(QStringLiteral("Copy"))->trigger();
-        QCOMPARE(QApplication::clipboard()->text(),
-                 QStringLiteral("1.0\t0.1\tNone\n7.5\t0.0\tNone\n"));
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("1.0\t0.1\t\n7.5\t0.0\t\n"));
+        QCOMPARE(QApplication::clipboard()->mimeData()->html(),
+                 QStringLiteral("<table><tr><td>1.0</td><td>0.1</td><td></td></tr>"
+                                "<tr><td>7.5</td><td>0.0</td><td></td></tr></table>"));
+        QCOMPARE(action(QStringLiteral("Copy"))->shortcut(), QKeySequence(QKeySequence::Copy));
+        action(QStringLiteral("Copy with names"))->trigger();
+        QVERIFY(QApplication::clipboard()->text().startsWith(
+            QStringLiteral("Data\tSym. errors\tNeg. errors\n1.0\t")));
+
+        // pasting (E5): at the current cell, rows added; one undo step
+        QApplication::clipboard()->setText(QStringLiteral("10\t0.5\n20\t\n30\t0.25\n"));
+        d.table()->setCurrentIndex(m->index(1, 0));
+        QCOMPARE(action(QStringLiteral("Paste"))->shortcut(), QKeySequence(QKeySequence::Paste));
+        action(QStringLiteral("Paste"))->trigger();
+        QCOMPARE(doc.undoDescription(), QStringLiteral("paste values"));
+        {
+            const auto& a =
+                dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a")));
+            QCOMPARE(a.data(), (feusz::Column{1.0, 10.0, 20.0, 30.0}));
+            QCOMPARE(*a.serr(), (feusz::Column{0.1, 0.5, 0.0, 0.25})); // (empty: kept)
+        }
+        doc.undo();
+        QCOMPARE(m->rowCount(), 3);
+        // one value fills the selected cells
+        QApplication::clipboard()->setText(QStringLiteral("4\n"));
+        d.table()->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(1, 0)),
+                                            QItemSelectionModel::ClearAndSelect);
+        action(QStringLiteral("Paste"))->trigger();
+        QCOMPARE(dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a"))).data(),
+                 (feusz::Column{4.0, 4.0}));
+        doc.undo();
 
         // several datasets: their columns side by side
         d.selectDatasets({QStringLiteral("a"), QStringLiteral("b")});

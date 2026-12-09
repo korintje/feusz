@@ -14,6 +14,7 @@
 #include "histodatadialog.h"
 #include "plugindialog.h"
 #include "render/data2d.h"
+#include "tabletext.h"
 
 #include <QAbstractTableModel>
 #include <QAction>
@@ -24,6 +25,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
@@ -32,6 +34,8 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <functional>
+#include <tuple>
 
 namespace feusz::app {
 
@@ -74,6 +78,17 @@ public:
         connect(doc, &Document::aboutToChange, this, [this] { emit layoutAboutToBeChanged(); });
         connect(doc, &Document::changed, this, &TableModel::finishChange);
         connect(doc, &Document::changeAborted, this, &TableModel::finishChange);
+    }
+
+    // `text` typed into the cell at `row` and `column`, which may be the
+    // row after the last (or further, where the model adds rows up to it),
+    // in a batch of the document (pasting)
+    bool pasteCell(int row, int column, const QString& text) {
+        if (column < 0 || column >= columnCount() || row < 0)
+            return false;
+        const bool done = setData(createIndex(row, column), text, Qt::EditRole);
+        refresh(); // (rows added: the batch tells the view at its end)
+        return done;
     }
 
 protected:
@@ -509,13 +524,17 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
     m_table->setItemDelegate(new ViewDelegate(m_table));
 
     // actions for the table
-    const std::pair<QString, void (DataEditDialog::*)()> actions[] = {
-        {tr("Copy"), &DataEditDialog::copyCells},
-        {tr("Delete row"), &DataEditDialog::deleteRow},
-        {tr("Insert row"), &DataEditDialog::insertRow},
+    const std::tuple<QString, QKeySequence, std::function<void()>> actions[] = {
+        {tr("Copy"), QKeySequence::Copy, [this] { copyCells(); }},
+        {tr("Copy with names"), {}, [this] { copyCells(true); }},
+        {tr("Paste"), QKeySequence::Paste, [this] { pasteCells(); }},
+        {tr("Delete row"), {}, [this] { deleteRow(); }},
+        {tr("Insert row"), {}, [this] { insertRow(); }},
     };
-    for (const auto& [text, slot] : actions) {
+    for (const auto& [text, key, slot] : actions) {
         auto* a = new QAction(text, m_table);
+        a->setShortcut(key);
+        a->setShortcutContext(Qt::WidgetShortcut);
         connect(a, &QAction::triggered, this, slot);
         m_table->addAction(a);
     }
@@ -722,33 +741,83 @@ void DataEditDialog::newDataset(int kind) {
     selectDatasets({name});
 }
 
-void DataEditDialog::copyCells() {
+void DataEditDialog::copyCells(bool names) {
     // Veusz slotCopy(): the selected cells, rows by lines and cells by
-    // tabs, as Python str() gives them
+    // tabs, numbers as Python str() gives them (all their digits). Feusz
+    // leaves empty cells blank where Veusz writes None, so that
+    // spreadsheets see no value, and adds an HTML table (E12).
     QAbstractItemModel* model = m_table->model();
     if (!model)
         return;
     QModelIndexList indexes = m_table->selectionModel()->selectedIndexes();
+    if (indexes.isEmpty())
+        return;
     std::sort(indexes.begin(), indexes.end(), [](const QModelIndex& a, const QModelIndex& b) {
         return std::pair(a.row(), a.column()) < std::pair(b.row(), b.column());
     });
-    QStringList lines, items;
+    TableCells rows;
     int last = -1;
     for (const QModelIndex& i : indexes) {
-        if (i.row() != last && !items.isEmpty()) {
-            lines << items.join(QLatin1Char('\t'));
-            items.clear();
-        }
+        if (i.row() != last)
+            rows << QStringList();
         last = i.row();
         const QVariant v = i.data();
-        items << (!v.isValid()                             ? QStringLiteral("None")
-                  : v.metaType().id() == QMetaType::Double ? pyReprFloat(v.toDouble())
-                                                           : v.toString());
+        rows.last() << (!v.isValid()                             ? QString()
+                        : v.metaType().id() == QMetaType::Double ? pyReprFloat(v.toDouble())
+                                                                 : v.toString());
     }
-    if (!items.isEmpty())
-        lines << items.join(QLatin1Char('\t'));
-    lines << QString();
-    QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
+    if (names) {
+        // the columns of the first row's cells
+        QStringList header;
+        for (const QModelIndex& i : indexes)
+            if (i.row() == indexes.front().row())
+                header << model->headerData(i.column(), Qt::Horizontal)
+                              .toString()
+                              .replace(QLatin1Char('\n'), QLatin1Char(' '));
+        rows.prepend(header);
+    }
+    auto* mime = new QMimeData;
+    mime->setText(tableToText(rows));
+    mime->setHtml(tableToHtml(rows));
+    QApplication::clipboard()->setMimeData(mime);
+}
+
+void DataEditDialog::pasteCells() {
+    auto* model = dynamic_cast<TableModel*>(m_table->model());
+    if (!model)
+        return;
+    const TableCells rows =
+        tableFromText(QApplication::clipboard()->text(), QLocale().decimalPoint().front());
+    if (rows.isEmpty())
+        return;
+    // where: the current cell; one value fills the selected cells
+    QModelIndexList targets;
+    const QModelIndexList selected = m_table->selectionModel()->selectedIndexes();
+    if (rows.size() == 1 && rows.front().size() == 1 && selected.size() > 1)
+        targets = selected;
+    QModelIndex at = m_table->currentIndex();
+    if (!at.isValid() && !selected.isEmpty())
+        at = selected.front();
+    if (!at.isValid() && targets.isEmpty())
+        return;
+    m_doc->beginBatch(tr("paste values"));
+    int refused = 0;
+    if (!targets.isEmpty()) {
+        for (const QModelIndex& i : targets)
+            refused += !model->pasteCell(i.row(), i.column(), rows.front().front());
+    } else {
+        for (qsizetype r = 0; r < rows.size(); ++r)
+            for (qsizetype c = 0; c < rows[r].size(); ++c)
+                if (!rows[r][c].isEmpty()) // (an empty cell leaves the value)
+                    refused +=
+                        !model->pasteCell(at.row() + int(r), at.column() + int(c), rows[r][c]);
+    }
+    m_doc->endBatch();
+    if (refused)
+        QMessageBox::warning(this, tr("Paste"),
+                             tr("%n value(s) could not be pasted (not a number, or no column "
+                                "there).",
+                                nullptr, refused));
 }
 
 void DataEditDialog::deleteRow() {

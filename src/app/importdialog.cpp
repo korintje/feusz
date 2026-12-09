@@ -11,10 +11,12 @@
 #include "core/readcsv.h"
 #include "core/readfits.h"
 #include "core/readhdf5.h"
+#include "icons.h"
 #include "importtreemodel.h"
 #include "render/data2d.h"
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleValidator>
@@ -23,6 +25,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -36,10 +39,12 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 
 #include <array>
+#include <optional>
 
 namespace feusz::app {
 
@@ -1340,6 +1345,11 @@ ImportDialog::ImportDialog(Document* doc, QWidget* parent)
     m_file->setObjectName(QStringLiteral("FileName"));
     m_file->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* browse = new QPushButton(tr("&Browse…"), this);
+    // Veusz clipbutton: the clipboard's text read as the file
+    auto* clip = new QToolButton(this);
+    clip->setObjectName(QStringLiteral("ClipboardButton"));
+    clip->setIcon(icon(QStringLiteral("kde-clipboard")));
+    clip->setToolTip(tr("Read the data from the clipboard"));
     m_encoding = choiceCombo(encodings(), QStringLiteral("Encoding"), this);
 
     m_tabs = new QTabWidget(this);
@@ -1372,6 +1382,7 @@ ImportDialog::ImportDialog(Document* doc, QWidget* parent)
     top->addWidget(fileLabel);
     top->addWidget(m_file, 1);
     top->addWidget(browse);
+    top->addWidget(clip);
     auto* encLabel = new QLabel(tr("&Encoding"), this);
     encLabel->setBuddy(m_encoding);
     top->addWidget(encLabel);
@@ -1397,6 +1408,12 @@ ImportDialog::ImportDialog(Document* doc, QWidget* parent)
     resize(720, 560);
 
     connect(browse, &QPushButton::clicked, this, &ImportDialog::browse);
+    connect(clip, &QToolButton::clicked, this, &ImportDialog::useClipboard);
+    // Veusz updateClipPreview()
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] {
+        if (readsClipboard())
+            updatePreview();
+    });
     connect(m_file, &QComboBox::editTextChanged, this, &ImportDialog::updatePreview);
     connect(m_encoding, &QComboBox::currentIndexChanged, this, &ImportDialog::updatePreview);
     connect(m_tabs, &QTabWidget::currentChanged, this, &ImportDialog::updatePreview);
@@ -1471,9 +1488,22 @@ void ImportDialog::browse() {
     guessTab();
 }
 
+void ImportDialog::useClipboard() {
+    setFileName(clipboardFileName());
+}
+
+bool ImportDialog::readsClipboard() const {
+    return fileName() == clipboardFileName();
+}
+
 void ImportDialog::updatePreview() {
     auto* tab = static_cast<ImportTab*>(m_tabs->currentWidget());
     const QString name = fileName();
+    // (data from the clipboard are not linked: Veusz slotImport())
+    m_linked->setEnabled(!readsClipboard());
+    std::optional<ClipboardText> clip;
+    if (readsClipboard())
+        clip.emplace(QGuiApplication::clipboard()->text());
     m_import->setEnabled(!name.isEmpty() && tab->preview(name, m_encoding->currentText()));
 }
 
@@ -1488,8 +1518,15 @@ void ImportDialog::doImport() {
     // Veusz slotImport()
     auto* tab = static_cast<ImportTab*>(m_tabs->currentWidget());
     ImportTab::Args a;
-    a.filename = QFileInfo(fileName()).absoluteFilePath();
-    a.linked = m_linked->isChecked();
+    std::optional<ClipboardText> clip;
+    if (readsClipboard()) {
+        clip.emplace(QGuiApplication::clipboard()->text());
+        a.filename = clipboardFileName();
+        a.linked = false;
+    } else {
+        a.filename = QFileInfo(fileName()).absoluteFilePath();
+        a.linked = m_linked->isChecked();
+    }
     a.encoding = m_encoding->currentText();
     a.prefix = substituted(m_prefix->currentText());
     a.suffix = substituted(m_suffix->currentText());
