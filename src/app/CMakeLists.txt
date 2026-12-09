@@ -6,7 +6,6 @@ add_library(feusz_gui STATIC
     pageview.h pageview.cpp
     databrowser.h databrowser.cpp
     historyview.h historyview.cpp
-    deltainput.h deltainput.cpp
     datacreatedialog.h datacreatedialog.cpp
     datacreate2ddialog.h datacreate2ddialog.cpp
     histodatadialog.h histodatadialog.cpp
