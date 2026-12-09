@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/xyplot.h"
 
+#include "core/document.h"
+#include "core/setting.h"
+#include "core/widget.h"
 #include "render/axis.h"
+#include "render/beziers.h"
 #include "render/clip.h"
-#include "render/errorbars.h"
 #include "render/colormap.h"
+#include "render/errorbars.h"
 #include "render/markers.h"
 #include "render/picker.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/text.h"
-
-#include "core/document.h"
-#include "core/setting.h"
-#include "core/widget.h"
 
 #include <QPolygonF>
 
@@ -22,6 +22,7 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <utility>
 
 namespace feusz::render {
 
@@ -51,10 +52,6 @@ public:
         : m_ctx(ctx), m_out(out), m_w(w), m_s(w.settings()), m_xa(xa), m_ya(ya), m_posn(posn) {}
 
     QString unsupported() const {
-        const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
-        if (settingString(line, QStringLiteral("interpType"), QStringLiteral("linear")) !=
-            QLatin1String("linear"))
-            return QStringLiteral("xy (Bezier line)");
         const SettingsGroup& mf = group(m_w, QStringLiteral("MarkerFill"));
         if (!settingBool(mf, QStringLiteral("hide")) &&
             settingString(mf, QStringLiteral("style"), QStringLiteral("solid")) != QLatin1String("solid"))
@@ -329,12 +326,32 @@ private:
         }
     }
 
+    // Veusz fillPtsToEdge() and _drawBezierLine(): where the filling of
+    // the line `pts` meets the edge, below its first and last points
+    std::pair<QPointF, QPointF> fillEnds(const SettingsGroup& fill, const QPolygonF& pts) const {
+        const QString to = settingString(fill, QStringLiteral("fillto"), QStringLiteral("top"));
+        if (to == QLatin1String("top"))
+            return {{pts.first().x(), m_posn.top()}, {pts.last().x(), m_posn.top()}};
+        if (to == QLatin1String("bottom"))
+            return {{pts.first().x(), m_posn.bottom()}, {pts.last().x(), m_posn.bottom()}};
+        if (to == QLatin1String("left"))
+            return {{m_posn.left(), pts.first().y()}, {m_posn.left(), pts.last().y()}};
+        return {{m_posn.right(), pts.first().y()}, {m_posn.right(), pts.last().y()}};
+    }
+
     // Veusz _drawPlotLine() and fillPtsToEdge()
     void drawPlotLine(const Vec& x, const Vec& y, const PlotData& xd, const PlotData& yd,
                       const QString& steps, const Vec* cvals = nullptr) {
         const QPolygonF pts = linePoints(x, y, xd, yd, steps);
         if (pts.size() < 2)
             return;
+        const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
+        const QString interp =
+            settingString(line, QStringLiteral("interpType"), QStringLiteral("linear"));
+        if (interp != QLatin1String("linear")) {
+            drawBezierLine(pts, x, y, yd, interp);
+            return;
+        }
         for (const char* name : {"FillBelow", "FillAbove"}) {
             const SettingsGroup& fill = group(m_w, QLatin1String(name));
             if (settingBool(fill, QStringLiteral("hide")))
@@ -343,26 +360,11 @@ private:
                 fillBetween(fill, x, y, yd.data, *to, qstrcmp(name, "FillAbove") == 0);
                 continue;
             }
-            const QString to = settingString(fill, QStringLiteral("fillto"), QStringLiteral("top"));
-            QPointF p1, p2;
-            if (to == QLatin1String("top")) {
-                p1 = {pts.first().x(), m_posn.top()};
-                p2 = {pts.last().x(), m_posn.top()};
-            } else if (to == QLatin1String("bottom")) {
-                p1 = {pts.first().x(), m_posn.bottom()};
-                p2 = {pts.last().x(), m_posn.bottom()};
-            } else if (to == QLatin1String("left")) {
-                p1 = {m_posn.left(), pts.first().y()};
-                p2 = {m_posn.left(), pts.last().y()};
-            } else {
-                p1 = {m_posn.right(), pts.first().y()};
-                p2 = {m_posn.right(), pts.last().y()};
-            }
+            const auto [p1, p2] = fillEnds(fill, pts);
             QPolygonF poly;
             poly << p1 << pts << p2;
             fillPolygon(fill, poly, false);
         }
-        const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
         if (!settingBool(line, QStringLiteral("hide")))
             if (const auto pen = m_ctx.stroke(line, true)) {
                 const QString cmapname =
@@ -373,6 +375,44 @@ private:
                 else
                     clippedPolyline(pts, *pen);
             }
+    }
+
+    // Veusz _drawBezierLine() and _getBezierLine(): the points joined by
+    // Bezier curves, fitted to each part inside twice the clipping box,
+    // filled to the edge as the line is. (Feusz: the Fill toData of plan
+    // §8.4 joins the points straight; the line is not coloured by a
+    // colour map.)
+    void drawBezierLine(const QPolygonF& pts, const Vec& x, const Vec& y, const PlotData& yd,
+                        const QString& interp) {
+        const QRectF bigclip(m_clip.left() - m_clip.width() * 0.5,
+                             m_clip.top() - m_clip.height() * 0.5, m_clip.width() * 2,
+                             m_clip.height() * 2);
+        QPainterPath path;
+        for (const QPolygonF& part : clipPolyline(bigclip, pts))
+            if (part.size() >= 2)
+                addCubicsToPainterPath(path,
+                                       interp == QLatin1String("tight-Bezier")
+                                           ? bezierFitCubicTight(part, 0.5)
+                                           : bezierFitCubicMulti(part, 0.1, int(part.size()) + 1));
+        for (const char* name : {"FillBelow", "FillAbove"}) {
+            const SettingsGroup& fill = group(m_w, QLatin1String(name));
+            if (settingBool(fill, QStringLiteral("hide")))
+                continue;
+            if (const Setting* to = fill.setting(QStringLiteral("toData"));
+                to && !settingEmpty(to)) {
+                fillBetween(fill, x, y, yd.data, *to, qstrcmp(name, "FillAbove") == 0);
+                continue;
+            }
+            const auto [p1, p2] = fillEnds(fill, pts);
+            QPainterPath temp(path);
+            temp.lineTo(p2);
+            temp.lineTo(p1);
+            m_ctx.fillPath(m_out, fill, temp, std::nullopt, false);
+        }
+        const SettingsGroup& line = group(m_w, QStringLiteral("PlotLine"));
+        if (!settingBool(line, QStringLiteral("hide")))
+            if (const auto pen = m_ctx.stroke(line, true))
+                m_out.strokePath(path, *pen);
     }
 
     // (Feusz, plan §8.4; matplotlib fill_between(x, y, y2, where=...,

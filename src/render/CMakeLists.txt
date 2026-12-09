@@ -12,6 +12,7 @@ add_library(feusz_render STATIC
     axis.h axis.cpp
     plotters.h plotters.cpp
     clip.h clip.cpp
+    beziers.h beziers.cpp
     errorbars.h errorbars.cpp
     colormap.h colormap.cpp colormaps.inc
     data2d.h data2d.cpp

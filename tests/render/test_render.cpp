@@ -9,6 +9,7 @@
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
 #include "render/axisticks.h"
+#include "render/beziers.h"
 #include "render/clip.h"
 #include "render/colormap.h"
 #include "render/contour.h"
@@ -1841,6 +1842,122 @@ private slots:
         QCOMPARE(line.size(), size_t(6));
         for (size_t i = 0; i < 6; ++i)
             QVERIFY(std::abs(line[i].y() - (h - double(i / 2 + 1) / 4 * h)) < 1e-6);
+    }
+
+    // Veusz bezier_fit_cubic_tight(): one cubic per segment, the inner
+    // control points along the chords of the neighbouring points
+    void bezierTight() {
+        const QPolygonF pts{{0, 0}, {1, 1}, {2, 0}};
+        const QPolygonF c = bezierFitCubicTight(pts, 0.5);
+        // f1 = 0.5 / 1.5 and f2 = 0.5 / 3 for the first segment; the
+        // reverse for the last
+        const QPolygonF want{{0, 0}, {1.0 / 3, 1.0 / 3}, {2.0 / 3, 1},       {1, 1},
+                             {1, 1}, {4.0 / 3, 1},       {5.0 / 3, 1.0 / 3}, {2, 0}};
+        QCOMPARE(c.size(), want.size());
+        for (qsizetype i = 0; i < c.size(); ++i)
+            QVERIFY2(QLineF(c[i], want[i]).length() < 1e-12, qPrintable(QString::number(i)));
+        // two points: a straight cubic
+        QCOMPARE(bezierFitCubicTight(QPolygonF{{0, 0}, {3, 4}}, 0.5),
+                 (QPolygonF{{0, 0}, {0, 0}, {3, 4}, {3, 4}}));
+        QVERIFY(bezierFitCubicTight(QPolygonF{{0, 0}}, 0.5).isEmpty());
+        // a cubic continuing the last starts no new subpath
+        QPainterPath path;
+        addCubicsToPainterPath(path, c);
+        QCOMPARE(path.elementCount(), 7);
+        QCOMPARE(path.elementAt(1).type, QPainterPath::CurveToElement);
+        QCOMPARE(path.elementAt(4).type, QPainterPath::CurveToElement);
+    }
+
+    // Veusz bezier_fit_cubic_multi(): cubics that pass through the ends
+    // and within the error of every point
+    void bezierMulti() {
+        // points along a straight line: one cubic
+        const QPolygonF straight{{0, 0}, {10, 10}, {20, 20}, {30, 30}};
+        const QPolygonF one = bezierFitCubicMulti(straight, 0.1, int(straight.size()) + 1);
+        QCOMPARE(one.size(), 4);
+        QCOMPARE(one.first(), QPointF(0, 0));
+        QCOMPARE(one.last(), QPointF(30, 30));
+        // a sine wave: the curve passes near every point
+        QPolygonF wave;
+        for (int i = 0; i <= 40; ++i)
+            wave << QPointF(i * 10, 100 * std::sin(i * 0.3));
+        wave << QPointF(qQNaN(), 0) << wave.last(); // (NaNs and repeats skipped)
+        const QPolygonF c = bezierFitCubicMulti(wave, 0.1, int(wave.size()) + 1);
+        QVERIFY(c.size() >= 8);
+        QCOMPARE(c.size() % 4, 0);
+        QCOMPARE(c.first(), wave.first());
+        QCOMPARE(c.last(), wave[40]);
+        QPainterPath path;
+        addCubicsToPainterPath(path, c);
+        QCOMPARE(path.elementAt(0).type, QPainterPath::MoveToElement);
+        for (int k = 1; k < path.elementCount(); ++k)
+            QVERIFY(path.elementAt(k).type != QPainterPath::MoveToElement);
+        const QPolygonF flat = path.toFillPolygon();
+        for (int i = 0; i <= 40; ++i) {
+            double best = 1e9;
+            for (qsizetype k = 0; k + 1 < flat.size(); ++k) {
+                const QPointF a = flat[k], b = flat[k + 1], d = b - a;
+                const double len2 = QPointF::dotProduct(d, d);
+                const double t =
+                    len2 > 0 ? std::clamp(QPointF::dotProduct(wave[i] - a, d) / len2, 0.0, 1.0)
+                             : 0.0;
+                best = std::min(best, QLineF(a + t * d, wave[i]).length());
+            }
+            QVERIFY2(best < 1.0, qPrintable(QStringLiteral("%1: %2").arg(i).arg(best)));
+        }
+        QVERIFY(bezierFitCubicMulti(QPolygonF{{1, 1}, {1, 1}}, 0.1, 3).isEmpty());
+    }
+
+    // PlotLine/interpType: the xy widget is drawn (it was skipped), its
+    // line as Bezier curves through the points and filled below them
+    void xyBezierLines() {
+        for (const QString interp :
+             {QStringLiteral("tight-Bezier"), QStringLiteral("loose-Bezier")}) {
+            Document doc;
+            QVERIFY(loadCommandScript(
+                        doc, QStringLiteral(
+                                 "SetData('x', [0, 1, 2, 3, 4])\nSetData('y', [0, 3, 1, 4, 2])\n"
+                                 "Set('width', '10cm')\nSet('height', '5cm')\n"
+                                 "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                 "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                 "Set('leftMargin', '0cm')\nSet('rightMargin', '0cm')\n"
+                                 "Set('topMargin', '0cm')\nSet('bottomMargin', '0cm')\n"
+                                 "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                                 "Set('min', 0.0)\nSet('max', 4.0)\nTo('..')\n"
+                                 "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                                 "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 4.0)\n"
+                                 "To('..')\n"
+                                 "Add('xy', name='xy1', autoadd=False)\nTo('xy1')\n"
+                                 "Set('marker', 'none')\nSet('PlotLine/color', 'red')\n"
+                                 "Set('PlotLine/interpType', '%1')\n"
+                                 "Set('FillBelow/hide', False)\nSet('FillBelow/color', 'blue')\n")
+                                 .arg(interp))
+                        .ok);
+            const RenderResult page = renderPage(doc, *pages(doc)[0]);
+            QCOMPARE(page.skippedTypes, QStringList{});
+            const QPainterPath* line = nullptr;
+            const QPainterPath* fill = nullptr;
+            for (const Item& item : page.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item)) {
+                    if (!p->fill && p->stroke && p->stroke->color == QColor(Qt::red))
+                        line = &p->path;
+                    else if (p->fill && !p->stroke)
+                        fill = &p->path;
+                }
+            QVERIFY2(line, qPrintable(interp));
+            QVERIFY(fill);
+            int curves = 0;
+            for (int i = 0; i < line->elementCount(); ++i)
+                curves += line->elementAt(i).type == QPainterPath::CurveToElement;
+            QVERIFY(curves >= 1);
+            // through the first and last points (plotter coordinates: 5cm
+            // high, y from 0 at the bottom to 4 at the top)
+            const double w = 100 * 72 / 25.4, h = 50 * 72 / 25.4;
+            QVERIFY(QLineF(line->elementAt(0), QPointF(0, h)).length() < 1e-6);
+            QVERIFY(QLineF(line->currentPosition(), QPointF(w, h / 2)).length() < 1e-6);
+            // the fill closes down to the bottom edge
+            QVERIFY(QLineF(fill->currentPosition(), QPointF(0, h)).length() < 1e-6);
+        }
     }
 
     // a broken axis: each part of its range in its own place along the
