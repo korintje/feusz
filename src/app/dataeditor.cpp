@@ -5,6 +5,7 @@
 #include "core/dates.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/expression.h"
 #include "core/operations.h"
 #include "core/pyrepr.h"
 #include "databrowser.h"
@@ -22,6 +23,7 @@
 #include <QClipboard>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
@@ -43,10 +45,14 @@ namespace feusz::app {
 namespace {
 
 // Veusz uiConvertToDataItem() for numbers: text in the user's locale
+// (Feusz: or as Python writes it, as the editors and the formula bar
+// show values with all their digits)
 std::optional<double> uiNumber(const QVariant& value) {
     if (value.metaType().id() == QMetaType::QString) {
         bool ok = false;
-        const double v = QLocale().toDouble(value.toString(), &ok);
+        double v = QLocale().toDouble(value.toString(), &ok);
+        if (!ok)
+            v = QLocale::c().toDouble(value.toString().trimmed(), &ok);
         return ok ? std::optional(v) : std::nullopt;
     }
     bool ok = false;
@@ -68,29 +74,62 @@ double uiDate(const QVariant& value) {
     return v;
 }
 
+} // namespace
+
 // The base of the editor's table models: the document's changes as
 // layout changes, so that the view keeps its current cell (as Veusz'
 // models emit layoutChanged)
-class TableModel : public QAbstractTableModel {
+class DataTableModel : public QAbstractTableModel {
     Q_OBJECT
 
 public:
-    explicit TableModel(Document* doc, QObject* parent) : QAbstractTableModel(parent), m_doc(doc) {
+    explicit DataTableModel(Document* doc, QObject* parent)
+        : QAbstractTableModel(parent), m_doc(doc) {
         connect(doc, &Document::aboutToChange, this, [this] { emit layoutAboutToBeChanged(); });
-        connect(doc, &Document::changed, this, &TableModel::finishChange);
-        connect(doc, &Document::changeAborted, this, &TableModel::finishChange);
+        connect(doc, &Document::changed, this, &DataTableModel::finishChange);
+        connect(doc, &Document::changeAborted, this, &DataTableModel::finishChange);
     }
 
-    // `text` typed into the cell at `row` and `column`, which may be the
-    // row after the last (or further, where the model adds rows up to it),
-    // in a batch of the document (pasting)
-    bool pasteCell(int row, int column, const QString& text) {
+    // `value` (as typed, or a cell's value) into the cell at `row` and
+    // `column`, which may be the row after the last (or further, where
+    // the model adds rows up to it), in a batch of the document (pasting,
+    // filling)
+    bool setCell(int row, int column, const QVariant& value) {
         if (column < 0 || column >= columnCount() || row < 0)
             return false;
-        const bool done = setData(createIndex(row, column), text, Qt::EditRole);
+        const bool done = setData(createIndex(row, column), value, Qt::EditRole);
         refresh(); // (rows added: the batch tells the view at its end)
         return done;
     }
+
+    // Feusz (dataset_editor.md §6): the dataset shown at `index` and
+    // which of its columns (0 data, 1-3 errors; -1 for 2D and n-D)
+    struct Source {
+        QString name;
+        int column = -1;
+    };
+    virtual Source source(const QModelIndex& index) const = 0;
+    // whether the cell is past the end of its dataset (where typing
+    // makes it longer)
+    virtual bool pastEnd(const QModelIndex&) const { return false; }
+
+    QVariant data(const QModelIndex& index, int role) const override {
+        // Feusz (dataset_editor.md §6.1): read-only columns on grey,
+        // cells past a dataset's end hatched
+        if (role == Qt::BackgroundRole && index.isValid()) {
+            const auto ds = stored(source(index).name);
+            if (ds && !datasetEditable(*ds))
+                return QApplication::palette().brush(QPalette::Window);
+            if (pastEnd(index))
+                return QBrush(QApplication::palette().color(QPalette::Mid), Qt::BDiagPattern);
+            return {};
+        }
+        if (role != Qt::DisplayRole && role != Qt::EditRole)
+            return {};
+        return value(index);
+    }
+    // the value at `index`, or an invalid QVariant
+    virtual QVariant value(const QModelIndex& index) const = 0;
 
 protected:
     // apply an operation, false if it failed
@@ -116,6 +155,11 @@ protected:
         return f;
     }
     virtual void refresh() {}
+    // Feusz (dataset_editor.md §6.1): "ƒ " before a read-only column
+    QString derivedMark(const QString& name) const {
+        const auto ds = stored(name);
+        return ds && !datasetEditable(*ds) ? QStringLiteral("ƒ ") : QString();
+    }
 
     Document* m_doc;
 
@@ -130,6 +174,8 @@ private:
         emit layoutChanged();
     }
 };
+
+namespace {
 
 // A column's value of a 1D dataset's values, for display
 QVariant cell(const Dataset& ds, int column, qsizetype row) {
@@ -171,12 +217,12 @@ std::optional<QVariant> uiValue(const Dataset& ds, const QVariant& value) {
 
 // Veusz DatasetTableModel1D: the columns of one 1D dataset, with a
 // blank row at the end for adding values
-class Model1D final : public TableModel {
+class Model1D final : public DataTableModel {
     Q_OBJECT
 
 public:
     Model1D(Document* doc, QString name, QObject* parent)
-        : TableModel(doc, parent), m_name(std::move(name)) {}
+        : DataTableModel(doc, parent), m_name(std::move(name)) {}
 
     int rowCount(const QModelIndex& parent = {}) const override {
         const auto ds = values(m_name);
@@ -186,18 +232,17 @@ public:
         const auto ds = values(m_name);
         return parent.isValid() || !ds ? 0 : datasetedit::columnCount(*ds);
     }
-    QVariant data(const QModelIndex& index, int role) const override {
-        if (role != Qt::DisplayRole && role != Qt::EditRole)
-            return {};
+    QVariant value(const QModelIndex& index) const override {
         const auto ds = values(m_name);
         return ds ? cell(*ds, index.column(), index.row()) : QVariant();
     }
+    Source source(const QModelIndex& index) const override { return {m_name, index.column()}; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
         const auto ds = values(m_name);
         if (!ds || role != Qt::DisplayRole)
             return {};
         if (orientation == Qt::Horizontal)
-            return columnLabel(*ds, section);
+            return derivedMark(m_name) + columnLabel(*ds, section);
         return section == ds->size() ? QVariant(QStringLiteral("+")) : QVariant(section + 1);
     }
     Qt::ItemFlags flags(const QModelIndex& index) const override {
@@ -246,12 +291,12 @@ private:
 
 // Veusz DatasetTableModelMulti: the columns of several 1D datasets side
 // by side
-class ModelMulti final : public TableModel {
+class ModelMulti final : public DataTableModel {
     Q_OBJECT
 
 public:
     ModelMulti(Document* doc, QStringList names, QObject* parent)
-        : TableModel(doc, parent), m_names(std::move(names)) {
+        : DataTableModel(doc, parent), m_names(std::move(names)) {
         refresh();
     }
 
@@ -261,14 +306,28 @@ public:
     int columnCount(const QModelIndex& parent = {}) const override {
         return parent.isValid() ? 0 : int(m_columns.size());
     }
-    QVariant data(const QModelIndex& index, int role) const override {
-        if ((role != Qt::DisplayRole && role != Qt::EditRole) || !valid(index))
+    QVariant value(const QModelIndex& index) const override {
+        if (!valid(index))
             return {};
         const Col& c = m_columns[size_t(index.column())];
         const auto ds = values(c.name);
         return ds ? cell(*ds, c.column, index.row()) : QVariant();
     }
+    Source source(const QModelIndex& index) const override {
+        if (!valid(index))
+            return {};
+        const Col& c = m_columns[size_t(index.column())];
+        return {c.name, c.column};
+    }
+    bool pastEnd(const QModelIndex& index) const override {
+        // (the last row adds to all)
+        const auto ds = valid(index) ? values(m_columns[size_t(index.column())].name) : nullptr;
+        return ds && index.row() >= ds->size() && index.row() < m_rows - 1;
+    }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+        if (orientation == Qt::Horizontal && role == Qt::ToolTipRole && section >= 0 &&
+            section < int(m_columns.size()))
+            return m_columns[size_t(section)].name; // (Veusz #430: the whole name)
         if (role != Qt::DisplayRole)
             return {};
         if (orientation == Qt::Horizontal) {
@@ -276,7 +335,9 @@ public:
                 return {};
             const Col& c = m_columns[size_t(section)];
             const auto ds = values(c.name);
-            return ds ? c.name + QLatin1Char('\n') + columnLabel(*ds, c.column) : QVariant();
+            return ds ? derivedMark(c.name) + c.name + QLatin1Char('\n') +
+                            columnLabel(*ds, c.column)
+                      : QVariant();
         }
         return section == m_rows - 1 ? QVariant(QStringLiteral("+")) : QVariant(section + 1);
     }
@@ -364,12 +425,12 @@ private:
 
 // Veusz DatasetTableModel2D: the grid with the highest y at the top; the
 // headers give pixel numbers and centres, tool tips the pixels' edges
-class Model2D final : public TableModel {
+class Model2D final : public DataTableModel {
     Q_OBJECT
 
 public:
     Model2D(Document* doc, QString name, QObject* parent)
-        : TableModel(doc, parent), m_name(std::move(name)) {
+        : DataTableModel(doc, parent), m_name(std::move(name)) {
         refresh();
     }
 
@@ -381,12 +442,13 @@ public:
         const auto d = grid();
         return parent.isValid() || !d ? 0 : int(d->columnCount());
     }
-    QVariant data(const QModelIndex& index, int role) const override {
+    QVariant value(const QModelIndex& index) const override {
         const auto d = grid();
-        if ((role != Qt::DisplayRole && role != Qt::EditRole) || !d || !index.isValid())
+        if (!d || !index.isValid())
             return {};
         return d->rows()[size_t(d->rowCount() - index.row() - 1)][size_t(index.column())];
     }
+    Source source(const QModelIndex&) const override { return {m_name, -1}; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
         const bool x = orientation == Qt::Horizontal;
         const std::vector<double>& cent = x ? m_xcent : m_ycent;
@@ -448,12 +510,12 @@ private:
 };
 
 // Veusz DatasetTableModelND: the values in order, with their indices
-class ModelND final : public TableModel {
+class ModelND final : public DataTableModel {
     Q_OBJECT
 
 public:
     ModelND(Document* doc, QString name, QObject* parent)
-        : TableModel(doc, parent), m_name(std::move(name)) {}
+        : DataTableModel(doc, parent), m_name(std::move(name)) {}
 
     int rowCount(const QModelIndex& parent = {}) const override {
         const auto d = array();
@@ -462,12 +524,13 @@ public:
     int columnCount(const QModelIndex& parent = {}) const override {
         return parent.isValid() || !array() ? 0 : 1;
     }
-    QVariant data(const QModelIndex& index, int role) const override {
+    QVariant value(const QModelIndex& index) const override {
         const auto d = array();
-        if (role != Qt::DisplayRole || !d || !index.isValid() || index.row() >= d->size())
+        if (!d || !index.isValid() || index.row() >= d->size())
             return {};
         return d->data()[size_t(index.row())];
     }
+    Source source(const QModelIndex&) const override { return {m_name, -1}; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
         const auto d = array();
         if (role != Qt::DisplayRole || !d)
@@ -493,11 +556,63 @@ private:
     QString m_name;
 };
 
+// Feusz (dataset_editor.md §6.2): the editor's table, moving as
+// spreadsheets do: Enter goes down (Shift+Enter up), also after typing
+class DataTable final : public QTableView {
+public:
+    using QTableView::QTableView;
+
+    void moveBy(int rows) {
+        const QModelIndex i = currentIndex();
+        if (!i.isValid() || !model())
+            return;
+        const int row = i.row() + rows;
+        if (row >= 0 && row < model()->rowCount())
+            setCurrentIndex(model()->index(row, i.column()));
+    }
+    // set while an editor is closed to fill the selection (Ctrl+Enter)
+    bool m_noMove = false;
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override {
+        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && state() != EditingState &&
+            !(e->modifiers() & Qt::ControlModifier)) {
+            moveBy(e->modifiers() & Qt::ShiftModifier ? -1 : 1);
+            return;
+        }
+        QTableView::keyPressEvent(e);
+    }
+    void closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint hint) override {
+        QTableView::closeEditor(editor, hint);
+        if (hint == QAbstractItemDelegate::SubmitModelCache && !m_noMove)
+            moveBy(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier ? -1 : 1);
+    }
+};
+
 // Veusz ViewDelegate: numbers edited as text, as uiFloatToString() gives
-// them (not with a spin box)
+// them (not with a spin box). Feusz (dataset_editor.md §6.2): Ctrl+Enter
+// puts what is typed in all the selected cells (`fill`).
 class ViewDelegate final : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    ViewDelegate(DataTable* table, std::function<void(const QString&)> fill)
+        : QStyledItemDelegate(table), m_table(table), m_fill(std::move(fill)) {}
+
+    bool eventFilter(QObject* object, QEvent* event) override {
+        auto* editor = qobject_cast<QLineEdit*>(object);
+        if (editor && event->type() == QEvent::KeyPress) {
+            const auto* k = static_cast<QKeyEvent*>(event);
+            if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) &&
+                (k->modifiers() & Qt::ControlModifier)) {
+                const QString text = editor->text();
+                m_table->m_noMove = true;
+                emit closeEditor(editor, QAbstractItemDelegate::NoHint);
+                m_table->m_noMove = false;
+                m_fill(text);
+                return true;
+            }
+        }
+        return QStyledItemDelegate::eventFilter(object, event);
+    }
     QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option,
                           const QModelIndex& index) const override {
         if (index.data().metaType().id() == QMetaType::Double)
@@ -511,31 +626,47 @@ public:
         else
             QStyledItemDelegate::setEditorData(editor, index);
     }
+
+private:
+    DataTable* m_table;
+    std::function<void(const QString&)> m_fill;
 };
 
 } // namespace
 
 DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
-    : QWidget(parent), m_doc(doc), m_browser(browser), m_table(new QTableView(this)),
+    : QWidget(parent), m_doc(doc), m_browser(browser), m_table(new DataTable(this)),
       m_panel(new QWidget(this)) {
     setObjectName(QStringLiteral("DataEditor"));
     m_table->setObjectName(QStringLiteral("DataTable"));
     m_linked = new QPlainTextEdit(m_panel);
-    m_table->setItemDelegate(new ViewDelegate(m_table));
+    auto* table = static_cast<DataTable*>(m_table);
+    m_table->setItemDelegate(
+        new ViewDelegate(table, [this](const QString& text) { fillSelection(text); }));
 
     // actions for the table
     const std::tuple<QString, QKeySequence, std::function<void()>> actions[] = {
         {tr("Copy"), QKeySequence::Copy, [this] { copyCells(); }},
         {tr("Copy with names"), {}, [this] { copyCells(true); }},
         {tr("Paste"), QKeySequence::Paste, [this] { pasteCells(); }},
-        {tr("Delete row"), {}, [this] { deleteRow(); }},
-        {tr("Insert row"), {}, [this] { insertRow(); }},
+        {{}, {}, {}},
+        // (Feusz, dataset_editor.md §6.2: the rows of the selection)
+        {tr("Insert row"), QKeySequence(Qt::CTRL | Qt::Key_Plus), [this] { insertRow(); }},
+        {tr("Delete row"), QKeySequence(Qt::CTRL | Qt::Key_Minus), [this] { deleteRow(); }},
+        {tr("Clear"), QKeySequence::Delete, [this] { clearCells(); }},
+        {{}, {}, {}},
+        // (Feusz, dataset_editor.md §6.2, E10)
+        {tr("Fill down"), QKeySequence(Qt::CTRL | Qt::Key_D), [this] { fillDown(); }},
+        {tr("Fill series"), {}, [this] { fillSeries(); }},
+        {tr("Fill blanks from above"), {}, [this] { fillBlanks(); }},
     };
     for (const auto& [text, key, slot] : actions) {
         auto* a = new QAction(text, m_table);
+        a->setSeparator(!slot);
         a->setShortcut(key);
         a->setShortcutContext(Qt::WidgetShortcut);
-        connect(a, &QAction::triggered, this, slot);
+        if (slot)
+            connect(a, &QAction::triggered, this, slot);
         m_table->addAction(a);
     }
     m_table->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -594,11 +725,17 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    // Feusz (dataset_editor.md §6.2): the formula bar above the table
+    m_formula = new QLineEdit(this);
+    m_formula->setObjectName(QStringLiteral("FormulaBar"));
+    connect(m_formula, &QLineEdit::returnPressed, this, &DataEditor::commitFormula);
+    layout->addWidget(m_formula);
     layout->addWidget(m_table, 1);
     layout->addWidget(m_panel);
 
     connect(m_browser, &DataBrowser::selectedChanged, this, &DataEditor::datasetsSelected);
     connect(m_doc, &Document::changed, this, &DataEditor::updateButtons);
+    connect(m_doc, &Document::changed, this, &DataEditor::updateFormula);
     // (Feusz: those the Data pane has selected, where Veusz shows the
     // first dataset)
     datasetsSelected(m_browser->selectedNames());
@@ -638,6 +775,10 @@ void DataEditor::datasetsSelected(const QStringList& names) {
         a->setEnabled(model != nullptr);
     QAbstractItemModel* old = m_table->model();
     m_table->setModel(model);
+    if (model)
+        connect(m_table->selectionModel(), &QItemSelectionModel::currentChanged, this,
+                &DataEditor::updateFormula);
+    updateFormula();
     if (old)
         old->deleteLater();
     updateButtons();
@@ -763,7 +904,7 @@ void DataEditor::copyCells(bool names) {
 }
 
 void DataEditor::pasteCells() {
-    auto* model = dynamic_cast<TableModel*>(m_table->model());
+    auto* model = dynamic_cast<DataTableModel*>(m_table->model());
     if (!model)
         return;
     const TableCells rows =
@@ -784,13 +925,12 @@ void DataEditor::pasteCells() {
     int refused = 0;
     if (!targets.isEmpty()) {
         for (const QModelIndex& i : targets)
-            refused += !model->pasteCell(i.row(), i.column(), rows.front().front());
+            refused += !model->setCell(i.row(), i.column(), rows.front().front());
     } else {
         for (qsizetype r = 0; r < rows.size(); ++r)
             for (qsizetype c = 0; c < rows[r].size(); ++c)
                 if (!rows[r][c].isEmpty()) // (an empty cell leaves the value)
-                    refused +=
-                        !model->pasteCell(at.row() + int(r), at.column() + int(c), rows[r][c]);
+                    refused += !model->setCell(at.row() + int(r), at.column() + int(c), rows[r][c]);
     }
     m_doc->endBatch();
     if (refused)
@@ -800,14 +940,264 @@ void DataEditor::pasteCells() {
                                 nullptr, refused));
 }
 
+namespace {
+
+// the part of an expression dataset a column shows (0 data, 1-3 errors)
+QString* expressionPart(DatasetExpression::Parts& parts, int column) {
+    QString* p[] = {&parts.data, &parts.serr, &parts.nerr, &parts.perr};
+    return column >= 0 && column < 4 ? p[column] : nullptr;
+}
+
+} // namespace
+
+void DataEditor::updateFormula() {
+    // Feusz (dataset_editor.md §6.2, Veusz #696): the value with all its
+    // digits; for an expression dataset, "=" and its expression
+    auto* model = dynamic_cast<DataTableModel*>(m_table->model());
+    const QModelIndex at = m_table->currentIndex();
+    m_formula->clear();
+    m_formula->setReadOnly(true);
+    if (!model || !at.isValid())
+        return;
+    const DataTableModel::Source src = model->source(at);
+    const auto ds = m_doc->dataset(src.name);
+    if (const auto* e = dynamic_cast<const DatasetExpression*>(ds.get())) {
+        DatasetExpression::Parts parts = e->parts();
+        if (const QString* part = expressionPart(parts, src.column)) {
+            m_formula->setText(QLatin1Char('=') + *part);
+            m_formula->setReadOnly(false);
+        }
+        return;
+    }
+    const QVariant v = at.data(Qt::EditRole);
+    m_formula->setText(!v.isValid()                             ? QString()
+                       : v.metaType().id() == QMetaType::Double ? pyReprFloat(v.toDouble())
+                                                                : v.toString());
+    m_formula->setReadOnly(!(model->flags(at) & Qt::ItemIsEditable));
+}
+
+void DataEditor::commitFormula() {
+    auto* model = dynamic_cast<DataTableModel*>(m_table->model());
+    const QModelIndex at = m_table->currentIndex();
+    if (!model || !at.isValid() || m_formula->isReadOnly())
+        return;
+    const QString text = m_formula->text();
+    const DataTableModel::Source src = model->source(at);
+    const auto ds = m_doc->dataset(src.name);
+    if (const auto* e = dynamic_cast<const DatasetExpression*>(ds.get())) {
+        // a new expression, evaluated as any expression dataset is (the
+        // document's trust decides)
+        DatasetExpression::Parts parts = e->parts();
+        QString* part = expressionPart(parts, src.column);
+        if (!part || !text.startsWith(QLatin1Char('=')))
+            return updateFormula();
+        *part = text.mid(1).trimmed();
+        if (src.column == 0 && part->isEmpty())
+            return updateFormula();
+        try {
+            apply(std::make_unique<OperationDatasetEdit>(
+                src.name, std::make_shared<DatasetExpression>(parts, e->parametric()),
+                tr("edit expression")));
+        } catch (const Error& err) {
+            QMessageBox::warning(this, tr("Feusz"), err.message());
+        }
+        return;
+    }
+    if (!model->setData(at, text, Qt::EditRole)) {
+        emit message(tr("'%1' is not a value for this cell.").arg(text));
+        updateFormula();
+    }
+}
+
+QList<int> DataEditor::selectedRows() const {
+    // the rows of the selected cells, or the current cell's
+    QList<int> rows;
+    for (const QModelIndex& i : m_table->selectionModel()->selectedIndexes())
+        if (!rows.contains(i.row()))
+            rows << i.row();
+    if (rows.isEmpty() && m_table->currentIndex().isValid())
+        rows << m_table->currentIndex().row();
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
 void DataEditor::deleteRow() {
-    if (QAbstractItemModel* model = m_table->model())
-        model->removeRows(m_table->currentIndex().row(), 1);
+    // Veusz slotDeleteRow(), for the rows selected (Feusz: #186): each
+    // run of rows from the bottom, one undo step
+    QAbstractItemModel* model = m_table->model();
+    const QList<int> rows = selectedRows();
+    if (!model || rows.isEmpty())
+        return;
+    m_doc->beginBatch(tr("delete rows"));
+    for (qsizetype i = rows.size() - 1; i >= 0;) {
+        qsizetype j = i;
+        while (j > 0 && rows[j - 1] == rows[j] - 1)
+            --j;
+        model->removeRows(rows[j], int(i - j + 1));
+        i = j - 1;
+    }
+    m_doc->endBatch();
 }
 
 void DataEditor::insertRow() {
-    if (QAbstractItemModel* model = m_table->model())
-        model->insertRows(m_table->currentIndex().row(), 1);
+    // Veusz slotInsertRow(): as many rows as are selected, above them
+    QAbstractItemModel* model = m_table->model();
+    const QList<int> rows = selectedRows();
+    if (model && !rows.isEmpty())
+        model->insertRows(rows.front(), int(rows.size()));
+}
+
+std::map<int, std::vector<int>> DataEditor::selectedColumns() const {
+    // the selected rows of each column, in order; the current cell if
+    // nothing is selected
+    std::map<int, std::vector<int>> out;
+    QModelIndexList cells = m_table->selectionModel()->selectedIndexes();
+    if (cells.isEmpty() && m_table->currentIndex().isValid())
+        cells << m_table->currentIndex();
+    for (const QModelIndex& i : cells)
+        out[i.column()].push_back(i.row());
+    for (auto& [column, rows] : out)
+        std::sort(rows.begin(), rows.end());
+    return out;
+}
+
+void DataEditor::editCells(const QString& description,
+                           const std::function<int(DataTableModel&)>& edit) {
+    // (one undo step; tells how many cells refused their value)
+    auto* model = dynamic_cast<DataTableModel*>(m_table->model());
+    if (!model)
+        return;
+    m_doc->beginBatch(description);
+    const int refused = edit(*model);
+    m_doc->endBatch();
+    if (refused)
+        emit message(
+            tr("%n cell(s) could not be changed (read only, or not a number).", nullptr, refused));
+}
+
+void DataEditor::fillSelection(const QString& text) {
+    // Feusz (dataset_editor.md §6.2): Ctrl+Enter, what was typed in every
+    // selected cell (and the current one)
+    auto columns = selectedColumns();
+    if (const QModelIndex cur = m_table->currentIndex(); cur.isValid()) {
+        auto& rows = columns[cur.column()];
+        if (std::find(rows.begin(), rows.end(), cur.row()) == rows.end())
+            rows.push_back(cur.row());
+    }
+    editCells(tr("fill cells"), [&](DataTableModel& model) {
+        int refused = 0;
+        for (const auto& [column, rows] : columns)
+            for (int row : rows)
+                refused += !model.setCell(row, column, text);
+        return refused;
+    });
+}
+
+void DataEditor::clearCells() {
+    // Feusz (dataset_editor.md §6.2, Veusz #186): Del empties the cells:
+    // numbers and dates become NaN, text empty (the rows stay)
+    const auto columns = selectedColumns();
+    editCells(tr("clear cells"), [&](DataTableModel& model) {
+        int refused = 0;
+        for (const auto& [column, rows] : columns)
+            for (int row : rows) {
+                const QVariant v = model.index(row, column).data(Qt::EditRole);
+                if (!v.isValid())
+                    continue; // (no value there)
+                const QVariant blank = v.metaType().id() == QMetaType::Double
+                                           ? QVariant(std::nan(""))
+                                           : QVariant(QString());
+                refused += !model.setCell(row, column, blank);
+            }
+        return refused;
+    });
+}
+
+namespace {
+
+// a cell without a value: NaN, an empty text, or past the end
+bool blankCell(const QVariant& v) {
+    if (!v.isValid())
+        return true;
+    if (v.metaType().id() == QMetaType::Double)
+        return std::isnan(v.toDouble());
+    return v.toString().isEmpty();
+}
+
+} // namespace
+
+void DataEditor::fillDown() {
+    // Feusz (dataset_editor.md §6.2, E10): Ctrl+D, as in spreadsheets: the
+    // top selected cell's value down the selection, or the value above a
+    // single cell
+    const auto columns = selectedColumns();
+    editCells(tr("fill down"), [&](DataTableModel& model) {
+        int refused = 0;
+        for (const auto& [column, rows] : columns) {
+            const int from = rows.size() == 1 ? rows.front() - 1 : rows.front();
+            if (from < 0)
+                continue;
+            const QVariant v = model.index(from, column).data(Qt::EditRole);
+            if (!v.isValid())
+                continue;
+            for (int row : rows)
+                if (row != from)
+                    refused += !model.setCell(row, column, v);
+        }
+        return refused;
+    });
+}
+
+void DataEditor::fillSeries() {
+    // Feusz (dataset_editor.md §6.2): numbers down the selection from the
+    // first, in steps of the difference of the first two (or 1)
+    const auto columns = selectedColumns();
+    editCells(tr("fill series"), [&](DataTableModel& model) {
+        int refused = 0;
+        for (const auto& [column, rows] : columns) {
+            const QVariant first = model.index(rows.front(), column).data(Qt::EditRole);
+            if (first.metaType().id() != QMetaType::Double || std::isnan(first.toDouble()))
+                continue;
+            const double v0 = first.toDouble();
+            double step = 1;
+            if (rows.size() > 2) {
+                const QVariant second = model.index(rows[1], column).data(Qt::EditRole);
+                if (second.metaType().id() == QMetaType::Double &&
+                    std::isfinite(second.toDouble()) && second.toDouble() != v0)
+                    step = second.toDouble() - v0;
+            }
+            for (size_t i = 1; i < rows.size(); ++i)
+                refused += !model.setCell(rows[i], column, v0 + double(i) * step);
+        }
+        return refused;
+    });
+}
+
+void DataEditor::fillBlanks() {
+    // Feusz (dataset_editor.md §6.2): each empty cell (NaN or no text) in
+    // the selection given the value above it; cells past a dataset's end
+    // are left
+    const auto columns = selectedColumns();
+    editCells(tr("fill blanks"), [&](DataTableModel& model) {
+        int refused = 0;
+        for (const auto& [column, rows] : columns) {
+            QVariant above;
+            if (rows.front() > 0)
+                above = model.index(rows.front() - 1, column).data(Qt::EditRole);
+            for (int row : rows) {
+                const QVariant v = model.index(row, column).data(Qt::EditRole);
+                if (!v.isValid())
+                    continue;
+                if (blankCell(v)) {
+                    if (!blankCell(above))
+                        refused += !model.setCell(row, column, above);
+                } else {
+                    above = v;
+                }
+            }
+        }
+        return refused;
+    });
 }
 
 } // namespace feusz::app

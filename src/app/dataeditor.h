@@ -10,8 +10,12 @@
 
 #include <QWidget>
 
+#include <functional>
+#include <map>
 #include <memory>
+#include <vector>
 
+class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QTableView;
@@ -24,6 +28,7 @@ class Operation;
 namespace feusz::app {
 
 class DataBrowser;
+class DataTableModel;
 
 class DataEditor : public QWidget {
     Q_OBJECT
@@ -43,6 +48,9 @@ public:
     DataBrowser* browser() const { return m_browser; }
     QTableView* table() const { return m_table; }
     QPlainTextEdit* linkedInfo() const { return m_linked; }
+    // Feusz (dataset_editor.md §6.2): the current cell's value with all
+    // its digits, or the expression of a column made by one
+    QLineEdit* formulaBar() const { return m_formula; }
     // the panel of what the datasets are, with the buttons (laid out
     // below the table until it is put elsewhere)
     QWidget* panel() const { return m_panel; }
@@ -55,6 +63,8 @@ signals:
     // the Edit button: dataset `name` to re-edit in the dialog that made
     // it (Veusz slotDatasetEdit)
     void editRequested(const QString& name);
+    // something to tell the user in passing (the status bar)
+    void message(const QString& message);
 
 private:
     void datasetsSelected(const QStringList& names);
@@ -71,14 +81,28 @@ private:
     // current cell, adding rows as needed; one value fills the selection.
     // One undo step.
     void pasteCells();
+    // Veusz slotDeleteRow(), slotInsertRow(), for the selected rows
     void deleteRow();
     void insertRow();
+    QList<int> selectedRows() const;
+    // Feusz (dataset_editor.md §6.2): editing the selected cells, each an
+    // undo step
+    std::map<int, std::vector<int>> selectedColumns() const;
+    void editCells(const QString& description, const std::function<int(DataTableModel&)>& edit);
+    void fillSelection(const QString& text);
+    void clearCells();
+    void fillDown();
+    void fillSeries();
+    void fillBlanks();
+    void updateFormula();
+    void commitFormula();
     void apply(std::unique_ptr<Operation> op);
 
     Document* m_doc;
     DataBrowser* m_browser;
     QTableView* m_table;
     QPlainTextEdit* m_linked;
+    QLineEdit* m_formula;
     QWidget* m_panel;
     QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
     QStringList m_names; // shown in the table

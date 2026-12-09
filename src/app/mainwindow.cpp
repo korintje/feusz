@@ -504,6 +504,8 @@ void MainWindow::createDocks() {
     connect(m_dataEditor, &DataEditor::importRequested, this, &MainWindow::showImportDialog);
     connect(m_dataEditor, &DataEditor::createRequested, this, [this] { showDataCreateDialog(); });
     connect(m_dataEditor, &DataEditor::editRequested, this, &MainWindow::recreateDataset);
+    connect(m_dataEditor, &DataEditor::message, this,
+            [this](const QString& msg) { statusBar()->showMessage(msg, 8000); });
     m_modes->addWidget(m_dataEditor);
     auto* datasetDock = new QDockWidget(tr("Dataset"), this);
     datasetDock->setObjectName(QStringLiteral("DatasetDock"));
