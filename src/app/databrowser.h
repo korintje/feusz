@@ -61,9 +61,18 @@ public:
     // dataset `name` could be used in (their paths, the style sheet's left
     // out)
     QStringList useAsPaths(const QString& name) const;
+    // Feusz (dataset_editor.md E9, E11): dataset `from` renamed `to`.
+    // If anything refers to `from`, asks whether to change it too; tells
+    // (message()) how many references to `to` now find the dataset.
+    // Returns whether it was renamed.
+    bool renameDataset(const QString& from, const QString& to);
+    // the selected dataset's name edited in its row (F2)
+    void editName();
 
 signals:
     void errorMessage(const QString& message);
+    // something to tell the user in passing (the status bar)
+    void message(const QString& message);
     // The selected datasets changed (not emitted while the list is
     // rebuilt after a change to the document, unless the selection did)
     void selectedChanged(const QStringList& names);

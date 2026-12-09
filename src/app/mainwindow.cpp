@@ -451,6 +451,8 @@ void MainWindow::createDocks() {
     dataDock->setWidget(m_data);
     addDockWidget(Qt::RightDockWidgetArea, dataDock);
     connect(m_data, &DataBrowser::errorMessage, this, &MainWindow::showError);
+    connect(m_data, &DataBrowser::message, this,
+            [this](const QString& msg) { statusBar()->showMessage(msg, 8000); });
     connect(m_data, &DataBrowser::editRequested, this, &MainWindow::recreateDataset);
     connect(m_data, &DataBrowser::reloadRequested, this, [this](const QStringList& files) {
         // Veusz ReloadData(filenames=...)
