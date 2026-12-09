@@ -477,22 +477,20 @@ QVariant Setting::fromUIText(const QString& text) const {
         return normalize(QVariant::fromValue(PyTuple{out}));
     }
     if (cls == QLatin1String("DatasetExtended")) {
-        // a list of numbers, otherwise a dataset name or expression
-        const QStringList parts = splitList(text);
+        // Veusz setting.py DatasetExtended.fromUIText(): a list of numbers
+        // (one number too, so typed positions stay draggable), otherwise
+        // a dataset name or expression
+        if (sp.dimensions > 1)
+            return normalize(text.trimmed());
         QVariantList nums;
-        bool allNumbers = !parts.isEmpty();
-        for (const QString& p : parts) {
+        for (const QString& p : splitList(text)) {
             bool ok = false;
             const double f = p.toDouble(&ok);
-            if (!ok) {
-                allNumbers = false;
-                break;
-            }
+            if (!ok)
+                return normalize(text.trimmed());
             nums << f;
         }
-        if (allNumbers && parts.size() > 1)
-            return normalize(QVariant::fromValue(PyTuple{nums}));
-        return normalize(text.trimmed());
+        return normalize(nums);
     }
     if (cls == QLatin1String("FloatDict"))
         throw Error(QStringLiteral("Setting '%1' cannot be edited as text yet").arg(sp.name));

@@ -219,6 +219,17 @@ private slots:
         QCOMPARE(mn->fromUIText(QStringLiteral("1e-3")).toDouble(), 1e-3);
         QVERIFY_THROWS_EXCEPTION(Error, mn->fromUIText(QStringLiteral("abc")));
 
+        // Veusz DatasetExtended.fromUIText(): numbers make a list, even one
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r")}});
+        Widget* r = doc.resolveWidget(nullptr, QStringLiteral("/page1/r"));
+        Setting* xPos = r->settings().setting(QStringLiteral("xPos"));
+        QCOMPARE(xPos->fromUIText(QStringLiteral(" 0.3 ")), QVariant(QVariantList{0.3}));
+        QCOMPARE(xPos->fromUIText(QStringLiteral("0.1, 0.2 0.3")),
+                 QVariant(QVariantList{0.1, 0.2, 0.3}));
+        QCOMPARE(xPos->fromUIText(QStringLiteral("x+1")), QVariant(QStringLiteral("x+1")));
+        QCOMPARE(xPos->fromUIText(QStringLiteral("0.1, x")), QVariant(QStringLiteral("0.1, x")));
+
         // uiFloatToString follows Veusz ui_floattostring
         QCOMPARE(uiFloatToString(0.5), QStringLiteral("0.5"));
         QCOMPARE(uiFloatToString(12345.0), QStringLiteral("12345"));
