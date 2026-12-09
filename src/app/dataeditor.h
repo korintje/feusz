@@ -144,6 +144,7 @@ private:
     void fillDown();
     void fillSeries();
     void fillBlanks();
+    void extendSelection(int toRow);
     void updateFormula();
     void commitFormula();
     void applyRowFilter();
