@@ -18,6 +18,7 @@
 #include <QString>
 
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace feusz {
@@ -57,6 +58,10 @@ QString renameDatasetInExpression(const QString& expr, const QString& from, cons
 // rename to it (by default, to a plain identifier).
 std::vector<DatasetReference> datasetReferences(const Document& doc, const QString& name,
                                                 const QString& newName = {});
+
+// The datasets of `doc` that something refers to: those for which
+// datasetReferences() is not empty, found in one walk of the document
+std::set<QString> referencedDatasets(const Document& doc);
 
 // Why a rename of dataset `name` would be lost when the document is
 // opened again (its saved form makes the old name), or empty

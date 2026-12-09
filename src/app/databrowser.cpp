@@ -30,6 +30,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTreeWidget>
@@ -38,6 +40,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 
 namespace feusz::app {
 
@@ -64,6 +67,125 @@ QString sizeText(const Dataset& ds) {
         return dims.join(QStringLiteral("×"));
     }
     return QString::number(ds.size());
+}
+
+// Feusz (dataset_editor.md §5, E4): a dataset's icon, its kind drawn in
+// `ink`, with one mark at the bottom right (the first of: cannot be
+// computed, linked to a file, derived, has errors)
+void paintDatasetIcon(QPainter& p, const DatasetAppearance& a, const QColor& ink) {
+    using Kind = DatasetAppearance::Kind;
+    p.setRenderHint(QPainter::Antialiasing);
+    QPen pen(ink, 1.2);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+    auto text = [&](const QRectF& r, const QString& t, qreal px, bool bold = false) {
+        QFont f = QGuiApplication::font();
+        f.setPixelSize(int(px));
+        f.setBold(bold);
+        p.setFont(f);
+        p.drawText(r, Qt::AlignCenter, t);
+    };
+    switch (a.kind) {
+    case Kind::Numeric:
+        text(QRectF(0, 0, 16, 12), QStringLiteral("123"), 8, true);
+        break;
+    case Kind::Text:
+        text(QRectF(0, 0, 16, 12), QStringLiteral("Aa"), 10, true);
+        break;
+    case Kind::Date:
+        p.drawRect(QRectF(1.5, 2.5, 11, 10));
+        p.drawLine(QPointF(1.5, 5.5), QPointF(12.5, 5.5));
+        p.drawLine(QPointF(4.5, 1), QPointF(4.5, 3.5));
+        p.drawLine(QPointF(9.5, 1), QPointF(9.5, 3.5));
+        break;
+    case Kind::Grid:
+        p.drawRect(QRectF(1.5, 1.5, 11, 11));
+        for (qreal v : {5.17, 8.83}) {
+            p.drawLine(QPointF(v, 1.5), QPointF(v, 12.5));
+            p.drawLine(QPointF(1.5, v), QPointF(12.5, v));
+        }
+        break;
+    case Kind::ND: {
+        // a cube
+        const QPointF f0(1.5, 5), f1(9, 5), f2(9, 12.5), f3(1.5, 12.5);
+        const QPointF d(3.5, -3.5);
+        p.drawPolygon(QPolygonF({f0, f1, f2, f3}));
+        p.drawPolyline(QPolygonF({f0, f0 + d, f1 + d, f2 + d, f2}));
+        p.drawLine(f1, f1 + d);
+        break;
+    }
+    }
+    // the mark, on a disc of the background so it reads over the kind
+    const QRectF mark(8, 8, 8, 8);
+    if (!(a.broken || a.linked || a.derived || a.errors))
+        return;
+    p.setPen(Qt::NoPen);
+    p.setBrush(QGuiApplication::palette().color(QPalette::Base));
+    p.drawEllipse(mark);
+    p.setBrush(Qt::NoBrush);
+    if (a.broken) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0xe0, 0x9b, 0x00));
+        p.drawPolygon(QPolygonF({QPointF(12, 8.5), QPointF(15.8, 15.5), QPointF(8.2, 15.5)}));
+        p.setPen(QPen(Qt::black, 1.2));
+        p.drawLine(QPointF(12, 10.8), QPointF(12, 13.2));
+        p.drawPoint(QPointF(12, 14.6));
+    } else if (a.linked) {
+        p.setPen(QPen(ink, 1.1));
+        p.drawRoundedRect(QRectF(8.5, 11, 4.2, 2.6), 1.3, 1.3);
+        p.drawRoundedRect(QRectF(11.3, 11, 4.2, 2.6), 1.3, 1.3);
+    } else {
+        p.setPen(ink);
+        text(mark, a.derived ? QStringLiteral("ƒ") : QStringLiteral("±"), 9, true);
+    }
+}
+
+QIcon datasetIcon(const DatasetAppearance& a, const QColor& ink) {
+    static QHash<QString, QIcon> cache;
+    const QString key = QStringLiteral("%1 %2%3%4%5 %6")
+                            .arg(int(a.kind))
+                            .arg(a.broken)
+                            .arg(a.linked)
+                            .arg(a.derived)
+                            .arg(a.errors)
+                            .arg(ink.rgba());
+    if (const auto it = cache.constFind(key); it != cache.constEnd())
+        return *it;
+    QIcon icon;
+    for (int scale : {1, 2}) {
+        QPixmap pm(16 * scale, 16 * scale);
+        pm.setDevicePixelRatio(scale);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        paintDatasetIcon(p, a, ink);
+        p.end();
+        icon.addPixmap(pm);
+    }
+    cache.insert(key, icon);
+    return icon;
+}
+
+// the tip of a dataset's name: what its icon shows
+QString appearanceTip(const Document& doc, const QString& name, const DatasetAppearance& a) {
+    using Kind = DatasetAppearance::Kind;
+    static const char* const kinds[] = {
+        QT_TRANSLATE_NOOP("feusz::app::DataBrowser", "Numbers"),
+        QT_TRANSLATE_NOOP("feusz::app::DataBrowser", "Text"),
+        QT_TRANSLATE_NOOP("feusz::app::DataBrowser", "Dates and times"),
+        QT_TRANSLATE_NOOP("feusz::app::DataBrowser", "2D grid"),
+        QT_TRANSLATE_NOOP("feusz::app::DataBrowser", "n-dimensional")};
+    QStringList lines{name, DataBrowser::tr(kinds[int(a.kind)])};
+    if (a.kind == Kind::Numeric && a.errors)
+        lines.last() += DataBrowser::tr(", with errors");
+    if (a.linked)
+        lines << datasetLinkedInformation(doc, name);
+    else if (a.derived)
+        lines << DataBrowser::tr("Derived (read only)");
+    if (a.broken)
+        lines << doc.evaluationLog(name);
+    if (!a.used)
+        lines << DataBrowser::tr("Not used");
+    return lines.join(QLatin1Char('\n'));
 }
 
 } // namespace
@@ -313,6 +435,8 @@ void DataBrowser::rebuild() {
         return g;
     };
     const QString filter = m_filter->text();
+    const QBrush dim(m_view->palette().color(QPalette::Disabled, QPalette::Text));
+    const std::set<QString> used = referencedDatasets(*m_doc);
     for (const auto& [name, entry] : m_doc->datasets()) {
         const Dataset& ds = *entry.dataset;
         const QString size = sizeText(*m_doc->evaluated(name));
@@ -327,6 +451,7 @@ void DataBrowser::rebuild() {
             if (!keep)
                 continue;
         }
+        const DatasetAppearance look = datasetAppearance(*m_doc, name, &used);
         QList<QTreeWidgetItem*> parents;
         if (m_grouping == QLatin1String("filename"))
             parents << groupItem(file, file);
@@ -347,7 +472,13 @@ void DataBrowser::rebuild() {
             item->setText(Name, name);
             item->setText(Dims, ds.dimensions() < 0 ? tr("nD") : QString::number(ds.dimensions()));
             item->setText(Type, ds.dataType());
-            item->setText(Size, sizeText(*m_doc->evaluated(name)));
+            item->setText(Size, size);
+            // (dataset_editor.md §5: the size quiet, datasets not used dimmed)
+            item->setIcon(Name, datasetIcon(look, m_view->palette().color(QPalette::Text)));
+            item->setToolTip(Name, appearanceTip(*m_doc, name, look));
+            item->setForeground(Size, dim);
+            if (!look.used)
+                item->setForeground(Name, dim);
             item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
             item->setSelected(selected.contains(name));
             if (!m_checkable)

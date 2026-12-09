@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/datasetedit.h"
 
+#include "core/datasetrename.h"
 #include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -109,6 +110,34 @@ bool datasetCanUnlink(const DatasetEntry& entry) {
     if (dynamic_cast<const DatasetHistoBins*>(ds) || dynamic_cast<const DatasetHistoValues*>(ds))
         return false;
     return dynamic_cast<const DerivedDataset*>(ds) || dynamic_cast<const DatasetRange*>(ds);
+}
+
+DatasetAppearance datasetAppearance(const Document& doc, const QString& name,
+                                    const std::set<QString>* used) {
+    DatasetAppearance a;
+    const auto it = doc.datasets().find(name);
+    if (it == doc.datasets().end())
+        return a;
+    const DatasetEntry& e = it->second;
+    // (a derived dataset knows its kind before it is computed)
+    const Dataset& ds = *e.dataset;
+    using Kind = DatasetAppearance::Kind;
+    if (ds.dimensions() == 2)
+        a.kind = Kind::Grid;
+    else if (ds.dimensions() != 1)
+        a.kind = Kind::ND;
+    else if (ds.dataType() == QLatin1String("text"))
+        a.kind = Kind::Text;
+    else if (ds.dataType() == QLatin1String("date"))
+        a.kind = Kind::Date;
+    a.linked = e.link != nullptr;
+    a.derived = dynamic_cast<const DerivedDataset*>(&ds) || dynamic_cast<const DatasetRange*>(&ds);
+    if (dynamic_cast<const DerivedDataset*>(&ds))
+        a.broken = !doc.evaluationLog(name).isEmpty();
+    if (const auto* d1 = dynamic_cast<const Dataset1D*>(doc.evaluated(name).get()))
+        a.errors = d1->serr() || d1->nerr() || d1->perr();
+    a.used = used ? used->count(name) > 0 : !datasetReferences(doc, name).empty();
+    return a;
 }
 
 QString datasetLinkedInformation(const Document& doc, const QString& name) {

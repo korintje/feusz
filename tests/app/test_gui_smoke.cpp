@@ -3886,6 +3886,29 @@ private slots:
             return out.join(u' ');
         };
         QCOMPARE(tree(), QStringLiteral("a e p q"));
+        // (dataset_editor.md §5) icons; nothing uses these, so all dimmed
+        // until a plot does
+        const QColor dim = view->palette().color(QPalette::Disabled, QPalette::Text);
+        for (QTreeWidgetItem* item : browser->datasetItems()) {
+            QVERIFY(!item->icon(0).isNull());
+            QCOMPARE(item->foreground(0).color(), dim);
+        }
+        QVERIFY(view->topLevelItem(2)->toolTip(0).contains(QStringLiteral("Linked file")));
+        QVERIFY(view->topLevelItem(1)->toolTip(0).contains(QStringLiteral("Derived")));
+        ci.Add(QStringLiteral("page"));
+        ci.To(QStringLiteral("page1"));
+        ci.Add(QStringLiteral("graph"));
+        ci.To(QStringLiteral("graph1"));
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("xData"), QStringLiteral("a")},
+                                      {QStringLiteral("yData"), QStringLiteral("p")}});
+        QVERIFY(view->topLevelItem(0)->foreground(0).color() != dim);
+        QCOMPARE(view->topLevelItem(1)->foreground(0).color(), dim);
+        QVERIFY(view->topLevelItem(2)->foreground(0).color() != dim);
+        QVERIFY(!view->topLevelItem(2)->toolTip(0).contains(QStringLiteral("Not used")));
+        w.document()->undo();
+        w.document()->undo();
+        w.document()->undo();
+        QCOMPARE(view->topLevelItem(0)->foreground(0).color(), dim);
         browser->setGrouping(QStringLiteral("filename"));
         QCOMPARE(tree(), QStringLiteral("/:a,e d.dat:p,q"));
         browser->setGrouping(QStringLiteral("type"));

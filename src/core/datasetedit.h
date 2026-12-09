@@ -14,6 +14,7 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 
 namespace feusz {
 
@@ -28,6 +29,22 @@ bool datasetCanUnlink(const DatasetEntry& entry);
 // Veusz linkedInformation(): what dataset `name` is linked to, for the
 // user, e.g. "Linked file: data.csv" or "Linked file: None"
 QString datasetLinkedInformation(const Document& doc, const QString& name);
+
+// Feusz (dataset_editor.md §5): what the Data pane shows of dataset
+// `name`: its kind (the icon) and the marks on it
+struct DatasetAppearance {
+    enum class Kind { Numeric, Text, Date, Grid, ND };
+    Kind kind = Kind::Numeric;
+    bool linked = false;  // read from a file it stays linked to
+    bool derived = false; // made by an expression, range, histogram, filter or plugin
+    bool errors = false;  // 1D numbers with error bars
+    bool broken = false;  // derived, and it could not be computed
+    bool used = false;    // something refers to it (datasetReferences())
+};
+// (a default DatasetAppearance if there is no such dataset). `used`:
+// referencedDatasets(doc), if known (to show many datasets)
+DatasetAppearance datasetAppearance(const Document& doc, const QString& name,
+                                    const std::set<QString>* used = nullptr);
 
 // Veusz returnCopy(): the values of dataset `name` as a plain dataset.
 // nullptr if there is no such dataset.

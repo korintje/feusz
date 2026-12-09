@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 
 namespace feusz {
 
@@ -358,6 +359,36 @@ std::vector<DatasetReference> datasetReferences(const Document& doc, const QStri
             break;
         }
     return out;
+}
+
+std::set<QString> referencedDatasets(const Document& doc) {
+    // (datasetReferences() for each dataset, walking the document once)
+    std::set<QString> used;
+    std::vector<QString> names;
+    for (const auto& [name, entry] : doc.datasets())
+        names.push_back(name);
+    auto check = [&](const std::function<bool(const QString&)>& refersTo) {
+        for (const QString& n : names)
+            if (!used.count(n) && refersTo(n))
+                used.insert(n);
+    };
+    forEachDatasetSetting(doc, [&](const Setting& s, const Setting& owner) {
+        const QVariant v = owner.value();
+        check([&](const QString& n) { return settingNames(s.spec().cls, v, n); });
+    });
+    for (const auto& [other, entry] : doc.datasets()) {
+        const Dataset& ds = *entry.dataset;
+        const DerivedTexts t = derivedTexts(ds);
+        for (size_t i = 0; i < t.texts.size(); ++i)
+            check([&](const QString& n) { return namesDataset(t.texts[i].second, n, t.whole[i]); });
+        if (const auto* f = dynamic_cast<const DatasetFiltered*>(&ds))
+            used.insert(f->input());
+        if (const auto* p = dynamic_cast<const DatasetPluginOutput*>(&ds); p && p->index() == 0)
+            check([&](const QString& n) { return variantNames(QVariant(p->call().fields), n); });
+    }
+    for (const QString& st : doc.preservedStatements())
+        check([&](const QString& n) { return st.contains(n); });
+    return used;
 }
 
 QString datasetRenameCaveat(const Document& doc, const QString& name) {

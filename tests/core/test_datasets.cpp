@@ -384,6 +384,57 @@ private slots:
         QVERIFY(!datasetEditable(*entry("hb").dataset));
     }
 
+    // Feusz (dataset_editor.md §5): the kind and marks the Data pane shows
+    void datasetAppearances() {
+        using Kind = DatasetAppearance::Kind;
+        QTemporaryDir tmp;
+        const QString dat = tmp.filePath(QStringLiteral("a.dat"));
+        {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 0.1\n2 0.2\n");
+        }
+        Document doc;
+        CommandInterface ci(doc);
+        ci.ImportFile(dat, QStringLiteral("x,+-"), false, true);
+        ci.SetData(QStringLiteral("y"), QVariantList{1.0, 2.0});
+        ci.SetDataText(QStringLiteral("t"), QStringList{QStringLiteral("a")});
+        ci.SetDataRange(QStringLiteral("r"), 3, QVariant::fromValue(PyTuple{{0.0, 1.0}}), {}, {},
+                        {}, true);
+        ci.ImportString2D(QStringLiteral("z"), QStringLiteral("1 2\n3 4\n"));
+        ci.SetDataExpression(QStringLiteral("bad"), QStringLiteral("nosuch+1"), {}, {}, {}, true);
+        ci.Add(QStringLiteral("page"));
+        ci.To(QStringLiteral("page1"));
+        ci.Add(QStringLiteral("graph"));
+        ci.To(QStringLiteral("graph1"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Set(QStringLiteral("/page1/graph1/xy1/yData"), QStringLiteral("y*2"));
+
+        const auto look = [&](const char* n) { return datasetAppearance(doc, QLatin1String(n)); };
+        QVERIFY(look("x").linked);
+        QVERIFY(look("x").errors);
+        QVERIFY(!look("x").derived);
+        QVERIFY(look("x").used); // (the xy's default xData)
+        QCOMPARE(look("x").kind, Kind::Numeric);
+        QVERIFY(look("y").used); // (in an expression)
+        QVERIFY(!look("y").errors && !look("y").linked);
+        QCOMPARE(look("t").kind, Kind::Text);
+        QVERIFY(!look("t").used);
+        QVERIFY(look("r").derived);
+        QVERIFY(!look("r").broken);
+        QCOMPARE(look("z").kind, Kind::Grid);
+        QVERIFY(look("bad").derived);
+        QVERIFY(look("bad").broken);
+        QVERIFY(!look("nothere").used);
+        // one walk finds the same as datasetReferences() for each
+        const std::set<QString> used = referencedDatasets(doc);
+        for (const auto& [name, entry] : doc.datasets()) {
+            QCOMPARE(used.count(name) > 0, !datasetReferences(doc, name).empty());
+            QCOMPARE(datasetAppearance(doc, name, &used).used,
+                     look(name.toUtf8().constData()).used);
+        }
+    }
+
     // ImportFileND as Veusz' import dialog makes it: reshaped, read with
     // the encoding, both saved in the link; the command ignores them
     void importNDShape() {
