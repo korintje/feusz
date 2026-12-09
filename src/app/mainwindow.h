@@ -242,6 +242,8 @@ private:
     QAction* m_modeData = nullptr;
     QLabel* m_zoomLabel = nullptr;
     QLabel* m_axisValuesLabel = nullptr;
+    // Feusz (dataset_editor.md §6.3): the selected cells' sum, ... in the Data mode
+    QLabel* m_summaryLabel = nullptr;
     QLabel* m_pageLabel = nullptr;
     // Veusz pickerlabel: the point the data picker read, shown in Pick mode
     QLabel* m_pickerLabel = nullptr;

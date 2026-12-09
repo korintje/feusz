@@ -506,6 +506,12 @@ void MainWindow::createDocks() {
     connect(m_dataEditor, &DataEditor::editRequested, this, &MainWindow::recreateDataset);
     connect(m_dataEditor, &DataEditor::message, this,
             [this](const QString& msg) { statusBar()->showMessage(msg, 8000); });
+    connect(m_dataEditor, &DataEditor::summaryChanged, this, [this](const QString& summary) {
+        if (!m_summaryLabel)
+            return;
+        m_summaryLabel->setText(summary);
+        m_summaryLabel->setVisible(m_dataMode && !summary.isEmpty());
+    });
     m_modes->addWidget(m_dataEditor);
     auto* datasetDock = new QDockWidget(tr("Dataset"), this);
     datasetDock->setObjectName(QStringLiteral("DatasetDock"));
@@ -869,6 +875,11 @@ void MainWindow::createActions() {
     m_pickerLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     statusBar()->addPermanentWidget(m_pickerLabel);
     m_pickerLabel->hide();
+    m_summaryLabel = new QLabel(this);
+    m_summaryLabel->setObjectName(QStringLiteral("SelectionSummary"));
+    m_summaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    statusBar()->addPermanentWidget(m_summaryLabel);
+    m_summaryLabel->hide();
     // Veusz axisvalueslabel and pagelabel
     m_axisValuesLabel = new QLabel(tr("No position"), this);
     m_axisValuesLabel->setObjectName(QStringLiteral("AxisValuesLabel"));
@@ -1589,6 +1600,8 @@ void MainWindow::setDataMode(bool toData) {
             d->show(); // (it chooses what the editor shows)
     if (m_modes)
         m_modes->setCurrentWidget(toData ? static_cast<QWidget*>(m_dataEditor) : m_pageScroll);
+    if (m_summaryLabel)
+        m_summaryLabel->setVisible(toData && !m_summaryLabel->text().isEmpty());
     for (QAction* a : {m_modePlot, m_modeData})
         if (a)
             a->setChecked((a == m_modeData) == toData);
