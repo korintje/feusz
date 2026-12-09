@@ -4,6 +4,7 @@
 #include "core/clipboard.h"
 #include "core/dataset.h"
 #include "core/datasetedit.h"
+#include "core/datasetrename.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/linkedfile.h"
@@ -27,6 +28,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -146,6 +148,17 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
     del->setShortcutContext(Qt::WidgetShortcut);
     connect(del, &QAction::triggered, this, &DataBrowser::deleteSelected);
     m_view->addAction(del);
+    if (!checkable) {
+        // Feusz (dataset_editor.md E9): F2 renames, in the row
+        m_view->setEditTriggers(QAbstractItemView::EditKeyPressed);
+        auto* rename = new QAction(tr("&Rename"), m_view);
+        rename->setShortcut(QKeySequence(Qt::Key_F2));
+        rename->setShortcutContext(Qt::WidgetShortcut);
+        connect(rename, &QAction::triggered, this, &DataBrowser::editName);
+        m_view->addAction(rename);
+    } else {
+        m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    }
     if (checkable) {
         m_view->setContextMenuPolicy(Qt::ActionsContextMenu);
     } else {
@@ -167,7 +180,20 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
     connect(m_doc, &Document::changed, this, &DataBrowser::rebuild);
     connect(m_view, &QTreeWidget::itemSelectionChanged, this, &DataBrowser::emitSelected);
     connect(m_view, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
-        if (!m_checkable || column != Name || item->data(Name, kNameRole).toString().isEmpty())
+        const QString was = item->data(Name, kNameRole).toString();
+        if (!m_checkable && column == Name && !was.isEmpty() && item->text(Name) != was) {
+            // (after the editor is done: renaming rebuilds the list)
+            const QString to = item->text(Name);
+            QMetaObject::invokeMethod(
+                this,
+                [this, was, to] {
+                    if (!renameDataset(was, to))
+                        rebuild(); // (the old name back)
+                },
+                Qt::QueuedConnection);
+            return;
+        }
+        if (!m_checkable || column != Name || was.isEmpty())
             return;
         const QString name = item->text(Name);
         m_checked.removeAll(name);
@@ -319,6 +345,8 @@ void DataBrowser::rebuild() {
             item->setText(Size, sizeText(*m_doc->evaluated(name)));
             item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
             item->setSelected(selected.contains(name));
+            if (!m_checkable)
+                item->setFlags(item->flags() | Qt::ItemIsEditable);
             if (m_checkable)
                 item->setCheckState(Name, m_checked.contains(name) ? Qt::Checked : Qt::Unchecked);
         }
@@ -408,6 +436,8 @@ QMenu* DataBrowser::createContextMenu() {
             for (const QString& n : plain)
                 emit editDataRequested(n);
         });
+    if (names.size() == 1)
+        menu->addAction(tr("Rename"), QKeySequence(Qt::Key_F2), this, &DataBrowser::editName);
     menu->addAction(tr("Delete"), this, &DataBrowser::deleteSelected);
 
     // linking
@@ -530,12 +560,106 @@ void DataBrowser::fileMenu(QMenu* menu, const QStringList& files) {
     });
 }
 
+void DataBrowser::editName() {
+    QTreeWidgetItem* item = m_view->currentItem();
+    if (!item || !item->isSelected() || item->data(Name, kNameRole).toString().isEmpty())
+        return;
+    m_view->editItem(item, Name);
+}
+
+namespace {
+
+// The references, one per line, for the user
+QString referenceList(const std::vector<DatasetReference>& refs) {
+    QStringList lines;
+    for (const DatasetReference& r : refs) {
+        QString line = r.where;
+        if (!r.what.isEmpty() && !r.where.endsWith(QLatin1Char('/') + r.what))
+            line += QStringLiteral(" (%1)").arg(r.what);
+        if (!r.changeable)
+            line += QStringLiteral(" - ") + DataBrowser::tr("not changed: %1").arg(r.why);
+        lines << line;
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace
+
+bool DataBrowser::renameDataset(const QString& from, const QString& to) {
+    if (from == to)
+        return false;
+    try {
+        // (a name that cannot be used: said before asking anything)
+        datasetRenameOperation(*m_doc, from, to, false);
+        const std::vector<DatasetReference> refs = datasetReferences(*m_doc, from, to);
+        const QString caveat = datasetRenameCaveat(*m_doc, from);
+        // (references to a name that is not a dataset: they find it now)
+        const size_t joined = m_doc->dataset(to) ? 0 : datasetReferences(*m_doc, to).size();
+        bool references = false;
+        if (!refs.empty() || !caveat.isEmpty()) {
+            QMessageBox box(QMessageBox::Question, tr("Rename dataset"), QString(),
+                            QMessageBox::NoButton, this);
+            box.setObjectName(QStringLiteral("RenameDatasetBox"));
+            QPushButton* update = nullptr;
+            QPushButton* only = nullptr;
+            if (!refs.empty()) {
+                box.setText(tr("Dataset '%1' is used in %n place(s). Change them to use '%2'?",
+                               nullptr, int(refs.size()))
+                                .arg(from, to));
+                box.setDetailedText(referenceList(refs));
+                update = box.addButton(tr("Rename and change them"), QMessageBox::AcceptRole);
+                update->setObjectName(QStringLiteral("RenameUpdate"));
+                only = box.addButton(tr("Rename only"), QMessageBox::AcceptRole);
+                only->setObjectName(QStringLiteral("RenameOnly"));
+                box.setDefaultButton(update);
+            } else {
+                box.setText(tr("Rename dataset '%1' to '%2'?").arg(from, to));
+                only = box.addButton(tr("Rename"), QMessageBox::AcceptRole);
+                only->setObjectName(QStringLiteral("RenameOnly"));
+                box.setDefaultButton(only);
+            }
+            box.setInformativeText(caveat);
+            box.addButton(QMessageBox::Cancel);
+            box.exec();
+            if (box.clickedButton() != update && box.clickedButton() != only)
+                return false;
+            references = box.clickedButton() == update;
+        }
+        m_doc->applyOperation(datasetRenameOperation(*m_doc, from, to, references));
+        if (joined)
+            emit message(
+                tr("%n place(s) that referred to '%1' now use the dataset.", nullptr, int(joined))
+                    .arg(to));
+        select({to});
+        return true;
+    } catch (const Error& e) {
+        emit errorMessage(e.message());
+        return false;
+    }
+}
+
 void DataBrowser::deleteSelected() {
     OperationDatasetsSet::Datasets sets;
     for (const QString& n : selectedNames())
         sets[n] = nullptr;
     if (sets.empty())
         return;
+    // Feusz (dataset_editor.md §7.4): told what uses them first
+    std::vector<DatasetReference> refs;
+    for (const auto& [n, ds] : sets)
+        for (DatasetReference& r : datasetReferences(*m_doc, n))
+            refs.push_back(std::move(r));
+    if (!refs.empty()) {
+        QMessageBox box(
+            QMessageBox::Question, tr("Delete datasets"),
+            tr("The datasets are used in %n place(s). Delete them?", nullptr, int(refs.size())),
+            QMessageBox::Yes | QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("DeleteDatasetBox"));
+        box.setDetailedText(referenceList(refs));
+        box.setDefaultButton(QMessageBox::Cancel);
+        if (box.exec() != QMessageBox::Yes)
+            return;
+    }
     const QString descr = sets.size() == 1 ? tr("delete dataset") : tr("delete datasets");
     try {
         m_doc->applyOperation(std::make_unique<OperationDatasetsSet>(std::move(sets), descr));

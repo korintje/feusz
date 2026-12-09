@@ -127,6 +127,23 @@ using feusz::app::MainWindow;
 using feusz::app::PageView;
 using feusz::app::PropertyEditor;
 
+// Presses `button` in the next message box shown (waiting for it)
+static void answerNextBox(QMessageBox::StandardButton button) {
+    auto* timer = new QTimer(qApp);
+    QObject::connect(timer, &QTimer::timeout, timer, [timer, button] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box)
+            return;
+        timer->stop();
+        timer->deleteLater();
+        if (QAbstractButton* b = box->button(button))
+            b->click();
+        else
+            box->reject();
+    });
+    timer->start(10);
+}
+
 // receives the URLs the application opens
 class UrlCatcher : public QObject {
     Q_OBJECT
@@ -3016,9 +3033,9 @@ private slots:
         browser->select({QStringLiteral("a")});
         std::unique_ptr<QMenu> menu(browser->createContextMenu());
         QCOMPARE(texts(menu.get()),
-                 QStringList({QStringLiteral("Edit data"), QStringLiteral("Delete"),
-                              QStringLiteral("Tags"), QStringLiteral("Copy"),
-                              QStringLiteral("Use as")}));
+                 QStringList({QStringLiteral("Edit data"), QStringLiteral("Rename"),
+                              QStringLiteral("Delete"), QStringLiteral("Tags"),
+                              QStringLiteral("Copy"), QStringLiteral("Use as")}));
         QSignalSpy editData(browser, &DataBrowser::editDataRequested);
         find(menu.get(), QStringLiteral("Edit data"))->trigger();
         QCOMPARE(editData.size(), 1);
@@ -3037,9 +3054,9 @@ private slots:
         // a range: made again in its dialog, or unlinked
         browser->select({QStringLiteral("r")});
         menu.reset(browser->createContextMenu());
-        QCOMPARE(texts(menu.get()).mid(0, 3),
-                 QStringList({QStringLiteral("Edit"), QStringLiteral("Delete"),
-                              QStringLiteral("Unlink relation")}));
+        QCOMPARE(texts(menu.get()).mid(0, 4),
+                 QStringList({QStringLiteral("Edit"), QStringLiteral("Rename"),
+                              QStringLiteral("Delete"), QStringLiteral("Unlink relation")}));
         QSignalSpy edit(browser, &DataBrowser::editRequested);
         find(menu.get(), QStringLiteral("Edit"))->trigger();
         QCOMPARE(edit.size(), 1);
@@ -3070,6 +3087,7 @@ private slots:
         const QMimeData* clip = QApplication::clipboard()->mimeData();
         QVERIFY(clip->hasFormat(QStringLiteral("text/x-vnd.veusz-data-1")));
         QCOMPARE(clip->text(), QStringLiteral("1\n2\n\n0\n1\n"));
+        answerNextBox(QMessageBox::Yes); // (a is used by the xy)
         find(menu.get(), QStringLiteral("Delete"))->trigger();
         QVERIFY(w.document()->datasets().empty());
         menu.reset(browser->createContextMenu()); // (none selected: Paste)
@@ -3497,6 +3515,102 @@ private slots:
                          .size(),
                      size_t(4));
         QCOMPARE(children(QStringLiteral("/page1/graph1")).size(), 4); // (still here)
+    }
+
+    // Feusz (dataset_editor.md E9, E11, §7.4): renaming a dataset in the
+    // Data pane changes what refers to it, if wanted; deleting one that
+    // is used asks first
+    void renameDatasetInDataPane() {
+        MainWindow w;
+        feusz::Document& doc = *w.document();
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1, 2});
+        ci.SetData(QStringLiteral("lonely"), QVariantList{3});
+        ci.To(QStringLiteral("/page1"));
+        ci.To(ci.Add(QStringLiteral("graph"), {{QStringLiteral("name"), QStringLiteral("g")}}));
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("name"), QStringLiteral("a")}}); // (x, y)
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("name"), QStringLiteral("b")},
+                                      {QStringLiteral("xData"), QStringLiteral("zz")}});
+        auto* browser = w.findChild<DataBrowser*>();
+        QVERIFY(browser);
+        const auto xData = [&] { return ci.Get(QStringLiteral("/page1/g/a/xData")).toString(); };
+
+        // answered by a button of the next box shown
+        QString shown, details;
+        const auto answer = [&](const char* button) {
+            auto* timer = new QTimer(&w);
+            connect(timer, &QTimer::timeout, timer, [&, timer, button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box)
+                    return;
+                timer->deleteLater();
+                timer->stop();
+                shown = box->text();
+                details = box->detailedText();
+                if (auto* named = box->findChild<QAbstractButton*>(QLatin1String(button)))
+                    named->click();
+                else if (QAbstractButton* yes = box->button(QMessageBox::Yes);
+                         yes && !qstrcmp(button, "yes"))
+                    yes->click();
+                else
+                    box->button(QMessageBox::Cancel)->click();
+            });
+            timer->start(10);
+        };
+        answer("cancel");
+        QVERIFY(!browser->renameDataset(QStringLiteral("x"), QStringLiteral("u")));
+        QVERIFY(shown.contains(QLatin1String("used in 1 place")));
+        QVERIFY(details.contains(QLatin1String("/page1/g/a/xData")));
+        QVERIFY(doc.dataset(QStringLiteral("x")));
+        answer("RenameUpdate");
+        QVERIFY(browser->renameDataset(QStringLiteral("x"), QStringLiteral("u")));
+        QCOMPARE(xData(), QStringLiteral("u"));
+        QCOMPARE(browser->selectedNames(), QStringList{QStringLiteral("u")});
+        doc.undo();
+        QCOMPARE(xData(), QStringLiteral("x"));
+        QVERIFY(doc.dataset(QStringLiteral("x")));
+        answer("RenameOnly");
+        QVERIFY(browser->renameDataset(QStringLiteral("x"), QStringLiteral("u")));
+        QCOMPARE(xData(), QStringLiteral("x"));
+        doc.undo();
+
+        // nothing refers to it: no question; references to the new name
+        // that find it now are told of
+        QSignalSpy told(browser, &DataBrowser::message);
+        QVERIFY(browser->renameDataset(QStringLiteral("lonely"), QStringLiteral("zz")));
+        QCOMPARE(told.size(), 1);
+        QVERIFY(told.front().front().toString().contains(QLatin1String("1 place")));
+        // a name taken: an error, nothing changed
+        QSignalSpy error(browser, &DataBrowser::errorMessage);
+        QVERIFY(!browser->renameDataset(QStringLiteral("zz"), QStringLiteral("x")));
+        QCOMPARE(error.size(), 1);
+
+        // edited in its row (F2)
+        QTreeWidgetItem* item = nullptr;
+        for (QTreeWidgetItem* i : browser->datasetItems())
+            if (i->text(0) == QLatin1String("zz"))
+                item = i;
+        QVERIFY(item);
+        QVERIFY(item->flags() & Qt::ItemIsEditable);
+        answer("RenameOnly"); // (b uses zz)
+        item->setText(0, QStringLiteral("w"));
+        QTRY_VERIFY(doc.dataset(QStringLiteral("w")));
+        QCOMPARE(ci.Get(QStringLiteral("/page1/g/b/xData")).toString(), QStringLiteral("zz"));
+
+        // deleting a dataset that is used
+        browser->select({QStringLiteral("x")});
+        QAction* del = nullptr;
+        for (QAction* a : browser->view()->actions())
+            if (a->shortcut() == QKeySequence(QKeySequence::Delete))
+                del = a;
+        QVERIFY(del);
+        answer("cancel");
+        del->trigger();
+        QVERIFY(shown.contains(QLatin1String("used in 1 place")));
+        QVERIFY(doc.dataset(QStringLiteral("x")));
+        answer("yes");
+        del->trigger();
+        QVERIFY(!doc.dataset(QStringLiteral("x")));
     }
 
     // Owner decision (D13 withdrawn): no Δ button beside the numbers;
@@ -5580,6 +5694,7 @@ private slots:
         QCOMPARE(data->topLevelItem(0)->text(3), QStringLiteral("16"));
         data->topLevelItem(1)->setSelected(true);
         data->setFocus();
+        answerNextBox(QMessageBox::Yes); // (y is used by the plot)
         data->actions().constFirst()->trigger();
         QCOMPARE(data->topLevelItemCount(), 1);
         QVERIFY(w2.isWindowModified());

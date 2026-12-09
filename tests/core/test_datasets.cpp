@@ -6,6 +6,7 @@
 #include "core/capture.h"
 #include "core/commandinterface.h"
 #include "core/datasetedit.h"
+#include "core/datasetrename.h"
 #include "core/dates.h"
 #include "core/derived.h"
 #include "core/document.h"
@@ -1047,6 +1048,181 @@ private slots:
         QVERIFY(doc.evaluationLog(QStringLiteral("z_x")).contains(
             QStringLiteral("Invalid filter expression: 'nothing'")));
         QVERIFY_THROWS_EXCEPTION(Error, ci.FilterDatasets(QStringLiteral("m"), {QStringLiteral("x")}));
+    }
+
+    // Feusz (dataset_editor.md E9): dataset names in expressions, as
+    // Veusz substituteDatasets() finds them
+    void datasetNamesInExpressions() {
+        const QString x = QStringLiteral("x");
+        QVERIFY(expressionNamesDataset(QStringLiteral("x+1"), x));
+        QVERIFY(expressionNamesDataset(QStringLiteral("2*x_serr"), x));
+        QVERIFY(expressionNamesDataset(QStringLiteral("`x`**2"), x));
+        QVERIFY(!expressionNamesDataset(QStringLiteral("xx+1"), x));
+        QVERIFY(!expressionNamesDataset(QStringLiteral("y_x"), x));
+        QVERIFY(expressionNamesDataset(QStringLiteral("`my data`+1"), QStringLiteral("my data")));
+        QVERIFY(!expressionNamesDataset(QStringLiteral("my data"), QStringLiteral("my data")));
+
+        auto rename = [&](const char* expr, const char* to, bool* ok = nullptr) {
+            return renameDatasetInExpression(QLatin1String(expr), x, QLatin1String(to), ok);
+        };
+        QCOMPARE(rename("x+x_serr*2+`x`-xx", "u"), QStringLiteral("u+u_serr*2+`u`-xx"));
+        QCOMPARE(rename("sin(x)", "my data"), QStringLiteral("sin(`my data`)"));
+        QCOMPARE(rename("x+1", "u_data"), QStringLiteral("`u_data`+1")); // (not a part)
+        bool ok = true;
+        QCOMPARE(rename("x_serr", "my data", &ok), QStringLiteral("x_serr"));
+        QVERIFY(!ok);
+    }
+
+    // Feusz (dataset_editor.md E9): renaming a dataset, with what refers
+    // to it, in one undo step
+    void datasetRename() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1, 2, 3});
+        ci.SetData(QStringLiteral("y"), QVariantList{4, 5, 6});
+        ci.SetData(QStringLiteral("m"), QVariantList{1, 0, 1});
+        ci.To(ci.Add(QStringLiteral("page")));
+        ci.To(ci.Add(QStringLiteral("graph"), {{QStringLiteral("name"), QStringLiteral("g")}}));
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("name"), QStringLiteral("a")}}); // (x, y)
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("name"), QStringLiteral("b")},
+                                      {QStringLiteral("xData"), QStringLiteral("x*2")}});
+        ci.Add(QStringLiteral("bar"), {{QStringLiteral("name"), QStringLiteral("c")},
+                                       {QStringLiteral("lengths"),
+                                        QVariantList{QStringLiteral("x"), QStringLiteral("y")}}});
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("name"), QStringLiteral("d")},
+                                      {QStringLiteral("xData"), QStringLiteral("zz")},
+                                      {QStringLiteral("labels"), QStringLiteral("x")}});
+        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("x*2"), QStringLiteral("x_serr"),
+                             {}, {}, true);
+        ci.CreateHistogram(QStringLiteral("x"), QStringLiteral("hb"), QStringLiteral("hv"));
+        ci.FilterDatasets(QStringLiteral("x>1"), {QStringLiteral("y")}, QStringLiteral("f_"));
+        ci.FilterDatasets(QStringLiteral("m"), {QStringLiteral("x")}, QStringLiteral("g_"));
+
+        const auto refs = datasetReferences(doc, QStringLiteral("x"));
+        QStringList where;
+        for (const DatasetReference& r : refs)
+            where << r.where + QLatin1Char(':') + r.what + (r.changeable ? "" : "!");
+        where.sort();
+        QCOMPARE(where, (QStringList{
+                            QStringLiteral("/page1/g/a/xData:xData"),
+                            QStringLiteral("/page1/g/b/xData:xData"),
+                            QStringLiteral("/page1/g/c/lengths:lengths"),
+                            QStringLiteral("/page1/g/d/labels:labels"),
+                            QStringLiteral("dataset e:expression"),
+                            QStringLiteral("dataset e:symmetric error"),
+                            QStringLiteral("dataset f_y:filter expression"),
+                            QStringLiteral("dataset g_x:filter input!"),
+                            QStringLiteral("dataset hb:histogram input"),
+                            QStringLiteral("dataset hv:histogram input"),
+                        }));
+        // a name that does not exist: what would refer to it
+        QCOMPARE(datasetReferences(doc, QStringLiteral("zz")).size(), size_t(1));
+        // a part cannot follow a name needing quotes
+        for (const DatasetReference& r :
+             datasetReferences(doc, QStringLiteral("x"), QStringLiteral("my x")))
+            QCOMPARE(r.changeable, r.what != QLatin1String("symmetric error") &&
+                                       r.what != QLatin1String("filter input"));
+
+        const auto get = [&](const char* path) { return ci.Get(QLatin1String(path)); };
+        doc.applyOperation(
+            datasetRenameOperation(doc, QStringLiteral("x"), QStringLiteral("u"), true));
+        QVERIFY(!doc.dataset(QStringLiteral("x")));
+        QVERIFY(doc.dataset(QStringLiteral("u")));
+        QCOMPARE(doc.undoDescription(), QStringLiteral("rename dataset"));
+        QCOMPARE(get("/page1/g/a/xData"), QVariant(QStringLiteral("u")));
+        QCOMPARE(get("/page1/g/a/yData"), QVariant(QStringLiteral("y")));
+        QCOMPARE(get("/page1/g/b/xData"), QVariant(QStringLiteral("u*2")));
+        QVariantList lengths;
+        QVERIFY(pySequence(get("/page1/g/c/lengths"), &lengths));
+        QCOMPARE(lengths, (QVariantList{QStringLiteral("u"), QStringLiteral("y")}));
+        QCOMPARE(get("/page1/g/d/labels"), QVariant(QStringLiteral("u")));
+        const auto* e =
+            dynamic_cast<const DatasetExpression*>(doc.dataset(QStringLiteral("e")).get());
+        QVERIFY(e);
+        QCOMPARE(e->parts().data, QStringLiteral("u*2"));
+        QCOMPARE(e->parts().serr, QStringLiteral("u_serr"));
+        const auto* hb =
+            dynamic_cast<const DatasetHistoBins*>(doc.dataset(QStringLiteral("hb")).get());
+        const auto* hv =
+            dynamic_cast<const DatasetHistoValues*>(doc.dataset(QStringLiteral("hv")).get());
+        QVERIFY(hb && hv);
+        QCOMPARE(hb->params()->expr, QStringLiteral("u"));
+        QCOMPARE(hb->params(), hv->params()); // (still one histogram)
+        const auto* f =
+            dynamic_cast<const DatasetFiltered*>(doc.dataset(QStringLiteral("f_y")).get());
+        QVERIFY(f);
+        QCOMPARE(f->params()->expr, QStringLiteral("u>1"));
+        const auto* g =
+            dynamic_cast<const DatasetFiltered*>(doc.dataset(QStringLiteral("g_x")).get());
+        QCOMPARE(g->input(), QStringLiteral("x")); // (not changed)
+        QVERIFY(dataSaveText(doc).contains(QLatin1String("CreateHistogram('u', 'hb', 'hv'")));
+
+        doc.undo();
+        QVERIFY(doc.dataset(QStringLiteral("x")));
+        QVERIFY(!doc.dataset(QStringLiteral("u")));
+        QCOMPARE(get("/page1/g/b/xData"), QVariant(QStringLiteral("x*2")));
+        QVERIFY(doc.resolveSetting(nullptr, QStringLiteral("/page1/g/a/xData"))->isDefault());
+        QCOMPARE(dynamic_cast<const DatasetExpression*>(doc.dataset(QStringLiteral("e")).get())
+                     ->parts()
+                     .data,
+                 QStringLiteral("x*2"));
+
+        // the name only
+        doc.applyOperation(
+            datasetRenameOperation(doc, QStringLiteral("x"), QStringLiteral("u"), false));
+        QCOMPARE(get("/page1/g/b/xData"), QVariant(QStringLiteral("x*2")));
+        QVERIFY(doc.resolveSetting(nullptr, QStringLiteral("/page1/g/a/xData"))->isDefault());
+        doc.undo();
+
+        // a style sheet setting is changed where widgets follow it
+        ci.Set(QStringLiteral("/StyleSheet/xy/yData"), QStringLiteral("y"));
+        doc.applyOperation(
+            datasetRenameOperation(doc, QStringLiteral("y"), QStringLiteral("v"), true));
+        QCOMPARE(get("/StyleSheet/xy/yData"), QVariant(QStringLiteral("v")));
+        QVERIFY(doc.resolveSetting(nullptr, QStringLiteral("/page1/g/a/yData"))->isDefault());
+        QCOMPARE(get("/page1/g/a/yData"), QVariant(QStringLiteral("v")));
+        doc.undo();
+
+        // names that cannot be used
+        for (const char* bad : {"y", "", " ", "a`b"})
+            QVERIFY_THROWS_EXCEPTION(
+                Error, datasetRenameOperation(doc, QStringLiteral("x"), QLatin1String(bad), true));
+        QVERIFY_THROWS_EXCEPTION(
+            Error, datasetRenameOperation(doc, QStringLiteral("nope"), QStringLiteral("n"), true));
+        // a filtered dataset is named after its input again when opened
+        QVERIFY(!datasetRenameCaveat(doc, QStringLiteral("g_x")).isEmpty());
+        QVERIFY(datasetRenameCaveat(doc, QStringLiteral("x")).isEmpty());
+    }
+
+    // Veusz OperationDatasetRename: a linked file remembers the rename
+    void linkedDatasetRename() {
+        QTemporaryDir tmp;
+        const QString dat = tmp.filePath(QStringLiteral("a.dat"));
+        {
+            QFile f(dat);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("1 2\n3 4\n");
+        }
+        Document doc;
+        CommandInterface ci(doc);
+        ci.ImportFile(dat, QStringLiteral("p q"), false, true);
+        auto rename = [&](const char* from, const char* to) {
+            doc.applyOperation(
+                datasetRenameOperation(doc, QLatin1String(from), QLatin1String(to), true));
+        };
+        rename("p", "p2");
+        QCOMPARE(doc.datasets().at(QStringLiteral("p2")).link,
+                 doc.datasets().at(QStringLiteral("q")).link); // (still one file)
+        QVERIFY(dataSaveText(doc).contains(QLatin1String("renames={'p': 'p2'}")));
+        QCOMPARE(dataSaveText(doc).count(QLatin1String("ImportFile(")), 1);
+        rename("p2", "p3");
+        QVERIFY(dataSaveText(doc).contains(QLatin1String("renames={'p': 'p3'}")));
+        // read again under the new name
+        const ReloadResult r = reloadLinkedDatasets(doc);
+        QCOMPARE(r.read, (QStringList{QStringLiteral("p3"), QStringLiteral("q")}));
+        rename("p3", "p");
+        QVERIFY(!dataSaveText(doc).contains(QLatin1String("renames")));
+        QVERIFY(datasetRenameCaveat(doc, QStringLiteral("p")).isEmpty());
     }
 };
 

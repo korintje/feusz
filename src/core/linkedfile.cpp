@@ -66,6 +66,28 @@ QString LinkedFile::saveText(const QString& relDir) const {
     return QStringLiteral("%1(%2)\n").arg(m_command, args.join(QStringLiteral(", ")));
 }
 
+std::shared_ptr<const LinkedFile> LinkedFile::withRename(const QString& from,
+                                                         const QString& to) const {
+    const QString key = QStringLiteral("renames");
+    if (!m_defaults.contains(key))
+        return nullptr;
+    QVariantMap renames = m_params.value(key).toMap();
+    // (renamed before: the name read from the file is renamed again)
+    QString orig = from;
+    for (auto it = renames.constBegin(); it != renames.constEnd(); ++it)
+        if (it.value().toString() == from) {
+            orig = it.key();
+            break;
+        }
+    if (orig == to)
+        renames.remove(orig); // (back to the name in the file)
+    else
+        renames[orig] = to;
+    QVariantMap params = m_params;
+    params[key] = renames.isEmpty() ? QVariant() : QVariant(renames);
+    return std::make_shared<LinkedFile>(m_command, m_fixed, m_defaults, params, m_renamed);
+}
+
 QString relativeFilePath(const QString& filename, const QString& dir) {
     const QString absFile = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
     QStringList fileParts = absFile.split(QLatin1Char('/'));

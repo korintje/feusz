@@ -12,6 +12,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <memory>
+
 namespace feusz {
 
 class LinkedFile {
@@ -33,6 +35,11 @@ public:
     // parameter that is set and differs from its default (except tags),
     // sorted by name.
     QString saveText(const QString& relDir = {}) const;
+
+    // Veusz OperationDatasetRename.do(): this file with the dataset now
+    // named `from` read as `to` (its renames parameter); nullptr if the
+    // command has no renames parameter
+    std::shared_ptr<const LinkedFile> withRename(const QString& from, const QString& to) const;
 
 private:
     QString m_command;
