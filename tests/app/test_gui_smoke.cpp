@@ -5597,6 +5597,37 @@ private slots:
         QVERIFY(!d.pasteAsNew());
     }
 
+    // Feusz (dataset_editor.md §4): "Show data" on a widget: its datasets
+    // side by side in the Data mode
+    void showDataMenu() {
+        MainWindow w;
+        feusz::CommandInterface ci(*w.document());
+        ci.SetData(QStringLiteral("u"), QVariantList{1.0, 2.0});
+        ci.SetData(QStringLiteral("v"), QVariantList{3.0, 4.0});
+        ci.SetData(QStringLiteral("other"), QVariantList{5.0});
+        ci.Add(QStringLiteral("page"));
+        ci.To(QStringLiteral("page1"));
+        ci.Add(QStringLiteral("graph"));
+        ci.To(QStringLiteral("graph1"));
+        ci.Add(QStringLiteral("xy"), {{QStringLiteral("xData"), QStringLiteral("u")},
+                                      {QStringLiteral("yData"), QStringLiteral("v*2")}});
+        w.selectWidget(QStringLiteral("/page1/graph1"), QStringLiteral("new"));
+        QMenu menu;
+        w.addShowData(&menu); // (a graph: the datasets of what is in it)
+        auto* show = menu.findChild<QAction*>(QStringLiteral("ShowData"));
+        QVERIFY(show);
+        show->trigger();
+        QVERIFY(w.dataMode());
+        QCOMPARE(w.dataEditor()->browser()->selectedNames(),
+                 (QStringList{QStringLiteral("u"), QStringLiteral("v")}));
+        // nothing used: no entry
+        w.setDataMode(false);
+        w.selectWidget(QStringLiteral("/page1/graph1/x"), QStringLiteral("new"));
+        QMenu none;
+        w.addShowData(&none);
+        QVERIFY(!none.findChild<QAction*>(QStringLiteral("ShowData")));
+    }
+
     // Feusz (dataset_editor.md E6): a dataset linked to a file is edited
     // only once unlinked, which the editor offers above the table
     void dataLinkedEdit() {

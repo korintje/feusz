@@ -4,6 +4,7 @@
 #include "batch.h"
 #include "core/clipboard.h"
 #include "core/commandinterface.h"
+#include "core/datasetrename.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/linkedfile.h"
@@ -440,6 +441,7 @@ void MainWindow::createDocks() {
         menu.addActions({m_paste, m_duplicate, m_moveUp, m_moveDown, m_delete, m_rename});
         menu.addSeparator();
         menu.addActions({m_show, m_hide});
+        addShowData(&menu);
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
     });
     connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
@@ -1570,6 +1572,24 @@ void MainWindow::showImportDialog() {
     d->show();
 }
 
+void MainWindow::addShowData(QMenu* menu) {
+    // Feusz (dataset_editor.md §4): the datasets the selected widgets use,
+    // shown side by side in the Data mode
+    std::set<QString> used;
+    for (const QString& p : m_selectedPaths)
+        used.merge(referencedDatasets(*m_doc, p));
+    if (used.empty())
+        return;
+    const QStringList names(used.begin(), used.end());
+    QAction* a = menu->addAction(tr("Show data"), this, [this, names] {
+        setDataMode(true);
+        m_dataEditor->selectDatasets(names);
+        m_dataEditor->table()->setFocus();
+    });
+    a->setObjectName(QStringLiteral("ShowData"));
+    a->setStatusTip(names.join(QStringLiteral(", ")));
+}
+
 void MainWindow::showDataEditor(const QString& dataset) {
     setDataMode(true);
     if (!dataset.isEmpty())
@@ -2394,6 +2414,7 @@ QMenu* MainWindow::createPageMenu(bool edit) {
             // (its actions enabled as when shown from the Edit menu)
             emit arrange->aboutToShow();
         }
+        addShowData(menu);
         menu->addSeparator();
     } else if (edit) {
         menu->addAction(m_paste);

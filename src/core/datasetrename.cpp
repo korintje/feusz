@@ -361,7 +361,7 @@ std::vector<DatasetReference> datasetReferences(const Document& doc, const QStri
     return out;
 }
 
-std::set<QString> referencedDatasets(const Document& doc) {
+std::set<QString> referencedDatasets(const Document& doc, const QString& under) {
     // (datasetReferences() for each dataset, walking the document once)
     std::set<QString> used;
     std::vector<QString> names;
@@ -372,10 +372,15 @@ std::set<QString> referencedDatasets(const Document& doc) {
             if (!used.count(n) && refersTo(n))
                 used.insert(n);
     };
+    const QString prefix = under + QLatin1Char('/');
     forEachDatasetSetting(doc, [&](const Setting& s, const Setting& owner) {
+        if (!under.isEmpty() && !s.path().startsWith(prefix))
+            return;
         const QVariant v = owner.value();
         check([&](const QString& n) { return settingNames(s.spec().cls, v, n); });
     });
+    if (!under.isEmpty())
+        return used; // (only the widgets' settings)
     for (const auto& [other, entry] : doc.datasets()) {
         const Dataset& ds = *entry.dataset;
         const DerivedTexts t = derivedTexts(ds);
