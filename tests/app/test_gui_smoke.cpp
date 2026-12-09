@@ -3971,7 +3971,8 @@ private slots:
         QCOMPARE(tree(), QStringLiteral("special:a,p"));
         browser->setFilterText(QString());
 
-        // a file's menu
+        // a file's menu (with nothing to paste)
+        QApplication::clipboard()->clear();
         browser->setGrouping(QStringLiteral("filename"));
         view->clearSelection();
         view->topLevelItem(1)->setSelected(true);
@@ -3981,6 +3982,16 @@ private slots:
             texts << a->text();
         QCOMPARE(texts, QStringList({QStringLiteral("Reload"), QStringLiteral("Unlink all"),
                                      QStringLiteral("Delete all")}));
+        // (dataset_editor.md §8.3) a table on the clipboard: pasted as new
+        QApplication::clipboard()->setText(QStringLiteral("1"));
+        {
+            std::unique_ptr<QMenu> withText(browser->createContextMenu());
+            QCOMPARE(withText->actions().last()->text(), QStringLiteral("Paste as new datasets…"));
+            QSignalSpy pasteText(browser, &DataBrowser::pasteTextRequested);
+            withText->actions().last()->trigger();
+            QCOMPARE(pasteText.count(), 1);
+        }
+        QApplication::clipboard()->clear();
         QSignalSpy reload(browser, &DataBrowser::reloadRequested);
         menu->actions()[0]->trigger();
         QCOMPARE(reload.size(), 1);
