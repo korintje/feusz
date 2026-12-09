@@ -384,6 +384,38 @@ private slots:
         QVERIFY(!datasetEditable(*entry("hb").dataset));
     }
 
+    // Feusz (dataset_editor.md E8): the order sorting by a column, and the
+    // rows of other datasets put in it
+    void datasetSorting() {
+        using namespace datasetedit;
+        const double nan = std::nan("");
+        const Dataset1D x({3, nan, 1, 2}, Column{0.3, 0, 0.1, 0.2});
+        QCOMPARE(sortOrder(x, 0, false), (std::vector<qsizetype>{2, 3, 0, 1}));
+        QCOMPARE(sortOrder(x, 0, true), (std::vector<qsizetype>{0, 3, 2, 1}));
+        QCOMPARE(sortOrder(x, 1, false), (std::vector<qsizetype>{1, 2, 3, 0}));
+        QVERIFY_THROWS_EXCEPTION(Error, sortOrder(x, 2, false)); // (no such column)
+        // (stable: equal keys keep their order)
+        const DatasetText t(
+            {QStringLiteral("b"), QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("a")});
+        QCOMPARE(sortOrder(t, 0, false), (std::vector<qsizetype>{1, 3, 0, 2}));
+
+        const auto sorted = withRowsOrdered(x, sortOrder(x, 0, false));
+        const auto& s = dynamic_cast<const Dataset1D&>(*sorted);
+        QCOMPARE(s.data()[0], 1.0);
+        QCOMPARE(s.data()[2], 3.0);
+        QVERIFY(std::isnan(s.data()[3]));
+        QCOMPARE(*s.serr(), (Column{0.1, 0.2, 0.3, 0}));
+        const auto st = withRowsOrdered(t, {3, 2, 1, 0});
+        QCOMPARE(dynamic_cast<const DatasetText&>(*st).data(),
+                 (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("a"),
+                              QStringLiteral("b")}));
+        const DatasetDateTime dt({20, 10});
+        QCOMPARE(dynamic_cast<const DatasetDateTime&>(*withRowsOrdered(dt, sortOrder(dt, 0, false)))
+                     .data(),
+                 (Column{10, 20}));
+        QVERIFY_THROWS_EXCEPTION(Error, withRowsOrdered(x, {0, 1}));
+    }
+
     // Feusz (dataset_editor.md §5): the kind and marks the Data pane shows
     void datasetAppearances() {
         using Kind = DatasetAppearance::Kind;

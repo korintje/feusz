@@ -313,6 +313,64 @@ std::shared_ptr<const Dataset> withRowsDeleted(const Dataset& ds, qsizetype row,
     return fromColumns(std::move(c));
 }
 
+std::vector<qsizetype> sortOrder(const Dataset& key, int column, bool descending) {
+    std::vector<qsizetype> order(size_t(key.size()));
+    for (size_t i = 0; i < order.size(); ++i)
+        order[i] = qsizetype(i);
+    if (const auto* t = dynamic_cast<const DatasetText*>(&key)) {
+        const QStringList& v = t->data();
+        std::stable_sort(order.begin(), order.end(), [&](qsizetype a, qsizetype b) {
+            const int c = QString::localeAwareCompare(v[a], v[b]);
+            return descending ? c > 0 : c < 0;
+        });
+        return order;
+    }
+    const Column* v = nullptr;
+    if (const auto* t = dynamic_cast<const DatasetDateTime*>(&key))
+        v = &t->data();
+    else if (const auto* d = dynamic_cast<const Dataset1D*>(&key)) {
+        const std::optional<Column>* cols[] = {nullptr, &d->serr(), &d->nerr(), &d->perr()};
+        v = column == 0 ? &d->data() : column < 4 && *cols[column] ? &**cols[column] : nullptr;
+    }
+    if (!v)
+        throw Error(QStringLiteral("The dataset cannot be sorted by this column"));
+    std::stable_sort(order.begin(), order.end(), [&](qsizetype a, qsizetype b) {
+        const double x = (*v)[size_t(a)], y = (*v)[size_t(b)];
+        if (std::isnan(x) || std::isnan(y))
+            return !std::isnan(x) && std::isnan(y); // (NaN last either way)
+        return descending ? x > y : x < y;
+    });
+    return order;
+}
+
+std::shared_ptr<const Dataset> withRowsOrdered(const Dataset& ds,
+                                               const std::vector<qsizetype>& order) {
+    if (qsizetype(order.size()) != ds.size())
+        throw Error(QStringLiteral("The datasets differ in length"));
+    auto reorder = [&](const Column& c) {
+        Column out(c.size());
+        for (size_t i = 0; i < order.size(); ++i)
+            out[i] = c[size_t(order[i])];
+        return out;
+    };
+    if (const auto* t = dynamic_cast<const DatasetText*>(&ds)) {
+        QStringList out;
+        for (qsizetype i : order)
+            out << t->data()[i];
+        return std::make_shared<DatasetText>(out);
+    }
+    if (const auto* t = dynamic_cast<const DatasetDateTime*>(&ds))
+        return std::make_shared<DatasetDateTime>(reorder(t->data()));
+    const auto* d = dynamic_cast<const Dataset1D*>(&ds);
+    if (!d || !datasetEditable(ds))
+        throw Error(QStringLiteral("The dataset cannot be sorted"));
+    Columns c = columnsOf(*d);
+    for (auto& col : c)
+        if (col)
+            *col = reorder(*col);
+    return fromColumns(std::move(c));
+}
+
 std::shared_ptr<const Dataset> with2DValue(const Dataset2D& ds, qsizetype row, qsizetype column,
                                            double value) {
     if (row < 0 || row >= ds.rowCount() || column < 0 || column >= ds.columnCount())
