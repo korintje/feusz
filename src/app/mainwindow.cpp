@@ -91,6 +91,7 @@
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <functional>
@@ -511,12 +512,10 @@ void MainWindow::createDocks() {
             [this](const QString& name) { showDataEditor(name); });
 
     // Feusz (dataset_editor.md E1): the dataset editor, shown in the Data
-    // mode; the Data pane chooses its datasets, the Dataset pane says
-    // what they are
+    // mode; the Data pane chooses its datasets
     m_dataEditor = new DataEditor(m_doc.get(), m_data);
     connect(m_dataEditor, &DataEditor::importRequested, this, &MainWindow::showImportDialog);
     connect(m_dataEditor, &DataEditor::createRequested, this, [this] { showDataCreateDialog(); });
-    connect(m_dataEditor, &DataEditor::editRequested, this, &MainWindow::recreateDataset);
     connect(m_dataEditor, &DataEditor::message, this,
             [this](const QString& msg) { statusBar()->showMessage(msg, 8000); });
     // (dataset_editor.md §8.3) a table pasted in the Data pane: drafted
@@ -526,7 +525,7 @@ void MainWindow::createDocks() {
         if (!m_dataEditor->pasteAsNew())
             statusBar()->showMessage(tr("The clipboard has no table to paste."), 8000);
     });
-    // (§4) a usage clicked in the Dataset pane: its widget in the Plot mode
+    // (§4) a usage clicked under the Data pane: its widget in the Plot mode
     connect(m_dataEditor, &DataEditor::widgetRequested, this, [this](const QString& path) {
         setDataMode(false);
         selectWidget(path, QStringLiteral("new"));
@@ -538,10 +537,16 @@ void MainWindow::createDocks() {
         m_summaryLabel->setVisible(m_dataMode && !summary.isEmpty());
     });
     m_modes->addWidget(m_dataEditor);
-    auto* datasetDock = new QDockWidget(tr("Dataset"), this);
-    datasetDock->setObjectName(QStringLiteral("DatasetDock"));
-    datasetDock->setWidget(m_dataEditor->panel());
-    addDockWidget(Qt::LeftDockWidgetArea, datasetDock);
+    // (dataset_editor.md §4) under the Data pane, in both modes: where
+    // the selected datasets are used, and the buttons to add datasets
+    auto* dataPane = new QWidget;
+    dataPane->setObjectName(QStringLiteral("DataPane"));
+    auto* dataLayout = new QVBoxLayout(dataPane);
+    dataLayout->setContentsMargins(0, 0, 0, 0);
+    dataLayout->setSpacing(0);
+    dataLayout->addWidget(m_data, 1);
+    dataLayout->addWidget(m_dataEditor->panel());
+    dataDock->setWidget(dataPane);
 
     // the undo history (plan §8.2): hidden at first, by the data
     auto* historyDock = new QDockWidget(tr("History"), this);
@@ -1616,8 +1621,8 @@ void MainWindow::showDataEditor(const QString& dataset) {
 void MainWindow::setDataMode(bool toData) {
     // Feusz (dataset_editor.md E1-E3): the page or the dataset editor in
     // the middle; the Plot mode's panes and toolbars hidden in the Data
-    // mode (and those shown before back when it is left), the Dataset
-    // pane shown in it; the Data pane, the history and the console stay
+    // mode (and those shown before back when it is left); the Data pane,
+    // the history and the console stay
     const bool changed = toData != m_dataMode;
     m_dataMode = toData;
     static const char* const plotOnly[] = {"EditingDock", "PropertiesDock", "FormattingDock",
@@ -1636,8 +1641,6 @@ void MainWindow::setDataMode(bool toData) {
     }
     if (!toData && changed)
         m_plotShown.clear();
-    if (auto* d = findChild<QDockWidget*>(QStringLiteral("DatasetDock")))
-        d->setVisible(toData);
     if (toData)
         if (auto* d = findChild<QDockWidget*>(QStringLiteral("DataDock")))
             d->show(); // (it chooses what the editor shows)
