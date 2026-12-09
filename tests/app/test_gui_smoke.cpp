@@ -3660,6 +3660,17 @@ private slots:
         QApplication::clipboard()->clear();
         QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("2.0\n"));
+        // (E10) Ctrl+D fills down here, where it duplicates widgets
+        // in the Plot mode
+        const auto widgets = w.document()->root()->children().size();
+        QTest::keyClick(table, Qt::Key_D, Qt::ControlModifier);
+        // (QTest leaves Ctrl down after a shortcut that changes the document)
+        QTest::keyRelease(table, Qt::Key_Control);
+        QCOMPARE(dynamic_cast<const feusz::Dataset1D&>(*w.document()->dataset(QStringLiteral("a")))
+                     .data(),
+                 (feusz::Column{1.0, 1.0}));
+        QCOMPARE(w.document()->root()->children().size(), widgets);
+        w.document()->undo();
         // back with the bar's Plot button
         w.findChild<QAction*>(QStringLiteral("ModePlot"))->trigger();
         QVERIFY(!w.dataMode());
@@ -5268,6 +5279,132 @@ private slots:
         edit->click();
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy[0][0].toString(), QStringLiteral("e"));
+    }
+
+    // Feusz (dataset_editor.md §6.1, §6.2): moving with Enter, filling,
+    // clearing, rows of the selection, the formula bar, how read-only
+    // columns and cells past a dataset's end look
+    void dataGridEditing() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0});
+        ci.SetData(QStringLiteral("b"), QVariantList{5.0});
+        // (a range: computed without Python)
+        ci.SetDataRange(QStringLiteral("r"), 2, QVariantList{0.0, 1.0}, {}, {}, {}, true);
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a")});
+        QTableView* t = d.table();
+        QAbstractItemModel* m = t->model();
+        auto a = [&] {
+            return dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a"))).data();
+        };
+        auto action = [&](const QString& text) {
+            for (QAction* x : t->actions())
+                if (x->text() == text)
+                    return x;
+            return static_cast<QAction*>(nullptr);
+        };
+        auto select = [&](int r0, int r1) {
+            t->setCurrentIndex(m->index(r0, 0));
+            t->selectionModel()->select(QItemSelection(m->index(r0, 0), m->index(r1, 0)),
+                                        QItemSelectionModel::ClearAndSelect);
+        };
+        t->setFocus();
+
+        // Enter goes down, also after typing
+        t->setCurrentIndex(m->index(0, 0));
+        QTest::keyClick(t, Qt::Key_Return);
+        QCOMPARE(t->currentIndex().row(), 1);
+        t->edit(m->index(1, 0));
+        auto* ed = t->viewport()->findChild<QLineEdit*>();
+        QVERIFY(ed);
+        ed->setText(QStringLiteral("7"));
+        QTest::keyClick(ed, Qt::Key_Return);
+        // (Qt commits the editor queued)
+        QTRY_COMPARE(a(), (feusz::Column{1, 7, 3}));
+        QCOMPARE(t->currentIndex().row(), 2);
+
+        // Del, then the blank filled from above
+        select(1, 1);
+        QCOMPARE(action(QStringLiteral("Clear"))->shortcut(), QKeySequence(QKeySequence::Delete));
+        action(QStringLiteral("Clear"))->trigger();
+        QVERIFY(std::isnan(a()[1]));
+        QCOMPARE(a().size(), size_t(3));
+        select(0, 2);
+        action(QStringLiteral("Fill blanks from above"))->trigger();
+        QCOMPARE(a(), (feusz::Column{1, 1, 3}));
+        // a series, into the "+" row; fill down (Ctrl+D)
+        select(0, 3);
+        action(QStringLiteral("Fill series"))->trigger();
+        QCOMPARE(a(), (feusz::Column{1, 2, 3, 4}));
+        select(0, 2);
+        QCOMPARE(action(QStringLiteral("Fill down"))->shortcut(),
+                 QKeySequence(Qt::CTRL | Qt::Key_D));
+        action(QStringLiteral("Fill down"))->trigger();
+        QCOMPARE(a(), (feusz::Column{1, 1, 1, 4}));
+        doc.undo(); // (one step)
+        QCOMPARE(a(), (feusz::Column{1, 2, 3, 4}));
+
+        // Ctrl+Enter: what is typed in all the selected cells
+        select(0, 1);
+        t->edit(m->index(0, 0));
+        ed = t->viewport()->findChild<QLineEdit*>();
+        QVERIFY(ed);
+        ed->setText(QStringLiteral("9"));
+        QTest::keyClick(ed, Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyRelease(t, Qt::Key_Control); // (the editor gone, QTest leaves Ctrl down)
+        QCOMPARE(a(), (feusz::Column{9, 9, 3, 4}));
+        QCOMPARE(t->currentIndex().row(), 0);
+        doc.undo();
+        QCOMPARE(a(), (feusz::Column{1, 2, 3, 4}));
+
+        // rows: as many as selected
+        select(1, 2);
+        action(QStringLiteral("Insert row"))->trigger();
+        QCOMPARE(a(), (feusz::Column{1, 0, 0, 2, 3, 4}));
+        select(1, 2);
+        action(QStringLiteral("Delete row"))->trigger();
+        QCOMPARE(a(), (feusz::Column{1, 2, 3, 4}));
+
+        // the formula bar: all the digits, typed values
+        QLineEdit* bar = d.formulaBar();
+        t->setCurrentIndex(m->index(0, 0));
+        QCOMPARE(bar->text(), QStringLiteral("1.0"));
+        QVERIFY(!bar->isReadOnly());
+        bar->setText(QStringLiteral("0.30000000000000004"));
+        emit bar->returnPressed();
+        QCOMPARE(a()[0], 0.30000000000000004);
+        QCOMPARE(bar->text(), QStringLiteral("0.30000000000000004"));
+
+        // read only on grey with ƒ; past the end hatched
+        d.selectDatasets({QStringLiteral("r")});
+        m = t->model();
+        QVERIFY(m->headerData(0, Qt::Horizontal).toString().startsWith(QStringLiteral("ƒ ")));
+        QVERIFY(m->index(0, 0).data(Qt::BackgroundRole).isValid());
+        t->setCurrentIndex(m->index(0, 0));
+        QVERIFY(bar->isReadOnly());
+        d.selectDatasets({QStringLiteral("a"), QStringLiteral("b")});
+        m = t->model();
+        QCOMPARE(m->columnCount(), 2);
+        QVERIFY(!m->index(0, 1).data(Qt::BackgroundRole).isValid());
+        QCOMPARE(m->index(1, 1).data(Qt::BackgroundRole).value<QBrush>().style(), Qt::BDiagPattern);
+        QVERIFY(!m->index(4, 1).data(Qt::BackgroundRole).isValid()); // (the "+" row)
+
+        // an expression dataset's expression, in the formula bar
+        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("a*2"), {}, {}, {}, true);
+        d.selectDatasets({QStringLiteral("e")});
+        t->setCurrentIndex(t->model()->index(0, 0));
+        QCOMPARE(bar->text(), QStringLiteral("=a*2"));
+        bar->setText(QStringLiteral("=a*3"));
+        emit bar->returnPressed();
+        QCOMPARE(dynamic_cast<const feusz::DatasetExpression&>(*doc.dataset(QStringLiteral("e")))
+                     .parts()
+                     .data,
+                 QStringLiteral("a*3"));
+        QCOMPARE(m->headerData(1, Qt::Horizontal, Qt::ToolTipRole).toString(), QStringLiteral("b"));
     }
 
     // Veusz DataEditDialog: values edited, rows added at the "+" row,
