@@ -476,8 +476,19 @@ void MainWindow::createDocks() {
     fmtDock->setWidget(m_formatting);
     addDockWidget(Qt::LeftDockWidgetArea, fmtDock);
 
-    for (PropertyEditor* e : {m_properties, m_formatting})
+    for (PropertyEditor* e : {m_properties, m_formatting}) {
         connect(e, &PropertyEditor::errorMessage, this, &MainWindow::showError);
+        // Feusz (dataset_editor.md §4): a dataset setting's "→"
+        connect(e, &PropertyEditor::showDataRequested, this, [this](const QStringList& names) {
+            if (names.isEmpty()) {
+                statusBar()->showMessage(tr("The setting names no dataset."), 8000);
+                return;
+            }
+            setDataMode(true);
+            m_dataEditor->selectDatasets(names);
+            m_dataEditor->table()->setFocus();
+        });
+    }
 
     m_data = new DataBrowser(m_doc.get());
     auto* dataDock = new QDockWidget(tr("Data"), this);
@@ -514,6 +525,11 @@ void MainWindow::createDocks() {
         setDataMode(true);
         if (!m_dataEditor->pasteAsNew())
             statusBar()->showMessage(tr("The clipboard has no table to paste."), 8000);
+    });
+    // (§4) a usage clicked in the Dataset pane: its widget in the Plot mode
+    connect(m_dataEditor, &DataEditor::widgetRequested, this, [this](const QString& path) {
+        setDataMode(false);
+        selectWidget(path, QStringLiteral("new"));
     });
     connect(m_dataEditor, &DataEditor::summaryChanged, this, [this](const QString& summary) {
         if (!m_summaryLabel)

@@ -68,6 +68,9 @@ public:
 
 signals:
     void errorMessage(const QString& msg);
+    // Feusz (dataset_editor.md §4): a dataset setting's "→" clicked:
+    // datasets `names` to show in the Data mode (none if it names none)
+    void showDataRequested(const QStringList& names);
 
 protected:
     // (PR #840) Ctrl+B, I and U in the text editors
@@ -91,6 +94,8 @@ private:
     // Veusz controls LineSet and FillSet: a row for each line or fill
     QWidget* styleSetEditor(const QString& path, const Setting& s);
     // Veusz controls Datasets and Strings: a row for each item
+    // `combo` (a dataset setting's) with a "→" button for the Data mode
+    QWidget* withDataButton(QComboBox* combo);
     QWidget* listEditor(const QString& path, const SettingSpec& sp, const QStringList& values);
     // a new value for the setting, of each widget edited (one step)
     void commitValue(const QString& settingPath, const QVariant& value);

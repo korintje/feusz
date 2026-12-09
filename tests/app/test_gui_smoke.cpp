@@ -5620,6 +5620,39 @@ private slots:
         QVERIFY(w.dataMode());
         QCOMPARE(w.dataEditor()->browser()->selectedNames(),
                  (QStringList{QStringLiteral("u"), QStringLiteral("v")}));
+        // the Dataset pane lists where they are used; a widget clicked
+        // there is shown in the Plot mode
+        QListWidget* usages = w.dataEditor()->usages();
+        QStringList texts;
+        for (int i = 0; i < usages->count(); ++i)
+            texts << usages->item(i)->text();
+        QVERIFY2(texts.contains(QStringLiteral("u: xy1 — xData")), qPrintable(texts.join('|')));
+        QVERIFY2(texts.contains(QStringLiteral("v: xy1 — yData")), qPrintable(texts.join('|')));
+        w.dataEditor()->selectDatasets({QStringLiteral("other")});
+        QCOMPARE(usages->count(), 1);
+        QVERIFY(!(usages->item(0)->flags() & Qt::ItemIsEnabled)); // "(not used)"
+        w.dataEditor()->selectDatasets({QStringLiteral("u")});
+        QCOMPARE(usages->count(), 1);
+        emit usages->itemClicked(usages->item(0));
+        QVERIFY(!w.dataMode());
+        QCOMPARE(w.selectedWidgets().size(), size_t(1));
+        QCOMPARE(w.selectedWidgets().front()->name(), QStringLiteral("xy1"));
+        // "→" beside a dataset setting: what it names, or its expression
+        const auto toData = [&](const QString& settingPath) -> QToolButton* {
+            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+                for (QTreeWidgetItemIterator it(p); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() == settingPath)
+                        if (QWidget* cell = p->itemWidget(*it, 1))
+                            return cell->findChild<QToolButton*>(QStringLiteral("ShowDataButton"));
+            return nullptr;
+        };
+        QToolButton* button = nullptr;
+        QTRY_VERIFY((button = toData(QStringLiteral("/page1/graph1/xy1/yData"))));
+        QVERIFY(qobject_cast<QComboBox*>(PropertyEditor::valueEditor(button->parentWidget())));
+        button->click();
+        QVERIFY(w.dataMode());
+        QCOMPARE(w.dataEditor()->browser()->selectedNames(), QStringList{QStringLiteral("v")});
+        w.setDataMode(false);
         // nothing used: no entry
         w.setDataMode(false);
         w.selectWidget(QStringLiteral("/page1/graph1/x"), QStringLiteral("new"));

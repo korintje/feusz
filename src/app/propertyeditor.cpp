@@ -3,6 +3,7 @@
 
 #include "core/commandinterface.h"
 #include "core/dataset.h"
+#include "core/datasetrename.h"
 #include "core/document.h"
 #include "core/error.h"
 #include "core/operations.h"
@@ -341,7 +342,7 @@ QWidget* PropertyEditor::makeEditor(Setting* s) {
     }
 
     if (sp.cls == QLatin1String("Dataset") || sp.cls == QLatin1String("DatasetExtended"))
-        return textCombo(path, datasetNames(sp), text);
+        return withDataButton(textCombo(path, datasetNames(sp), text));
 
     if (sp.cls == QLatin1String("Axis"))
         return textCombo(path, axisNames(*s), text);
@@ -773,6 +774,32 @@ QWidget* PropertyEditor::withTextBox(const QString& path, QWidget* editor,
     layout->addWidget(editor, 1);
     layout->addWidget(more);
     cell->setProperty("valueEditor", QVariant::fromValue<QWidget*>(editor));
+    return cell;
+}
+
+QWidget* PropertyEditor::withDataButton(QComboBox* combo) {
+    // Feusz (dataset_editor.md §4): "→ Data" beside a dataset setting:
+    // the datasets it names (or its expression does) in the Data mode
+    auto* cell = new QWidget;
+    auto* toData = new QToolButton;
+    toData->setObjectName(QStringLiteral("ShowDataButton"));
+    toData->setText(QStringLiteral("→"));
+    toData->setToolTip(tr("Show the data in the Data mode"));
+    toData->setAutoRaise(true);
+    connect(toData, &QToolButton::clicked, this, [this, combo] {
+        const QString text = combo->currentText().trimmed();
+        QStringList names;
+        for (const auto& [name, entry] : m_doc->datasets())
+            if (name == text || expressionNamesDataset(text, name))
+                names << name;
+        emit showDataRequested(names);
+    });
+    auto* layout = new QHBoxLayout(cell);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(combo, 1);
+    layout->addWidget(toData);
+    cell->setProperty("valueEditor", QVariant::fromValue<QWidget*>(combo));
     return cell;
 }
 
