@@ -506,6 +506,13 @@ void MainWindow::createDocks() {
     connect(m_dataEditor, &DataEditor::editRequested, this, &MainWindow::recreateDataset);
     connect(m_dataEditor, &DataEditor::message, this,
             [this](const QString& msg) { statusBar()->showMessage(msg, 8000); });
+    // (dataset_editor.md §8.3) a table pasted in the Data pane: drafted
+    // in the Data mode
+    connect(m_data, &DataBrowser::pasteTextRequested, this, [this] {
+        setDataMode(true);
+        if (!m_dataEditor->pasteAsNew())
+            statusBar()->showMessage(tr("The clipboard has no table to paste."), 8000);
+    });
     connect(m_dataEditor, &DataEditor::summaryChanged, this, [this](const QString& summary) {
         if (!m_summaryLabel)
             return;

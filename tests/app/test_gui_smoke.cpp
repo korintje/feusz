@@ -3672,6 +3672,17 @@ private slots:
                  (feusz::Column{1.0, 1.0}));
         QCOMPARE(w.document()->root()->children().size(), widgets);
         w.document()->undo();
+        // (§8.3) a table pasted in the Data pane: a draft of new datasets
+        QApplication::clipboard()->setText(QStringLiteral("5\n6\n"));
+        browser->view()->setFocus();
+        QTest::keyClick(browser->view(), Qt::Key_V, Qt::ControlModifier);
+        QTest::keyRelease(browser->view(), Qt::Key_Control);
+        QVERIFY(w.dataEditor()->pasteDraft()->isVisible());
+        w.dataEditor()
+            ->pasteDraft()
+            ->findChild<QPushButton*>(QStringLiteral("PasteCancel"))
+            ->click();
+        table->setFocus();
         // (§6.3) the selection's statistics in the status bar
         auto* summaryLabel = w.findChild<QLabel*>(QStringLiteral("SelectionSummary"));
         table->selectionModel()->select(
@@ -5510,6 +5521,69 @@ private slots:
         d.selectDatasets({QStringLiteral("a")});
         d.selectDatasets({QStringLiteral("z")});
         QCOMPARE(t->model()->index(0, 0).data().toDouble(), bottom);
+    }
+
+    // Feusz (dataset_editor.md §8.3): a table pasted as new datasets, from
+    // a draft shown in place of the table
+    void dataPasteAsNew() {
+        feusz::Document doc;
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        QWidget* draft = d.pasteDraft();
+        QVERIFY(!draft->isVisible());
+        QApplication::clipboard()->setText(QStringLiteral("x\t+-\tname\n1\t0.1\ta\n2\t0.2\tb\n"));
+        // Paste with nothing shown
+        QAction* paste = d.table()->findChild<QAction*>(QStringLiteral("TablePaste"));
+        QVERIFY(paste->isEnabled());
+        paste->trigger();
+        QVERIFY(draft->isVisible());
+        QVERIFY(!d.table()->isVisible());
+        auto* header = draft->findChild<QCheckBox*>(QStringLiteral("PasteHeader"));
+        auto* columns = draft->findChild<QTableWidget*>(QStringLiteral("PasteColumns"));
+        QVERIFY(header->isChecked());
+        QCOMPARE(columns->columnCount(), 3);
+        QCOMPARE(columns->rowCount(), 3 + 2);
+        QCOMPARE(columns->item(0, 0)->text(), QStringLiteral("x"));
+        QCOMPARE(static_cast<QComboBox*>(columns->cellWidget(1, 2))->currentIndex(), 1); // text
+        QCOMPARE(static_cast<QComboBox*>(columns->cellWidget(2, 1))->currentIndex(), 1); // +-
+
+        // a bad name: told in the draft, nothing made
+        columns->item(0, 0)->setText(QString());
+        draft->findChild<QPushButton*>(QStringLiteral("PasteCreate"))->click();
+        QVERIFY(!draft->findChild<QLabel*>(QStringLiteral("PasteError"))->text().isEmpty());
+        QVERIFY(doc.datasets().empty());
+        // changed, then made: one undo step, shown
+        columns->item(0, 0)->setText(QStringLiteral("x"));
+        columns->item(0, 2)->setText(QStringLiteral("label"));
+        draft->findChild<QPushButton*>(QStringLiteral("PasteCreate"))->click();
+        QVERIFY(!draft->isVisible());
+        QVERIFY(d.table()->isVisible());
+        QCOMPARE(doc.datasets().size(), size_t(2));
+        const auto& x = dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("x")));
+        QCOMPARE(x.data(), (feusz::Column{1, 2}));
+        QCOMPARE(*x.serr(), (feusz::Column{0.1, 0.2}));
+        QCOMPARE(
+            dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("label"))).data(),
+            (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        QCOMPARE(browser.selectedNames(),
+                 (QStringList{QStringLiteral("label"), QStringLiteral("x")}));
+        QVERIFY(d.table()->model());
+        doc.undo();
+        QVERIFY(doc.datasets().empty());
+
+        // no names: the first row is values; Ctrl+Shift+V; cancelled
+        d.table()->findChild<QAction*>(QStringLiteral("PasteNew"))->trigger();
+        header->setChecked(false);
+        QCOMPARE(columns->rowCount(), 3 + 3);
+        QCOMPARE(columns->item(0, 0)->text(), QStringLiteral("pasted"));
+        draft->findChild<QPushButton*>(QStringLiteral("PasteCancel"))->click();
+        QVERIFY(!draft->isVisible());
+        QVERIFY(doc.datasets().empty());
+        // nothing to paste
+        QApplication::clipboard()->clear();
+        QVERIFY(!d.pasteAsNew());
     }
 
     // Feusz (dataset_editor.md E7, E8): a sheet for each tag; the rows of

@@ -278,6 +278,12 @@ DataBrowser::DataBrowser(Document* doc, QWidget* parent, bool checkable)
         rename->setShortcutContext(Qt::WidgetShortcut);
         connect(rename, &QAction::triggered, this, &DataBrowser::editName);
         m_view->addAction(rename);
+        // (dataset_editor.md §8.3) Ctrl+V here: datasets, or a table
+        auto* pasteKey = new QAction(tr("&Paste"), m_view);
+        pasteKey->setShortcut(QKeySequence::Paste);
+        pasteKey->setShortcutContext(Qt::WidgetShortcut);
+        connect(pasteKey, &QAction::triggered, this, &DataBrowser::paste);
+        m_view->addAction(pasteKey);
         // (dataset_editor.md §4) its values shown in the Data mode
         connect(m_view, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item) {
             if (const QString n = item->data(Name, kNameRole).toString(); !n.isEmpty())
@@ -540,7 +546,9 @@ QMenu* DataBrowser::createContextMenu() {
     // (Veusz: Paste whenever the clipboard has datasets)
     const QMimeData* clip = QGuiApplication::clipboard()->mimeData();
     const bool canPaste = clip && clip->hasFormat(QLatin1String(kDataMimeType));
-    if (names.isEmpty() && files.isEmpty() && !canPaste)
+    // (Feusz, dataset_editor.md §8.3: a table as text)
+    const bool canPasteText = !canPaste && !m_checkable && clip && clip->hasText();
+    if (names.isEmpty() && files.isEmpty() && !canPaste && !canPasteText)
         return nullptr;
     auto* menu = new QMenu(this);
     if (names.isEmpty()) {
@@ -548,6 +556,8 @@ QMenu* DataBrowser::createContextMenu() {
             fileMenu(menu, files);
         if (canPaste)
             menu->addAction(tr("Paste"), this, &DataBrowser::paste);
+        if (canPasteText)
+            menu->addAction(tr("Paste as new datasets…"), this, &DataBrowser::pasteTextRequested);
         return menu;
     }
     auto apply = [this](std::unique_ptr<Operation> op) {
@@ -637,6 +647,8 @@ QMenu* DataBrowser::createContextMenu() {
     }
     if (canPaste)
         menu->addAction(tr("Paste"), this, &DataBrowser::paste);
+    if (canPasteText)
+        menu->addAction(tr("Paste as new datasets…"), this, &DataBrowser::pasteTextRequested);
     return menu;
 }
 
@@ -654,6 +666,12 @@ void DataBrowser::copySelected() {
 void DataBrowser::paste() {
     // Veusz _paste(): OperationDataPaste
     const QMimeData* clip = QGuiApplication::clipboard()->mimeData();
+    if (clip && !clip->hasFormat(QLatin1String(kDataMimeType)) && clip->hasText() && !m_checkable) {
+        // Feusz (dataset_editor.md §8.3): a table from elsewhere, to make
+        // new datasets of
+        emit pasteTextRequested();
+        return;
+    }
     if (!clip || !clip->hasFormat(QLatin1String(kDataMimeType)))
         return;
     try {
