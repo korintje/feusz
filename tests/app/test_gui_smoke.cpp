@@ -68,6 +68,7 @@
 #include <QDropEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QHeaderView>
 #include <QIcon>
 #include <QImage>
 #include <QKeySequenceEdit>
@@ -5786,6 +5787,51 @@ private slots:
 
     // Feusz (dataset_editor.md E7, E8): a sheet for each tag; the rows of
     // the datasets shown sorted together
+    // Feusz (dataset_editor.md §6.1): a header dragged moves its dataset,
+    // all its columns, among those shown; the cell stays current
+    void dataColumnOrder() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0}, QVariantList{0.1, 0.2});
+        ci.SetData(QStringLiteral("b"), QVariantList{3.0, 4.0});
+        ci.SetData(QStringLiteral("c"), QVariantList{5.0, 6.0});
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+        QTableView* t = d.table();
+        QCOMPARE(t->model()->columnCount(), 4); // a, a ±, b, c
+        QHeaderView* h = t->horizontalHeader();
+        QVERIFY(h->sectionsMovable());
+        t->setCurrentIndex(t->model()->index(1, 1)); // (a's ±)
+        // c to the front
+        h->moveSection(3, 0);
+        QCOMPARE(d.shownDatasets(),
+                 (QStringList{QStringLiteral("c"), QStringLiteral("a"), QStringLiteral("b")}));
+        for (int i = 0; i < h->count(); ++i)
+            QCOMPARE(h->visualIndex(i), i); // (the order is the model's)
+        QCOMPARE(t->model()->headerData(0, Qt::Horizontal, Qt::ToolTipRole).toString(),
+                 QStringLiteral("c"));
+        QCOMPARE(t->currentIndex(), t->model()->index(1, 2));
+        // (the header in two levels: the dataset above its columns)
+        QCOMPARE(
+            t->model()->headerData(2, Qt::Horizontal, feusz::app::DatasetHeaderRole).toString(),
+            QStringLiteral("a"));
+        QCOMPARE(t->model()->headerData(2, Qt::Horizontal, feusz::app::ColumnHeaderRole).toString(),
+                 QStringLiteral("Sym. errors"));
+        // a's error column dragged after b: all of a goes there
+        h->moveSection(2, 3);
+        QCOMPARE(d.shownDatasets(),
+                 (QStringList{QStringLiteral("c"), QStringLiteral("b"), QStringLiteral("a")}));
+        QCOMPARE(t->model()->index(0, 3).data().toString(), QStringLiteral("0.1"));
+        // a dataset alone: nothing to move
+        d.selectDatasets({QStringLiteral("a")});
+        h->moveSection(1, 0);
+        QCOMPARE(h->visualIndex(0), 0);
+        QCOMPARE(t->model()->index(0, 0).data().toString(), QStringLiteral("1"));
+    }
+
     void dataSheetsAndSort() {
         feusz::Document doc;
         feusz::CommandInterface ci(doc);
