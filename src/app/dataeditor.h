@@ -18,6 +18,7 @@
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QTabBar;
 class QTableView;
 
 namespace feusz {
@@ -63,6 +64,14 @@ public:
     int replaceAll(const QString& text, const QString& with);
     // only the rows with a cell containing `text` shown (the data stay)
     void setRowFilter(const QString& text);
+    // Feusz (dataset_editor.md E7): the sheets under the table, the Data
+    // pane's selection first, then one for each tag showing the datasets
+    // with it
+    QTabBar* sheets() const { return m_sheets; }
+    // Feusz (dataset_editor.md E8): the rows of all the datasets shown
+    // sorted by the current cell's column, one undo step; only when they
+    // have one length and can all be edited (else says why)
+    bool sortRows(bool descending);
     // the panel of what the datasets are, with the buttons (laid out
     // below the table until it is put elsewhere)
     QWidget* panel() const { return m_panel; }
@@ -81,7 +90,11 @@ signals:
     void summaryChanged(const QString& summary);
 
 private:
+    // the Data pane's selection shown (on its sheet)
     void datasetsSelected(const QStringList& names);
+    void showDatasets(const QStringList& names);
+    void updateSheets();
+    void sheetChosen(int index);
     void updateButtons();
     void deleteDatasets();
     void unlinkDatasets();
@@ -124,6 +137,7 @@ private:
     QLineEdit *m_findText, *m_replaceText;
     QWidget* m_replaceRow;
     bool m_lowFirst = false; // 2D grids shown lowest y first
+    QTabBar* m_sheets;
     QWidget* m_panel;
     QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
     QStringList m_names; // shown in the table

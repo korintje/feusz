@@ -31,8 +31,10 @@
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStyledItemDelegate>
+#include <QTabBar>
 #include <QTableView>
 #include <QVBoxLayout>
 
@@ -678,6 +680,10 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
         // (Feusz, dataset_editor.md §6.3)
         {tr("Find…"), QKeySequence::Find, [this] { showFind(); }},
         {tr("Replace…"), QKeySequence(Qt::CTRL | Qt::Key_H), [this] { showFind(true); }},
+        {{}, {}, {}},
+        // (Feusz, dataset_editor.md E8)
+        {tr("Sort ascending"), {}, [this] { sortRows(false); }},
+        {tr("Sort descending"), {}, [this] { sortRows(true); }},
     };
     for (const auto& [text, key, slot] : actions) {
         auto* a = new QAction(text, m_table);
@@ -821,10 +827,20 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     m_findBar->hide();
     layout->addWidget(m_findBar);
     layout->addWidget(m_table, 1);
+    // (E7) the sheets
+    m_sheets = new QTabBar(this);
+    m_sheets->setObjectName(QStringLiteral("SheetTabs"));
+    m_sheets->setShape(QTabBar::RoundedSouth);
+    m_sheets->setExpanding(false);
+    m_sheets->addTab(tr("Selection"));
+    m_sheets->setTabToolTip(0, tr("The datasets selected in the Data pane"));
+    connect(m_sheets, &QTabBar::currentChanged, this, &DataEditor::sheetChosen);
+    layout->addWidget(m_sheets);
     layout->addWidget(m_panel);
 
     connect(m_browser, &DataBrowser::selectedChanged, this, &DataEditor::datasetsSelected);
     connect(m_doc, &Document::changed, this, &DataEditor::updateButtons);
+    connect(m_doc, &Document::changed, this, &DataEditor::updateSheets);
     connect(m_doc, &Document::changed, this, &DataEditor::updateFormula);
     connect(m_doc, &Document::changed, this, [this] {
         applyRowFilter();
@@ -833,6 +849,7 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     // (Feusz: those the Data pane has selected, where Veusz shows the
     // first dataset)
     datasetsSelected(m_browser->selectedNames());
+    updateSheets();
 }
 
 DataEditor::~DataEditor() = default;
@@ -849,6 +866,102 @@ void DataEditor::selectDatasets(const QStringList& names) {
 }
 
 void DataEditor::datasetsSelected(const QStringList& names) {
+    // (choosing datasets in the Data pane goes back to its sheet)
+    if (m_sheets->currentIndex() > 0) {
+        const QSignalBlocker block(m_sheets);
+        m_sheets->setCurrentIndex(0);
+    }
+    showDatasets(names);
+}
+
+void DataEditor::updateSheets() {
+    // Feusz (dataset_editor.md E7): a sheet for each tag, in order
+    QStringList tags;
+    for (const auto& [name, entry] : m_doc->datasets())
+        for (const QString& t : entry.tags)
+            if (!tags.contains(t))
+                tags << t;
+    std::sort(tags.begin(), tags.end());
+    QStringList now;
+    for (int i = 1; i < m_sheets->count(); ++i)
+        now << m_sheets->tabData(i).toString();
+    if (tags != now) {
+        const QString current = m_sheets->tabData(m_sheets->currentIndex()).toString();
+        const QSignalBlocker block(m_sheets);
+        while (m_sheets->count() > 1)
+            m_sheets->removeTab(1);
+        for (const QString& t : tags) {
+            const int i = m_sheets->addTab(t);
+            m_sheets->setTabData(i, t);
+            m_sheets->setTabToolTip(i, tr("The datasets tagged '%1'").arg(t));
+        }
+        m_sheets->setCurrentIndex(current.isEmpty() ? 0
+                                                    : std::max(0, int(tags.indexOf(current)) + 1));
+    }
+    m_sheets->setVisible(!tags.isEmpty());
+    // (the sheet's datasets may have changed)
+    if (m_sheets->currentIndex() > 0)
+        sheetChosen(m_sheets->currentIndex());
+    else if (tags != now)
+        showDatasets(m_browser->selectedNames());
+}
+
+void DataEditor::sheetChosen(int index) {
+    if (index <= 0) {
+        showDatasets(m_browser->selectedNames());
+        return;
+    }
+    const QString tag = m_sheets->tabData(index).toString();
+    QStringList names;
+    for (const auto& [name, entry] : m_doc->datasets())
+        if (entry.tags.contains(tag))
+            names << name;
+    showDatasets(names);
+}
+
+bool DataEditor::sortRows(bool descending) {
+    // Feusz (dataset_editor.md E8): the rows stay together, so every
+    // dataset shown is sorted the same way
+    auto* model = dynamic_cast<DataTableModel*>(m_table->model());
+    const QModelIndex at = m_table->currentIndex();
+    if (!model || !at.isValid())
+        return false;
+    QStringList shown;
+    for (int c = 0; c < model->columnCount(); ++c) {
+        const QString n = model->source(model->index(0, c)).name;
+        if (!n.isEmpty() && !shown.contains(n))
+            shown << n;
+    }
+    qsizetype length = -1;
+    for (const QString& n : shown) {
+        const auto ds = m_doc->dataset(n);
+        if (!ds || ds->dimensions() != 1 || !datasetEditable(*ds)) {
+            emit message(tr("Not sorted: '%1' cannot be edited.").arg(n));
+            return false;
+        }
+        if (length >= 0 && ds->size() != length) {
+            emit message(tr("Not sorted: the datasets shown differ in length."));
+            return false;
+        }
+        length = ds->size();
+    }
+    const DataTableModel::Source key = model->source(at);
+    try {
+        const auto order =
+            datasetedit::sortOrder(*m_doc->dataset(key.name), key.column, descending);
+        auto op = std::make_unique<OperationMultiple>(tr("sort rows"));
+        for (const QString& n : shown)
+            op->add(std::make_unique<OperationDatasetEdit>(
+                n, datasetedit::withRowsOrdered(*m_doc->dataset(n), order), op->description()));
+        m_doc->applyOperation(std::move(op));
+    } catch (const Error& e) {
+        emit message(tr("Not sorted: %1").arg(e.message()));
+        return false;
+    }
+    return true;
+}
+
+void DataEditor::showDatasets(const QStringList& names) {
     // Veusz slotDatasetsSelected(): a model for the datasets' kind
     if (names == m_names && m_table->model())
         return;

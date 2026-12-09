@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <vector>
 
 namespace feusz {
 
@@ -70,6 +71,13 @@ std::shared_ptr<const Dataset> withValue(const Dataset& ds, int column, qsizetyp
 std::shared_ptr<const Dataset> withRowsInserted(const Dataset& ds, qsizetype row, qsizetype count);
 // Veusz deleteRows()
 std::shared_ptr<const Dataset> withRowsDeleted(const Dataset& ds, qsizetype row, qsizetype count);
+// Feusz (dataset_editor.md E8): the order of the rows sorting column
+// `column` of 1D dataset `key` (numbers, NaN last; texts as the locale
+// compares them; date/times), stable
+std::vector<qsizetype> sortOrder(const Dataset& key, int column, bool descending);
+// the rows of `ds` in `order` (as sortOrder() gives, of the same length)
+std::shared_ptr<const Dataset> withRowsOrdered(const Dataset& ds,
+                                               const std::vector<qsizetype>& order);
 // Veusz OperationDatasetSetVal2D (row 0 has the lowest y)
 std::shared_ptr<const Dataset> with2DValue(const Dataset2D& ds, qsizetype row, qsizetype column,
                                            double value);

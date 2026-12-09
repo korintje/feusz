@@ -96,6 +96,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTableWidget>
@@ -5494,6 +5495,69 @@ private slots:
         d.selectDatasets({QStringLiteral("a")});
         d.selectDatasets({QStringLiteral("z")});
         QCOMPARE(t->model()->index(0, 0).data().toDouble(), bottom);
+    }
+
+    // Feusz (dataset_editor.md E7, E8): a sheet for each tag; the rows of
+    // the datasets shown sorted together
+    void dataSheetsAndSort() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{3.0, 1.0, 2.0});
+        ci.SetData(QStringLiteral("b"), QVariantList{30.0, 10.0, 20.0});
+        ci.SetData(QStringLiteral("c"), QVariantList{1.0});
+        ci.SetDataRange(QStringLiteral("r"), 3, QVariantList{0.0, 1.0}, {}, {}, {}, true);
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        QTabBar* sheets = d.sheets();
+        QVERIFY(!sheets->isVisible()); // (no tags)
+        doc.applyOperation(std::make_unique<feusz::OperationDataTag>(
+            QStringLiteral("t1"), QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        doc.applyOperation(std::make_unique<feusz::OperationDataTag>(
+            QStringLiteral("t2"), QStringList{QStringLiteral("c")}));
+        QVERIFY(sheets->isVisible());
+        QCOMPARE(sheets->count(), 3);
+        QCOMPARE(sheets->tabText(1), QStringLiteral("t1"));
+        sheets->setCurrentIndex(1);
+        QTableView* t = d.table();
+        QCOMPARE(t->model()->columnCount(), 2);
+        QCOMPARE(t->model()->headerData(1, Qt::Horizontal, Qt::ToolTipRole).toString(),
+                 QStringLiteral("b"));
+        const auto values = [&](const char* n) {
+            return dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QLatin1String(n))).data();
+        };
+
+        // sorted by the current column, the other with it; one undo step
+        t->setCurrentIndex(t->model()->index(0, 0));
+        QVERIFY(d.sortRows(false));
+        QCOMPARE(values("a"), (feusz::Column{1, 2, 3}));
+        QCOMPARE(values("b"), (feusz::Column{10, 20, 30}));
+        t->setCurrentIndex(t->model()->index(0, 1));
+        QVERIFY(d.sortRows(true));
+        QCOMPARE(values("a"), (feusz::Column{3, 2, 1}));
+        doc.undo();
+        QCOMPARE(values("b"), (feusz::Column{10, 20, 30}));
+        doc.undo();
+        QCOMPARE(values("a"), (feusz::Column{3, 1, 2}));
+        QCOMPARE(sheets->currentIndex(), 1); // (still on the sheet)
+
+        // choosing in the Data pane goes back to its sheet
+        browser.select({QStringLiteral("a"), QStringLiteral("c")});
+        QCOMPARE(sheets->currentIndex(), 0);
+        QCOMPARE(t->model()->columnCount(), 2);
+        // not sorted: lengths differ, or read only
+        QSignalSpy told(&d, &DataEditor::message);
+        t->setCurrentIndex(t->model()->index(0, 0));
+        QVERIFY(!d.sortRows(false));
+        QCOMPARE(told.count(), 1);
+        browser.select({QStringLiteral("a"), QStringLiteral("r")});
+        t->setCurrentIndex(t->model()->index(0, 0));
+        QVERIFY(!d.sortRows(false));
+        QCOMPARE(values("a"), (feusz::Column{3, 1, 2}));
+        // a tag gone, its sheet too
+        doc.undo(); // (the tag t2)
+        QCOMPARE(sheets->count(), 2);
     }
 
     // Veusz DataEditDialog: values edited, rows added at the "+" row,
