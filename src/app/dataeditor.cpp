@@ -675,6 +675,14 @@ public:
         setHorizontalHeader(new GroupHeader(this));
     }
 
+    // the header laid out again for a new model: Qt keeps its height
+    // when the number of columns stays (one dataset with errors, then
+    // two datasets: one line of header text, then two)
+    void relayoutHeader() {
+        horizontalHeader()->updateGeometry();
+        updateGeometries();
+    }
+
     void moveBy(int rows) {
         const QModelIndex i = currentIndex();
         if (!i.isValid() || !model())
@@ -1266,6 +1274,7 @@ void DataEditor::showDatasets(const QStringList& names) {
         low->setVisible(dynamic_cast<Model2D*>(model) != nullptr);
     QAbstractItemModel* old = m_table->model();
     m_table->setModel(model);
+    static_cast<DataTable*>(m_table)->relayoutHeader();
     if (model) {
         connect(m_table->selectionModel(), &QItemSelectionModel::currentChanged, this,
                 &DataEditor::updateFormula);
