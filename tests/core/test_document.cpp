@@ -230,6 +230,21 @@ private slots:
         QCOMPARE(xPos->fromUIText(QStringLiteral("x+1")), QVariant(QStringLiteral("x+1")));
         QCOMPARE(xPos->fromUIText(QStringLiteral("0.1, x")), QVariant(QStringLiteral("0.1, x")));
 
+        // Veusz FloatDict: a line "name = value" for each, sorted
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("fit"), {{QStringLiteral("name"), QStringLiteral("f")}});
+        Setting* values = doc.resolveWidget(nullptr, QStringLiteral("/page1/graph1/f"))
+                              ->settings()
+                              .setting(QStringLiteral("values"));
+        QCOMPARE(values->toUIText(), QStringLiteral("a = 0\nb = 1"));
+        const QVariant dict = values->fromUIText(QStringLiteral(" c = 2.5 \n\na=1e-3\n"));
+        QCOMPARE(dict.toMap(),
+                 (QVariantMap{{QStringLiteral("a"), 1e-3}, {QStringLiteral("c"), 2.5}}));
+        values->setValue(dict);
+        QCOMPARE(values->toUIText(), QStringLiteral("a = 0.001\nc = 2.5"));
+        QVERIFY_THROWS_EXCEPTION(Error, values->fromUIText(QStringLiteral("a 1")));
+        QVERIFY_THROWS_EXCEPTION(Error, values->fromUIText(QStringLiteral("a = x")));
+
         // uiFloatToString follows Veusz ui_floattostring
         QCOMPARE(uiFloatToString(0.5), QStringLiteral("0.5"));
         QCOMPARE(uiFloatToString(12345.0), QStringLiteral("12345"));

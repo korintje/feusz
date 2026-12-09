@@ -6473,6 +6473,63 @@ private slots:
             QStringLiteral("changed"));
     }
 
+    // a fit's Parameters (Veusz FloatDict: "name = value" lines) and its
+    // fixed parameters (a list): each row as high as its editor, also as
+    // the text grows (rows were all as high as the first)
+    void multiLineRows() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString file = tmp.filePath(QStringLiteral("fit.vsz"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                    "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                    "Add('fit', name='fit1', autoadd=False)\nTo('fit1')\n"
+                    "Set('values', {'a': 0.0, 'b': 1.0, 'c': 2.5})\n"
+                    "Set('fixed', ('a', 'b', 'c'))\n");
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(file, false));
+        auto* tree = w.findChild<QTreeView*>(QStringLiteral("WidgetTree"));
+        auto* model = tree->model();
+        const QModelIndex page = model->index(0, 0, model->index(0, 0));
+        tree->setCurrentIndex(model->index(0, 0, model->index(0, 0, page)));
+        const QString values = QStringLiteral("/page1/graph1/fit1/values");
+        const QString fixed = QStringLiteral("/page1/graph1/fit1/fixed");
+        auto rowOf = [&](const QString& path) {
+            for (PropertyEditor* e : allEditors(w))
+                for (QTreeWidgetItemIterator it(e); *it; ++it)
+                    if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
+                        return std::make_pair(e->visualItemRect(*it).height(),
+                                              e->itemWidget(*it, 1)->height());
+            return std::make_pair(-1, -1);
+        };
+        auto* edit = qobject_cast<feusz::app::MultiLineEdit*>(editorOf(w, values));
+        QVERIFY(edit);
+        QCOMPARE(edit->toPlainText(), QStringLiteral("a = 0\nb = 1\nc = 2.5"));
+        const int line = edit->fontMetrics().height();
+        QTRY_VERIFY(rowOf(values).first >= 3 * line);
+        QCOMPARE(rowOf(values).first, rowOf(values).second);
+        QTRY_VERIFY(rowOf(fixed).first >= 3 * line);
+        QCOMPARE(rowOf(fixed).first, rowOf(fixed).second);
+
+        // typing a line: the editor and its row grow; leaving sets it
+        edit->setPlainText(QStringLiteral("a = 0\nb = 1\nc = 2.5\nd = 4"));
+        QTRY_VERIFY(rowOf(values).first >= 4 * line);
+        QCOMPARE(rowOf(values).first, rowOf(values).second);
+        emit edit->focusLost();
+        QTRY_COMPARE(w.document()
+                         ->resolveSetting(nullptr, values)
+                         ->value()
+                         .toMap()
+                         .value(QStringLiteral("d")),
+                     QVariant(4.0));
+        QTRY_VERIFY(rowOf(values).first >= 4 * line);
+    }
+
     // Veusz' icons of style choices: drawn, not blank
     void settingIcons() {
         feusz::Document doc;

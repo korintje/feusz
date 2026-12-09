@@ -432,6 +432,15 @@ QString Setting::toUIText() const {
     }
     if (!v.isValid())
         return {};
+    if (cls == QLatin1String("FloatDict") && v.metaType().id() == QMetaType::QVariantMap) {
+        // Veusz FloatDict.toUIText(): a line "name = value" for each,
+        // sorted by name
+        const QVariantMap m = v.toMap();
+        QStringList lines;
+        for (auto it = m.cbegin(); it != m.cend(); ++it)
+            lines << it.key() + QStringLiteral(" = ") + uiFloatToString(it.value().toDouble());
+        return lines.join(QLatin1Char('\n'));
+    }
     if (v.metaType().id() == QMetaType::QVariantMap)
         return pyRepr(v);
     return v.toString();
@@ -492,8 +501,20 @@ QVariant Setting::fromUIText(const QString& text) const {
         }
         return normalize(nums);
     }
-    if (cls == QLatin1String("FloatDict"))
-        throw Error(QStringLiteral("Setting '%1' cannot be edited as text yet").arg(sp.name));
+    if (cls == QLatin1String("FloatDict")) {
+        // Veusz FloatDict.fromUIText(): lines of "name = value", blank
+        // lines skipped
+        QVariantMap out;
+        for (const QString& line : text.split(QLatin1Char('\n'))) {
+            if (line.trimmed().isEmpty())
+                continue;
+            const QStringList p = line.trimmed().split(QLatin1Char('='));
+            if (p.size() != 2)
+                invalid(sp, text);
+            out.insert(p[0].trimmed(), parseFloat(sp, p[1]));
+        }
+        return normalize(out);
+    }
     return normalize(text);
 }
 
