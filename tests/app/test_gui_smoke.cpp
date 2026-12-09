@@ -5597,6 +5597,50 @@ private slots:
         QVERIFY(!d.pasteAsNew());
     }
 
+    // Feusz (dataset_editor.md §6.2): the "+": a new dataset from a name
+    // and a value or an expression, shown beside the others
+    void dataNewColumn() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0});
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a")});
+        auto* bar = d.findChild<QWidget*>(QStringLiteral("NewColumnBar"));
+        QVERIFY(!bar->isVisible());
+        d.findChild<QToolButton*>(QStringLiteral("NewColumnButton"))->click();
+        QVERIFY(bar->isVisible());
+        // a number, down the longest dataset shown
+        d.findChild<QLineEdit*>(QStringLiteral("NewColumnName"))->setText(QStringLiteral("w"));
+        d.findChild<QLineEdit*>(QStringLiteral("NewColumnValue"))->setText(QStringLiteral("0.5"));
+        d.findChild<QPushButton*>(QStringLiteral("NewColumnAdd"))->click();
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("w"))).data(),
+                 (feusz::Column{0.5, 0.5, 0.5}));
+        QCOMPARE(browser.selectedNames(), (QStringList{QStringLiteral("a"), QStringLiteral("w")}));
+        QCOMPARE(d.table()->model()->columnCount(), 2);
+        // text; an expression (a linked expression dataset)
+        QVERIFY(d.newColumn(QStringLiteral("t"), QStringLiteral("n/a")));
+        QCOMPARE(dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("t")))
+                     .data()
+                     .size(),
+                 3);
+        QVERIFY(d.newColumn(QStringLiteral("e"), QStringLiteral("= a*2")));
+        QCOMPARE(dynamic_cast<const feusz::DatasetExpression&>(*doc.dataset(QStringLiteral("e")))
+                     .parts()
+                     .data,
+                 QStringLiteral("a*2"));
+        QCOMPARE(d.table()->model()->columnCount(), 4);
+        // refused: a name taken or not valid
+        QSignalSpy told(&d, &DataEditor::message);
+        QVERIFY(!d.newColumn(QStringLiteral("a"), QStringLiteral("1")));
+        QVERIFY(!d.newColumn(QStringLiteral("x`y"), QStringLiteral("1")));
+        QCOMPARE(told.count(), 2);
+        QCOMPARE(doc.datasets().size(), size_t(4));
+    }
+
     // Feusz (dataset_editor.md E7, E8): a sheet for each tag; the rows of
     // the datasets shown sorted together
     void dataSheetsAndSort() {
