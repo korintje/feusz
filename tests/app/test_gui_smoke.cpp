@@ -4269,6 +4269,50 @@ private slots:
         prefs.reset(QStringLiteral("export_DPI"));
     }
 
+    // plan §8.2 (as PowerPoint): a label double-clicked is edited where it
+    // is drawn; Enter sets the text as one step, Esc leaves it
+    void editLabelInPlace() {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("label"), {{QStringLiteral("name"), QStringLiteral("l")}});
+        ci.Set(QStringLiteral("l/label"), QStringLiteral("Hello"));
+        ci.Set(QStringLiteral("l/xPos"), QVariantList{0.2});
+        ci.Set(QStringLiteral("l/yPos"), QVariantList{0.9});
+        auto* view = w.findChild<PageView*>();
+        w.selectWidget(QStringLiteral("/page1/l"), QStringLiteral("new"));
+        QTRY_COMPARE(view->labelBoxes().size(), size_t(1));
+        const QRectF r = view->labelBoxes()[0];
+        const QPoint at = view->viewPos(r.center()).toPoint();
+        const auto label = [&] { return ci.Get(QStringLiteral("/page1/l/label")).toString(); };
+
+        QTest::mouseDClick(view, Qt::LeftButton, {}, at);
+        QLineEdit* editor = view->labelEditor();
+        QVERIFY(editor);
+        QCOMPARE(editor->text(), QStringLiteral("Hello"));
+        QCOMPARE(editor->selectedText(), QStringLiteral("Hello"));
+        editor->setText(QStringLiteral("Hello world"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QCOMPARE(label(), QStringLiteral("Hello world"));
+        QVERIFY(!view->labelEditor());
+        QCOMPARE(ci.Get(QStringLiteral("/page1/l/xPos")).toList()[0].toDouble(), 0.2);
+        w.document()->undo();
+        QCOMPARE(label(), QStringLiteral("Hello"));
+
+        // Esc: left as it was
+        QCOMPARE(view->selectedPath(), QStringLiteral("/page1/l"));
+        QVERIFY(view->editLabelAt(at));
+        view->labelEditor()->setText(QStringLiteral("Bye"));
+        QTest::keyClick(view->labelEditor(), Qt::Key_Escape);
+        QVERIFY(!view->labelEditor());
+        QCOMPARE(label(), QStringLiteral("Hello"));
+        // (nothing else there)
+        QVERIFY(!view->editLabelAt(view->viewPos(QPointF(1, 1))));
+    }
+
     // plan §8.2 (as PowerPoint): Bring to Front and Send to Back, and the
     // page's menu for the widgets selected
     void pageOrder() {

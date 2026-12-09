@@ -17,6 +17,7 @@
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -1231,7 +1232,67 @@ void PageView::mouseDoubleClickEvent(QMouseEvent* event) {
         resetAxis(*selectedAxis(), h - 16);
         return;
     }
+    if (h == 5 && editLabelAt(event->position()))
+        return;
     QWidget::mouseDoubleClickEvent(event);
+}
+
+bool PageView::editLabelAt(QPointF pos) {
+    int item = -1;
+    if (handleAt(pos, &item) != 5 || item < 0)
+        return false;
+    finishLabelEdit(true);
+    // (a drag begun by the first click let go)
+    m_drag = -1;
+    m_bodyPress = false;
+    const render::LabelBox& box = m_labels[size_t(item)];
+    QString text;
+    try {
+        text =
+            m_doc->resolveSetting(nullptr, box.path + QStringLiteral("/label"))->value().toString();
+    } catch (const Error&) {
+        return false;
+    }
+    m_labelEditPath = box.path;
+    m_labelEdit = new QLineEdit(text, this);
+    m_labelEdit->setObjectName(QStringLiteral("LabelEditor"));
+    // (over the text, wide enough to type in)
+    QRectF r = QRectF(viewPos(box.bounds.topLeft()), viewPos(box.bounds.bottomRight()))
+                   .normalized()
+                   .adjusted(-4, 0, 4, 0);
+    const QSize hint = m_labelEdit->sizeHint();
+    r.setWidth(std::max(r.width(), 160.0));
+    r.moveTop(r.center().y() - hint.height() / 2.0);
+    r.setHeight(hint.height());
+    m_labelEdit->setGeometry(r.toAlignedRect());
+    m_labelEdit->selectAll();
+    m_labelEdit->show();
+    m_labelEdit->setFocus(Qt::MouseFocusReason);
+    connect(m_labelEdit, &QLineEdit::editingFinished, this, [this] { finishLabelEdit(true); });
+    return true;
+}
+
+void PageView::finishLabelEdit(bool accept) {
+    QLineEdit* editor = std::exchange(m_labelEdit, nullptr);
+    if (!editor)
+        return;
+    editor->disconnect(this);
+    const QString text = editor->text();
+    // (the focus back here first: hidden, the editor would pass it on to
+    // the next widget, such as the tree, which may choose another one)
+    if (editor->hasFocus())
+        setFocus(Qt::OtherFocusReason);
+    editor->hide();
+    editor->deleteLater();
+    if (accept) {
+        try {
+            const QString path = m_labelEditPath + QStringLiteral("/label");
+            if (m_doc->resolveSetting(nullptr, path)->value().toString() != text)
+                m_doc->applyOperation(OperationSettingSet::value(path, text));
+        } catch (const Error&) {
+            // (gone meanwhile)
+        }
+    }
 }
 
 void PageView::resetAxis(const render::AxisBox& box, int handle) {
@@ -2069,6 +2130,12 @@ void PageView::setPicked(const render::PickInfo& info) {
 
 void PageView::keyPressEvent(QKeyEvent* event) {
     const int k = event->key();
+    if (m_labelEdit && k == Qt::Key_Escape) {
+        // (from the label's editor: not set)
+        finishLabelEdit(false);
+        event->accept();
+        return;
+    }
     if (m_clickMode == ClickMode::Select && !m_pick) {
         // (plan §8.2, as PowerPoint) Esc stops a drag, or chooses nothing
         // but the page; Ctrl+A chooses all on it
