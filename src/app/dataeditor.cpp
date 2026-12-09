@@ -36,6 +36,7 @@
 #include <QTableView>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <tuple>
@@ -446,7 +447,7 @@ public:
         const auto d = grid();
         if (!d || !index.isValid())
             return {};
-        return d->rows()[size_t(d->rowCount() - index.row() - 1)][size_t(index.column())];
+        return d->rows()[size_t(gridRow(*d, index.row()))][size_t(index.column())];
     }
     Source source(const QModelIndex&) const override { return {m_name, -1}; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
@@ -457,7 +458,7 @@ public:
         if (section < 0 || section >= n || edge.size() != cent.size() + 1)
             return {};
         // (y upside down: high y at the top)
-        const int i = x ? section : n - section - 1;
+        const int i = x || m_lowFirst ? section : n - section - 1;
         // (Veusz numbers the x pixels as it does the y ones, from the
         // right: len(ycent)-section; here they are counted from the left)
         if (role == Qt::DisplayRole)
@@ -477,8 +478,7 @@ public:
             return false;
         try {
             return apply(std::make_unique<OperationDatasetEdit>(
-                m_name,
-                datasetedit::with2DValue(*d, d->rowCount() - index.row() - 1, index.column(), *v),
+                m_name, datasetedit::with2DValue(*d, gridRow(*d, index.row()), index.column(), *v),
                 tr("change 2D dataset value")));
         } catch (const Error&) {
             return false;
@@ -504,6 +504,21 @@ private:
     std::shared_ptr<const Dataset2D> grid() const {
         return std::dynamic_pointer_cast<const Dataset2D>(values(m_name));
     }
+    // the dataset's row (0 lowest y) shown at table row `row`
+    int gridRow(const Dataset2D& d, int row) const {
+        return m_lowFirst ? row : int(d.rowCount()) - row - 1;
+    }
+
+public:
+    // Feusz (dataset_editor.md §6.1, Veusz #69): the lowest y at the top
+    void setLowFirst(bool low) {
+        beginResetModel();
+        m_lowFirst = low;
+        endResetModel();
+    }
+
+private:
+    bool m_lowFirst = false;
 
     QString m_name;
     std::vector<double> m_xcent, m_ycent, m_xedge, m_yedge;
@@ -659,6 +674,10 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
         {tr("Fill down"), QKeySequence(Qt::CTRL | Qt::Key_D), [this] { fillDown(); }},
         {tr("Fill series"), {}, [this] { fillSeries(); }},
         {tr("Fill blanks from above"), {}, [this] { fillBlanks(); }},
+        {{}, {}, {}},
+        // (Feusz, dataset_editor.md §6.3)
+        {tr("Find…"), QKeySequence::Find, [this] { showFind(); }},
+        {tr("Replace…"), QKeySequence(Qt::CTRL | Qt::Key_H), [this] { showFind(true); }},
     };
     for (const auto& [text, key, slot] : actions) {
         auto* a = new QAction(text, m_table);
@@ -669,6 +688,16 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
             connect(a, &QAction::triggered, this, slot);
         m_table->addAction(a);
     }
+    // (Feusz, dataset_editor.md §6.1, Veusz #69: 2D grids either way up)
+    auto* lowFirst = new QAction(tr("Lowest y at top"), m_table);
+    lowFirst->setObjectName(QStringLiteral("LowestFirst"));
+    lowFirst->setCheckable(true);
+    connect(lowFirst, &QAction::toggled, this, [this](bool on) {
+        m_lowFirst = on;
+        if (auto* m = dynamic_cast<Model2D*>(m_table->model()))
+            m->setLowFirst(on);
+    });
+    m_table->addAction(lowFirst);
     m_table->setContextMenuPolicy(Qt::ActionsContextMenu);
 
     // (not looking editable)
@@ -729,13 +758,78 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     m_formula = new QLineEdit(this);
     m_formula->setObjectName(QStringLiteral("FormulaBar"));
     connect(m_formula, &QLineEdit::returnPressed, this, &DataEditor::commitFormula);
-    layout->addWidget(m_formula);
+    // (§6.3) beside it, the rows to show
+    m_rowFilter = new QLineEdit(this);
+    m_rowFilter->setObjectName(QStringLiteral("RowFilter"));
+    m_rowFilter->setPlaceholderText(tr("Filter rows"));
+    m_rowFilter->setClearButtonEnabled(true);
+    m_rowFilter->setToolTip(tr("Show only the rows with a value containing this text"));
+    connect(m_rowFilter, &QLineEdit::textChanged, this, &DataEditor::applyRowFilter);
+    auto* top = new QHBoxLayout;
+    top->addWidget(m_formula, 3);
+    top->addWidget(m_rowFilter, 1);
+    layout->addLayout(top);
+
+    // (§6.3) find and replace, under the formula bar when asked for
+    m_findBar = new QWidget(this);
+    m_findBar->setObjectName(QStringLiteral("FindBar"));
+    m_findText = new QLineEdit(m_findBar);
+    m_findText->setObjectName(QStringLiteral("FindText"));
+    m_findText->setPlaceholderText(tr("Find"));
+    m_replaceText = new QLineEdit(m_findBar);
+    m_replaceText->setObjectName(QStringLiteral("ReplaceText"));
+    m_replaceText->setPlaceholderText(tr("Replace with"));
+    auto* next = new QPushButton(tr("Find next"), m_findBar);
+    next->setObjectName(QStringLiteral("FindNextButton"));
+    auto* replace = new QPushButton(tr("Replace"), m_findBar);
+    replace->setObjectName(QStringLiteral("ReplaceButton"));
+    auto* replaceAllButton = new QPushButton(tr("Replace all"), m_findBar);
+    replaceAllButton->setObjectName(QStringLiteral("ReplaceAllButton"));
+    auto* close = new QPushButton(tr("Close"), m_findBar);
+    auto findNow = [this] {
+        if (!findNext(m_findText->text()))
+            emit message(tr("'%1' not found").arg(m_findText->text()));
+    };
+    connect(m_findText, &QLineEdit::returnPressed, this, findNow);
+    connect(next, &QPushButton::clicked, this, findNow);
+    connect(replace, &QPushButton::clicked, this, &DataEditor::replaceOne);
+    connect(replaceAllButton, &QPushButton::clicked, this, [this] {
+        const int n = replaceAll(m_findText->text(), m_replaceText->text());
+        emit message(tr("%n cell(s) replaced", nullptr, n));
+    });
+    connect(close, &QPushButton::clicked, this, [this] {
+        m_findBar->hide();
+        m_table->setFocus();
+    });
+    auto* closeKey = new QAction(m_findBar);
+    closeKey->setShortcut(QKeySequence(Qt::Key_Escape));
+    closeKey->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    connect(closeKey, &QAction::triggered, close, &QPushButton::click);
+    m_findBar->addAction(closeKey);
+    m_replaceRow = new QWidget(m_findBar);
+    auto* rl = new QHBoxLayout(m_replaceRow);
+    rl->setContentsMargins(0, 0, 0, 0);
+    rl->addWidget(m_replaceText, 1);
+    rl->addWidget(replace);
+    rl->addWidget(replaceAllButton);
+    auto* fl = new QGridLayout(m_findBar);
+    fl->setContentsMargins(0, 0, 0, 0);
+    fl->addWidget(m_findText, 0, 0);
+    fl->addWidget(next, 0, 1);
+    fl->addWidget(close, 0, 2);
+    fl->addWidget(m_replaceRow, 1, 0, 1, 3);
+    m_findBar->hide();
+    layout->addWidget(m_findBar);
     layout->addWidget(m_table, 1);
     layout->addWidget(m_panel);
 
     connect(m_browser, &DataBrowser::selectedChanged, this, &DataEditor::datasetsSelected);
     connect(m_doc, &Document::changed, this, &DataEditor::updateButtons);
     connect(m_doc, &Document::changed, this, &DataEditor::updateFormula);
+    connect(m_doc, &Document::changed, this, [this] {
+        applyRowFilter();
+        emit summaryChanged(selectionSummary());
+    });
     // (Feusz: those the Data pane has selected, where Veusz shows the
     // first dataset)
     datasetsSelected(m_browser->selectedNames());
@@ -764,21 +858,30 @@ void DataEditor::datasetsSelected(const QStringList& names) {
         const auto ds = m_doc->dataset(names[0]);
         if (ds && ds->dimensions() == 1)
             model = new Model1D(m_doc, names[0], this);
-        else if (ds && ds->dimensions() == 2)
-            model = new Model2D(m_doc, names[0], this);
-        else if (ds && ds->dimensions() == -1)
+        else if (ds && ds->dimensions() == 2) {
+            auto* m2 = new Model2D(m_doc, names[0], this);
+            m2->setLowFirst(m_lowFirst);
+            model = m2;
+        } else if (ds && ds->dimensions() == -1)
             model = new ModelND(m_doc, names[0], this);
     } else if (names.size() > 1) {
         model = new ModelMulti(m_doc, names, this);
     }
     for (QAction* a : m_table->actions())
         a->setEnabled(model != nullptr);
+    if (auto* low = m_table->findChild<QAction*>(QStringLiteral("LowestFirst")))
+        low->setVisible(dynamic_cast<Model2D*>(model) != nullptr);
     QAbstractItemModel* old = m_table->model();
     m_table->setModel(model);
-    if (model)
+    if (model) {
         connect(m_table->selectionModel(), &QItemSelectionModel::currentChanged, this,
                 &DataEditor::updateFormula);
+        connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+                [this] { emit summaryChanged(selectionSummary()); });
+    }
     updateFormula();
+    applyRowFilter();
+    emit summaryChanged(selectionSummary());
     if (old)
         old->deleteLater();
     updateButtons();
@@ -1006,6 +1109,149 @@ void DataEditor::commitFormula() {
     if (!model->setData(at, text, Qt::EditRole)) {
         emit message(tr("'%1' is not a value for this cell.").arg(text));
         updateFormula();
+    }
+}
+
+namespace {
+
+// a cell's value as the formula bar shows it (numbers with all digits)
+QString cellText(const QVariant& v) {
+    if (!v.isValid())
+        return {};
+    return v.metaType().id() == QMetaType::Double ? pyReprFloat(v.toDouble()) : v.toString();
+}
+
+} // namespace
+
+QString DataEditor::selectionSummary() const {
+    // Feusz (dataset_editor.md §6.3), as spreadsheets show it: the cells
+    // with a value counted, the statistics of the finite numbers
+    if (!m_table->model())
+        return {};
+    const QModelIndexList cells = m_table->selectionModel()->selectedIndexes();
+    if (cells.size() < 2)
+        return {};
+    int count = 0;
+    std::vector<double> numbers;
+    for (const QModelIndex& i : cells) {
+        const QVariant v = i.data(Qt::EditRole);
+        if (!v.isValid() || cellText(v).isEmpty())
+            continue;
+        ++count;
+        if (v.metaType().id() == QMetaType::Double && std::isfinite(v.toDouble()))
+            numbers.push_back(v.toDouble());
+    }
+    if (numbers.empty())
+        return tr("Count: %1").arg(count);
+    double sum = 0;
+    for (double v : numbers)
+        sum += v;
+    const auto [lo, hi] = std::minmax_element(numbers.begin(), numbers.end());
+    const QLocale loc;
+    auto num = [&](double v) { return loc.toString(v, 'g', 10); };
+    return tr("Sum: %1  Average: %2  Min: %3  Max: %4  Count: %5")
+        .arg(num(sum), num(sum / double(numbers.size())), num(*lo), num(*hi))
+        .arg(count);
+}
+
+void DataEditor::showFind(bool replace) {
+    m_replaceRow->setVisible(replace);
+    m_findBar->show();
+    // (what is selected to look for, as editors do)
+    if (const QModelIndex at = m_table->currentIndex();
+        at.isValid() && m_findText->text().isEmpty())
+        m_findText->setText(cellText(at.data(Qt::EditRole)));
+    m_findText->setFocus();
+    m_findText->selectAll();
+}
+
+bool DataEditor::findNext(const QString& text) {
+    // Feusz (dataset_editor.md §6.3): row by row from the current cell,
+    // round to the start; the rows filtered out are skipped
+    QAbstractItemModel* model = m_table->model();
+    if (!model || text.isEmpty())
+        return false;
+    const int rows = model->rowCount(), columns = model->columnCount();
+    const int cells = rows * columns;
+    if (cells == 0)
+        return false;
+    const QModelIndex at = m_table->currentIndex();
+    const int start = at.isValid() ? at.row() * columns + at.column() : -1;
+    for (int k = 1; k <= cells; ++k) {
+        const int n = (start + k) % cells;
+        const QModelIndex i = model->index(n / columns, n % columns);
+        if (m_table->isRowHidden(i.row()))
+            continue;
+        if (cellText(i.data(Qt::EditRole)).contains(text, Qt::CaseInsensitive)) {
+            m_table->setCurrentIndex(i);
+            m_table->scrollTo(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+int DataEditor::replaceAll(const QString& text, const QString& with) {
+    // one undo step; read-only cells are left
+    QAbstractItemModel* model = m_table->model();
+    if (!model || text.isEmpty())
+        return 0;
+    int done = 0;
+    editCells(tr("replace"), [&](DataTableModel& m) {
+        int refused = 0;
+        for (int r = 0; r < m.rowCount(); ++r)
+            for (int c = 0; c < m.columnCount(); ++c) {
+                const QModelIndex i = m.index(r, c);
+                QString value = cellText(i.data(Qt::EditRole));
+                if (m_table->isRowHidden(r) || !value.contains(text, Qt::CaseInsensitive) ||
+                    !(m.flags(i) & Qt::ItemIsEditable))
+                    continue;
+                value.replace(text, with, Qt::CaseInsensitive);
+                if (m.setCell(r, c, value))
+                    ++done;
+                else
+                    ++refused;
+            }
+        return refused;
+    });
+    return done;
+}
+
+void DataEditor::replaceOne() {
+    // the current cell if it has the text, then the next one found
+    const QString text = m_findText->text();
+    const QModelIndex at = m_table->currentIndex();
+    auto* model = dynamic_cast<DataTableModel*>(m_table->model());
+    if (model && at.isValid()) {
+        QString value = cellText(at.data(Qt::EditRole));
+        if (!text.isEmpty() && value.contains(text, Qt::CaseInsensitive)) {
+            value.replace(text, m_replaceText->text(), Qt::CaseInsensitive);
+            if (!model->setData(at, value, Qt::EditRole))
+                emit message(tr("'%1' is not a value for this cell.").arg(value));
+        }
+    }
+    findNext(text);
+}
+
+void DataEditor::setRowFilter(const QString& text) {
+    m_rowFilter->setText(text);
+}
+
+void DataEditor::applyRowFilter() {
+    // Feusz (dataset_editor.md §6.3): shown, not changed; the "+" row
+    // (adding values) stays
+    QAbstractItemModel* model = m_table->model();
+    if (!model)
+        return;
+    const QString text = m_rowFilter->text();
+    const int rows = model->rowCount();
+    const bool plusRow = model->headerData(rows - 1, Qt::Vertical).toString() == QLatin1String("+");
+    for (int r = 0; r < rows; ++r) {
+        bool show = text.isEmpty() || (plusRow && r == rows - 1);
+        for (int c = 0; !show && c < model->columnCount(); ++c)
+            show =
+                cellText(model->index(r, c).data(Qt::EditRole)).contains(text, Qt::CaseInsensitive);
+        m_table->setRowHidden(r, !show);
     }
 }
 

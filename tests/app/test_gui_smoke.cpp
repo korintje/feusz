@@ -3671,12 +3671,20 @@ private slots:
                  (feusz::Column{1.0, 1.0}));
         QCOMPARE(w.document()->root()->children().size(), widgets);
         w.document()->undo();
+        // (§6.3) the selection's statistics in the status bar
+        auto* summaryLabel = w.findChild<QLabel*>(QStringLiteral("SelectionSummary"));
+        table->selectionModel()->select(
+            QItemSelection(table->model()->index(0, 0), table->model()->index(1, 0)),
+            QItemSelectionModel::ClearAndSelect);
+        QVERIFY(summaryLabel->isVisible());
+        QVERIFY(summaryLabel->text().startsWith(QStringLiteral("Sum: 3")));
         // back with the bar's Plot button
         w.findChild<QAction*>(QStringLiteral("ModePlot"))->trigger();
         QVERIFY(!w.dataMode());
         QCOMPARE(modes->currentWidget()->objectName(), QStringLiteral("PageScroll"));
         QVERIFY(dock("EditingDock")->isVisible());
         QVERIFY(!dock("FormattingDock")->isVisible()); // (as the user left it)
+        QVERIFY(!summaryLabel->isVisible());
         QVERIFY(w.findChild<QToolBar*>(QStringLiteral("InsertToolbar"))->isVisible());
         QVERIFY(!dock("DatasetDock")->isVisible());
         // a double click in the Data pane shows the values
@@ -5405,6 +5413,87 @@ private slots:
                      .data,
                  QStringLiteral("a*3"));
         QCOMPARE(m->headerData(1, Qt::Horizontal, Qt::ToolTipRole).toString(), QStringLiteral("b"));
+    }
+
+    // Feusz (dataset_editor.md §6.3, §6.1): the selection's statistics,
+    // find and replace, rows filtered, 2D grids either way up
+    void dataGridViewing() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0});
+        ci.SetDataText(QStringLiteral("t"),
+                       QStringList{QStringLiteral("apple"), QStringLiteral("Banana"),
+                                   QStringLiteral("cherry")});
+        ci.ImportString2D(QStringLiteral("z"), QStringLiteral("1 2\n3 4\n"));
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a"), QStringLiteral("t")});
+        QTableView* t = d.table();
+        QAbstractItemModel* m = t->model();
+        QCOMPARE(m->columnCount(), 2);
+        const auto text = [&] {
+            return dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("t")))
+                .data();
+        };
+
+        QSignalSpy summary(&d, &DataEditor::summaryChanged);
+        t->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(2, 0)),
+                                    QItemSelectionModel::ClearAndSelect);
+        QCOMPARE(d.selectionSummary(),
+                 QStringLiteral("Sum: 6  Average: 2  Min: 1  Max: 3  Count: 3"));
+        QVERIFY(!summary.isEmpty());
+        t->selectionModel()->select(QItemSelection(m->index(0, 1), m->index(1, 1)),
+                                    QItemSelectionModel::ClearAndSelect);
+        QCOMPARE(d.selectionSummary(), QStringLiteral("Count: 2"));
+        t->selectionModel()->select(m->index(0, 0), QItemSelectionModel::ClearAndSelect);
+        QCOMPARE(d.selectionSummary(), QString());
+
+        // find (ignoring case), replace
+        t->setCurrentIndex(m->index(0, 0));
+        QVERIFY(d.findNext(QStringLiteral("AN")));
+        QCOMPARE(t->currentIndex(), m->index(1, 1));
+        QVERIFY(!d.findNext(QStringLiteral("zzz")));
+        QCOMPARE(d.replaceAll(QStringLiteral("an"), QStringLiteral("AN")), 1);
+        QCOMPARE(text()[1], QStringLiteral("BANANa"));
+        QCOMPARE(d.replaceAll(QStringLiteral("2"), QStringLiteral("5")), 1);
+        QCOMPARE(dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a"))).data(),
+                 (feusz::Column{1, 5, 3}));
+        doc.undo();
+        doc.undo();
+        QCOMPARE(text()[1], QStringLiteral("Banana"));
+        auto* bar = d.findChild<QWidget*>(QStringLiteral("FindBar"));
+        QVERIFY(!bar->isVisible());
+        d.showFind(true);
+        QVERIFY(bar->isVisible());
+        QVERIFY(d.findChild<QLineEdit*>(QStringLiteral("ReplaceText"))->isVisible());
+
+        // rows filtered: shown, not changed; the "+" row stays
+        d.setRowFilter(QStringLiteral("CHERRY"));
+        QVERIFY(t->isRowHidden(0));
+        QVERIFY(t->isRowHidden(1));
+        QVERIFY(!t->isRowHidden(2));
+        QVERIFY(!t->isRowHidden(3));
+        QCOMPARE(text().size(), 3);
+        d.setRowFilter({});
+        QVERIFY(!t->isRowHidden(0));
+
+        // 2D: the highest y at the top, or the lowest
+        auto* low = t->findChild<QAction*>(QStringLiteral("LowestFirst"));
+        QVERIFY(!low->isVisible());
+        d.selectDatasets({QStringLiteral("z")});
+        m = t->model();
+        QVERIFY(low->isVisible());
+        const double top = m->index(0, 0).data().toDouble();
+        const double bottom = m->index(1, 0).data().toDouble();
+        low->setChecked(true);
+        QCOMPARE(t->model()->index(0, 0).data().toDouble(), bottom);
+        QCOMPARE(t->model()->index(1, 0).data().toDouble(), top);
+        // (kept for the next grid)
+        d.selectDatasets({QStringLiteral("a")});
+        d.selectDatasets({QStringLiteral("z")});
+        QCOMPARE(t->model()->index(0, 0).data().toDouble(), bottom);
     }
 
     // Veusz DataEditDialog: values edited, rows added at the "+" row,

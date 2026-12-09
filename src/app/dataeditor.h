@@ -51,6 +51,18 @@ public:
     // Feusz (dataset_editor.md §6.2): the current cell's value with all
     // its digits, or the expression of a column made by one
     QLineEdit* formulaBar() const { return m_formula; }
+    // Feusz (dataset_editor.md §6.3): the sum, mean, minimum, maximum and
+    // count of the selected cells (empty for one cell or none)
+    QString selectionSummary() const;
+    // the find and replace bar (Ctrl+F, Ctrl+H), shown with `replace`
+    void showFind(bool replace = false);
+    // the next cell containing `text` (ignoring case) after the current
+    // one, made current; false if there is none
+    bool findNext(const QString& text);
+    // `text` replaced in every cell, one undo step; how many changed
+    int replaceAll(const QString& text, const QString& with);
+    // only the rows with a cell containing `text` shown (the data stay)
+    void setRowFilter(const QString& text);
     // the panel of what the datasets are, with the buttons (laid out
     // below the table until it is put elsewhere)
     QWidget* panel() const { return m_panel; }
@@ -65,6 +77,8 @@ signals:
     void editRequested(const QString& name);
     // something to tell the user in passing (the status bar)
     void message(const QString& message);
+    // selectionSummary() changed
+    void summaryChanged(const QString& summary);
 
 private:
     void datasetsSelected(const QStringList& names);
@@ -96,6 +110,8 @@ private:
     void fillBlanks();
     void updateFormula();
     void commitFormula();
+    void applyRowFilter();
+    void replaceOne();
     void apply(std::unique_ptr<Operation> op);
 
     Document* m_doc;
@@ -103,6 +119,11 @@ private:
     QTableView* m_table;
     QPlainTextEdit* m_linked;
     QLineEdit* m_formula;
+    QLineEdit* m_rowFilter;
+    QWidget* m_findBar;
+    QLineEdit *m_findText, *m_replaceText;
+    QWidget* m_replaceRow;
+    bool m_lowFirst = false; // 2D grids shown lowest y first
     QWidget* m_panel;
     QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
     QStringList m_names; // shown in the table
