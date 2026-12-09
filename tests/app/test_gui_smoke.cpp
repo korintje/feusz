@@ -3624,6 +3624,33 @@ private slots:
     // the editor shows; the Plot mode's panes back as they were
     // a dataset edited in the table stays shown when the Data pane is
     // grouped (its rebuild after each change kept no selection there)
+    // the header follows its text when the table's model changes with as
+    // many columns (one dataset: one line; several: name and column)
+    void dataHeaderHeight() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("x"), QVariantList{1.0, 2.0});
+        ci.SetData(QStringLiteral("y"), QVariantList{3.0, 4.0}, {}, QVariantList{0.1, 0.2},
+                   QVariantList{0.3, 0.4});
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        QHeaderView* h = d.table()->horizontalHeader();
+        d.selectDatasets({QStringLiteral("y")});
+        const int columns = d.table()->model()->columnCount();
+        QCoreApplication::processEvents();
+        const int one = h->height();
+        d.selectDatasets({QStringLiteral("x"), QStringLiteral("y")});
+        QCOMPARE(d.table()->model()->columnCount(), columns); // (as many)
+        QCoreApplication::processEvents();
+        QCOMPARE(h->height(), h->sizeHint().height());
+        QVERIFY(h->height() > one);
+        d.selectDatasets({QStringLiteral("y")});
+        QCoreApplication::processEvents();
+        QCOMPARE(h->height(), one);
+    }
+
     void dataEditKeepsTable() {
         MainWindow w;
         w.show();
