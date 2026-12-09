@@ -11,6 +11,7 @@
 #include "core/setting.h"
 #include "core/spec.h"
 #include "core/widget.h"
+#include "icons.h"
 #include "render/colormap.h"
 #include "render/style.h"
 #include "settingicons.h"
@@ -23,6 +24,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
+#include <QCursor>
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QFontDatabase>
@@ -34,19 +36,25 @@
 #include <QIcon>
 #include <QImage>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStyledItemDelegate>
+#include <QTabBar>
 #include <QTextDocument>
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +71,85 @@ namespace {
 
 constexpr int kPathRole = Qt::UserRole + 1;  // absolute setting path
 constexpr int kGroupRole = Qt::UserRole + 2; // relative group path
+constexpr int kLinkRole = Qt::UserRole + 3;  // linked to another setting (not by default)
+
+// Veusz SettingLabel.updateHighlight(): beside a setting's name, a
+// drop-down mark while the mouse is on it or it has the focus (a click
+// shows its menu), else a link mark if it is linked to another setting
+class LabelDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override {
+        QStyledItemDelegate::paint(painter, option, index);
+        if (index.data(kPathRole).toString().isEmpty())
+            return;
+        const bool active =
+            (option.state & QStyle::State_MouseOver) ||
+            ((option.state & QStyle::State_Selected) && (option.state & QStyle::State_HasFocus));
+        const char* name = active                           ? "veusz-dropdown"
+                           : index.data(kLinkRole).toBool() ? "veusz-dropdown-link"
+                                                            : nullptr;
+        if (!name)
+            return;
+        const int side = std::min(option.rect.height(), 16);
+        const QRect mark(option.rect.right() - side, option.rect.center().y() - side / 2, side,
+                         side);
+        icon(QLatin1String(name)).paint(painter, mark);
+    }
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        // (room for the mark)
+        return QStyledItemDelegate::sizeHint(option, index) + QSize(18, 0);
+    }
+};
+
+// Veusz Setting.isReference() and getReference().getPaths(): what the
+// setting is linked to, set or by default (its stylesheet setting
+// included); empty if it has a value of its own
+QStringList referencePaths(const Setting& s) {
+    if (s.state().reference)
+        return {*s.state().reference};
+    if (s.state().value)
+        return {};
+    if (const DefaultSpec d = s.effectiveDefault(); !d.ref.isEmpty())
+        return {d.ref};
+    if (s.stylesheetSetting())
+        return {s.stylesheetPath()};
+    return {};
+}
+
+// Veusz OperationSettingPropagate._recursiveGet(): the widgets under
+// `root`, `levels` deep (-1: all), of type `type` and called `name` if
+// it is not empty
+void widgetsUnder(const Widget& root, const QString& type, const QString& name, int levels,
+                  std::vector<const Widget*>& out) {
+    if (levels == 0)
+        return;
+    for (const auto& c : root.children()) {
+        if (c->typeName() == type && (name.isEmpty() || c->name() == name))
+            out.push_back(c.get());
+        widgetsUnder(*c, type, name, levels - 1, out);
+    }
+}
+
+// the setting's widget, and its path under the widget ("/Line/color")
+std::pair<const Widget*, QString> settingWidget(const Document& doc, const QString& settingPath) {
+    QString w = settingPath;
+    while (w.lastIndexOf(QLatin1Char('/')) > 0) {
+        w.truncate(w.lastIndexOf(QLatin1Char('/')));
+        try {
+            if (const Widget* widget = doc.resolveWidget(nullptr, w))
+                return {widget, settingPath.mid(w.size())};
+        } catch (const Error&) {
+        }
+    }
+    try {
+        return {doc.root(), settingPath}; // (the root's settings)
+    } catch (const Error&) {
+        return {nullptr, {}};
+    }
+}
 
 bool isChoiceLike(const SettingSpec& sp) {
     return !sp.choices.isEmpty();
@@ -77,10 +164,26 @@ bool isEditableChoice(const SettingSpec& sp) {
 
 } // namespace
 
+bool isGroupedSettings(const SettingsGroup& group) {
+    // Veusz DataColor (setting/collections.py): setnsmode='groupedsetting'
+    return group.spec().groupClass == QLatin1String("DataColor");
+}
+
 PropertyEditor::PropertyEditor(Document* doc, Mode mode, QWidget* parent)
     : QTreeWidget(parent), m_doc(doc), m_mode(mode) {
     setColumnCount(2);
     setHeaderLabels({tr("Setting"), tr("Value")});
+    // Veusz SettingLabel: a mark beside the name, and its menu on a click
+    setItemDelegateForColumn(0, new LabelDelegate(this));
+    viewport()->setAttribute(Qt::WA_Hover);
+    connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item, int column) {
+        const QString path = item->data(0, kPathRole).toString();
+        if (column != 0 || path.isEmpty())
+            return;
+        std::unique_ptr<QMenu> menu(settingMenu(path));
+        if (menu)
+            menu->exec(QCursor::pos());
+    });
     header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     header()->setStretchLastSection(true);
     setRootIsDecorated(mode == Mode::Formatting);
@@ -111,6 +214,16 @@ void PropertyEditor::setWidgetPaths(const QStringList& paths) {
     m_others = others;
     m_widgetPath = paths.value(0);
     m_group.clear();
+    m_tabbed = false;
+    rebuild();
+}
+
+void PropertyEditor::setTab(const QStringList& paths, const QString& group) {
+    m_others = paths.mid(1);
+    m_widgetPath = paths.value(0);
+    m_group = group;
+    m_tabbed = true;
+    setRootIsDecorated(!group.isEmpty());
     rebuild();
 }
 
@@ -151,6 +264,7 @@ void PropertyEditor::setGroup(const QString& path, const QString& group) {
     m_others.clear();
     m_widgetPath = path;
     m_group = group;
+    m_tabbed = false;
     rebuild();
 }
 
@@ -180,23 +294,53 @@ void PropertyEditor::rebuild() {
     }
     if (m_mode == Mode::Properties && m_group.isEmpty())
         addActions(*w);
+    if (m_tabbed)
+        addTitle(*w, *top);
+    bool grouped = false;
+    Setting* hide = nullptr;
     for (const auto& node : top->children()) {
         if (node->isGroup()) {
-            // StyleSheet is edited through its own dialog in Veusz
-            if (m_mode == Mode::Formatting &&
-                !(w->isRoot() && m_group.isEmpty() &&
-                  node->name() == QLatin1String("StyleSheet")) &&
-                othersHave(static_cast<SettingsGroup*>(node.get())->relativePath(), nullptr))
-                addGroup(nullptr, *static_cast<SettingsGroup*>(node.get()));
+            const auto& g = *static_cast<SettingsGroup*>(node.get());
+            if (!othersHave(g.relativePath(), nullptr))
+                continue;
+            if (isGroupedSettings(g)) {
+                // (Veusz: among the properties, as one row to open)
+                if (m_mode == Mode::Properties) {
+                    addGroupedSetting(nullptr, g);
+                    grouped = true;
+                }
+            } else if (m_tabbed) {
+                // (a group in a tab's group; Main has none, they have tabs)
+                if (!m_group.isEmpty())
+                    addGroup(nullptr, g);
+            } else if (m_mode == Mode::Formatting &&
+                       // StyleSheet is edited through its own dialog in Veusz
+                       !(w->isRoot() && m_group.isEmpty() &&
+                         g.name() == QLatin1String("StyleSheet"))) {
+                addGroup(nullptr, g);
+            }
         } else {
             auto* s = static_cast<Setting*>(node.get());
             if (s->spec().hidden)
                 continue;
-            if (s->spec().formatting == (m_mode == Mode::Formatting) &&
-                othersHave(s->relativePath(), &s->spec().cls))
+            // (a tab of a group: all its settings; Veusz PropertyList with
+            // showformatting)
+            const bool shown = m_tabbed && !m_group.isEmpty()
+                                   ? true
+                                   : s->spec().formatting == (m_mode == Mode::Formatting);
+            if (!shown || !othersHave(s->relativePath(), &s->spec().cls))
+                continue;
+            // (Veusz updateProperties(): hide last in a tab)
+            if (m_tabbed && s->name() == QLatin1String("hide"))
+                hide = s;
+            else
                 addSetting(nullptr, s);
         }
     }
+    if (hide)
+        addSetting(nullptr, hide);
+    if (m_mode == Mode::Properties)
+        setRootIsDecorated(grouped);
     if (verticalScrollBar())
         verticalScrollBar()->setValue(scroll);
 }
@@ -272,18 +416,101 @@ void PropertyEditor::addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& 
     item->setExpanded(m_expanded.contains(group.relativePath()));
 }
 
-void PropertyEditor::addSetting(QTreeWidgetItem* parentItem, Setting* s) {
+QTreeWidgetItem* PropertyEditor::addSetting(QTreeWidgetItem* parentItem, Setting* s) {
     auto* item = parentItem ? new QTreeWidgetItem(parentItem) : new QTreeWidgetItem(this);
     const SettingSpec& sp = s->spec();
     item->setText(0, sp.usertext.isEmpty() ? sp.name : specText(sp.usertext));
-    item->setToolTip(0, QStringLiteral("%1\n(%2: %3)").arg(specText(sp.descr), sp.name, sp.cls));
+    // Veusz SettingLabel.slotDocModified(): the description, what it is
+    // linked to; bold if not at its default, bold italic if the widgets
+    // edited differ
+    QString tip = QStringLiteral("%1\n(%2: %3)").arg(specText(sp.descr), sp.name, sp.cls);
+    const QStringList links = referencePaths(*s);
+    if (!links.isEmpty())
+        tip += QLatin1Char('\n') + tr("Linked to: %1").arg(links.join(QStringLiteral(", ")));
+    item->setToolTip(0, tip);
     item->setData(0, kPathRole, s->path());
-    if (!s->isDefault()) {
-        QFont f = item->font(0);
-        f.setItalic(true);
-        item->setFont(0, f);
-    }
+    item->setData(0, kLinkRole, s->state().reference.has_value() && !s->isDefault());
+    const bool multi = multivalued(*s);
+    QFont f = item->font(0);
+    f.setBold(!s->isDefault() || multi);
+    f.setItalic(multi);
+    item->setFont(0, f);
     setItemWidget(item, 1, makeEditor(s));
+    return item;
+}
+
+void PropertyEditor::addGroupedSetting(QTreeWidgetItem* parentItem, const SettingsGroup& group) {
+    QTreeWidgetItem* first = nullptr;
+    for (const auto& node : group.children()) {
+        if (node->isGroup())
+            continue;
+        auto* s = static_cast<Setting*>(node.get());
+        if (s->spec().hidden || !othersHave(s->relativePath(), &s->spec().cls))
+            continue;
+        if (!first) {
+            first = addSetting(parentItem, s);
+            first->setData(0, kGroupRole, group.relativePath());
+        } else {
+            addSetting(first, s);
+        }
+    }
+    if (first)
+        first->setExpanded(m_expanded.contains(group.relativePath()));
+}
+
+void PropertyEditor::addTitle(const Widget& w, const SettingsGroup& group) {
+    // Veusz updateProperties(title=...): what the tab is, with an eye
+    // (VisibilityButton) for its hide setting
+    const bool main = m_group.isEmpty();
+    auto* item = new QTreeWidgetItem(this);
+    item->setFirstColumnSpanned(true);
+    item->setFlags(Qt::ItemIsEnabled);
+    auto* cell = new QFrame;
+    cell->setObjectName(QStringLiteral("TabTitle"));
+    cell->setFrameShape(QFrame::StyledPanel);
+    cell->setFrameShadow(QFrame::Sunken);
+    auto* layout = new QHBoxLayout(cell);
+    layout->setContentsMargins(2, 0, 2, 0);
+    layout->setSpacing(4);
+    if (Setting* hide = group.setting(QStringLiteral("hide"));
+        hide && !hide->spec().hidden && othersHave(hide->relativePath(), &hide->spec().cls)) {
+        auto* eye = new QToolButton;
+        eye->setObjectName(QStringLiteral("VisibilityButton"));
+        eye->setAutoRaise(true);
+        eye->setFocusPolicy(Qt::NoFocus);
+        eye->setIconSize(QSize(24, 12));
+        const bool hidden = hide->value().toBool();
+        eye->setIcon(icon(hidden ? QStringLiteral("veusz-eye-grey") : QStringLiteral("veusz-eye")));
+        eye->setToolTip(hidden ? tr("Hidden (click to show; set hide to False)")
+                               : tr("Visible (click to hide; set hide to True)"));
+        const QString path = hide->path();
+        connect(eye, &QToolButton::clicked, this,
+                [this, path, hidden] { commitValue(path, !hidden); });
+        layout->addWidget(eye);
+    }
+    const QString text = main                         ? tr("Main")
+                         : group.usertext().isEmpty() ? group.name()
+                                                      : specText(group.usertext());
+    auto* label = new QLabel(text);
+    label->setToolTip(main ? tr("Main formatting") : text);
+    layout->addWidget(label, 1);
+    cell->setToolTip(QStringLiteral("%1 (%2)").arg(w.name(), w.typeName()));
+    setItemWidget(item, 0, cell);
+}
+
+bool PropertyEditor::multivalued(const Setting& s) const {
+    // Veusz SettingsProxyMulti.multivalued()
+    if (m_others.isEmpty())
+        return false;
+    const QString text = s.toUIText();
+    for (const QString& path : otherSettingPaths(s.path())) {
+        try {
+            if (const Setting* o = m_doc->resolveSetting(nullptr, path); o && o->toUIText() != text)
+                return true;
+        } catch (const Error&) {
+        }
+    }
+    return false;
 }
 
 QWidget* PropertyEditor::valueEditor(QWidget* cell) {
@@ -1284,10 +1511,304 @@ void PropertyEditor::showContextMenu(const QPoint& pos) {
     const QString path = item->data(0, kPathRole).toString();
     if (path.isEmpty())
         return;
-    QMenu menu;
-    QAction* reset = menu.addAction(tr("Reset to default"));
-    if (menu.exec(viewport()->mapToGlobal(pos)) == reset)
-        resetToDefault(path);
+    std::unique_ptr<QMenu> menu(settingMenu(path));
+    if (menu)
+        menu->exec(viewport()->mapToGlobal(pos));
+}
+
+void PropertyEditor::keyPressEvent(QKeyEvent* event) {
+    // Veusz SettingLabel.keyReleaseEvent(): Space shows the menu
+    if (event->key() == Qt::Key_Space && currentItem() &&
+        !currentItem()->data(0, kPathRole).toString().isEmpty()) {
+        const QRect r = visualItemRect(currentItem());
+        std::unique_ptr<QMenu> menu(settingMenu(currentItem()->data(0, kPathRole).toString()));
+        if (menu)
+            menu->exec(viewport()->mapToGlobal(r.bottomLeft()));
+        return;
+    }
+    QTreeWidget::keyPressEvent(event);
+}
+
+QMenu* PropertyEditor::settingMenu(const QString& settingPath) {
+    // Veusz SettingLabel.settingMenu()
+    const Setting* s = nullptr;
+    try {
+        s = m_doc->resolveSetting(nullptr, settingPath);
+    } catch (const Error&) {
+    }
+    if (!s)
+        return nullptr;
+    const auto [widget, rel] = settingWidget(*m_doc, settingPath);
+    if (!widget)
+        return nullptr;
+    auto* menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("SettingMenu"));
+    QAction* reset = menu->addAction(tr("Reset to default"));
+    reset->setObjectName(QStringLiteral("ResetDefault"));
+    connect(reset, &QAction::triggered, this, [this, settingPath] { resetToDefault(settingPath); });
+
+    // the setting's state given to the same setting of other widgets
+    // (Veusz OperationSettingPropagate copies what is stored: a value, a
+    // link or nothing)
+    const SettingState state = s->state();
+    const QString relPath = rel;
+    auto copyTo = [this, state, relPath](const std::vector<const Widget*>& to,
+                                         const QString& descr) {
+        auto op = std::make_unique<OperationMultiple>(descr);
+        for (const Widget* w : to) {
+            const QString path = settingPrefix(w->path()).chopped(1) + relPath;
+            if (state.reference)
+                op->add(OperationSettingSet::reference(path, *state.reference));
+            else if (state.value)
+                op->add(OperationSettingSet::value(path, *state.value));
+            else
+                op->add(OperationSettingSet::reset(path));
+        }
+        if (op->isEmpty())
+            return;
+        try {
+            m_doc->applyOperation(std::move(op));
+        } catch (const Error& e) {
+            emit errorMessage(e.message());
+        }
+    };
+
+    if (!settingPath.startsWith(QLatin1String("/StyleSheet/")) && !widget->isRoot()) {
+        // (settings not of the style sheet)
+        const QString type = widget->typeName();
+        const QString name = widget->name();
+        const QString widgetPath = widget->path();
+        QMenu* copy = menu->addMenu(tr("Copy to"));
+        copy->setObjectName(QStringLiteral("CopyTo"));
+        const auto add = [&](const QString& text, const char* objectName, const Widget* root,
+                             const QString& called, int levels) {
+            QAction* a = copy->addAction(text);
+            a->setObjectName(QLatin1String(objectName));
+            const QString rootPath = root->path();
+            connect(a, &QAction::triggered, this, [this, copyTo, rootPath, type, called, levels] {
+                try {
+                    const Widget* r = rootPath == QLatin1String("/")
+                                          ? m_doc->root()
+                                          : m_doc->resolveWidget(nullptr, rootPath);
+                    std::vector<const Widget*> to;
+                    if (r)
+                        widgetsUnder(*r, type, called, levels, to);
+                    copyTo(to, tr("propagate setting"));
+                } catch (const Error& e) {
+                    emit errorMessage(e.message());
+                }
+            });
+        };
+        add(tr("all '%1' widgets").arg(type), "CopyTypedWidgets", m_doc->root(), {}, -1);
+        add(tr("'%1' siblings").arg(type), "CopyTypedSiblings", widget->parent(), {}, 1);
+        add(tr("'%1' widgets called '%2'").arg(type, name), "CopyTypedNamedWidgets", m_doc->root(),
+            name, -1);
+        copy->addSeparator();
+        // (Veusz addCopyToWidgets(): each other widget of the type, its
+        // value set there)
+        std::vector<const Widget*> all;
+        widgetsUnder(*m_doc->root(), type, {}, -1, all);
+        QStringList paths;
+        for (const Widget* w : all)
+            if (w->path() != widgetPath)
+                paths << w->path();
+        paths.sort();
+        const QVariant value = s->value();
+        for (const QString& p : paths) {
+            QAction* a = copy->addAction(p);
+            connect(a, &QAction::triggered, this, [this, p, relPath, value] {
+                try {
+                    m_doc->applyOperation(
+                        OperationSettingSet::value(settingPrefix(p).chopped(1) + relPath, value));
+                } catch (const Error& e) {
+                    emit errorMessage(e.message());
+                }
+            });
+        }
+
+        // Veusz actionSetStyleSheet(): the value made the style sheet's,
+        // the setting back to its default (which follows it)
+        QAction* style = menu->addAction(tr("Use as default style"));
+        style->setObjectName(QStringLiteral("UseAsDefaultStyle"));
+        const QString sheet = s->stylesheetPath();
+        bool hasSheet = false;
+        try {
+            hasSheet = !sheet.isEmpty() && m_doc->resolveSetting(nullptr, sheet);
+        } catch (const Error&) {
+        }
+        style->setEnabled(hasSheet);
+        connect(style, &QAction::triggered, this, [this, sheet, settingPath, value] {
+            auto op = std::make_unique<OperationMultiple>(tr("make default style"));
+            op->add(OperationSettingSet::value(sheet, value));
+            op->add(OperationSettingSet::reset(settingPath));
+            try {
+                m_doc->applyOperation(std::move(op));
+            } catch (const Error& e) {
+                emit errorMessage(e.message());
+            }
+        });
+    }
+
+    // Veusz actionUnlinkSetting(): a linked setting given its value
+    if (!referencePaths(*s).isEmpty()) {
+        menu->addSeparator();
+        QAction* unlink = menu->addAction(tr("Unlink setting"));
+        unlink->setObjectName(QStringLiteral("UnlinkSetting"));
+        const QVariant value = s->value();
+        connect(unlink, &QAction::triggered, this, [this, settingPath, value] {
+            try {
+                m_doc->applyOperation(OperationSettingSet::value(settingPath, value));
+            } catch (const Error& e) {
+                emit errorMessage(e.message());
+            }
+        });
+    }
+    return menu;
+}
+
+FormattingTabs::FormattingTabs(Document* doc, QWidget* parent) : QTabWidget(parent), m_doc(doc) {
+    setObjectName(QStringLiteral("FormattingTabs"));
+    setUsesScrollButtons(true);
+    setDocumentMode(true);
+    // Veusz slotCurrentChanged(): a tab's editor made when it is shown
+    connect(this, &QTabWidget::currentChanged, this, &FormattingTabs::loadTab);
+    connect(doc, &Document::changed, this, &FormattingTabs::updateIcons);
+}
+
+void FormattingTabs::setWidgetPaths(const QStringList& paths) {
+    // Veusz FormatDock.selectedWidgets() and TabbedFormatting.__init__():
+    // a Main tab if the widget has formatting settings of its own, then
+    // a tab for each group the widgets all have
+    QStringList groups;
+    const Widget* w = nullptr;
+    try {
+        w = paths.isEmpty() ? nullptr : m_doc->resolveWidget(nullptr, paths.front());
+    } catch (const Error&) {
+    }
+    if (w) {
+        const auto allHave = [&](const QString& rel) {
+            for (const QString& other : paths.mid(1)) {
+                try {
+                    if (!m_doc->resolve(nullptr, settingPrefix(other) + rel).group)
+                        return false;
+                } catch (const Error&) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        bool main = false;
+        for (const auto& node : w->settings().children()) {
+            if (node->isGroup()) {
+                const auto& g = *static_cast<SettingsGroup*>(node.get());
+                if (!isGroupedSettings(g) &&
+                    !(w->isRoot() && g.name() == QLatin1String("StyleSheet")) &&
+                    allHave(g.relativePath()))
+                    groups << g.relativePath();
+            } else {
+                const auto* st = static_cast<Setting*>(node.get());
+                main = main || (st->spec().formatting && !st->spec().hidden);
+            }
+        }
+        if (main)
+            groups.prepend(QString());
+    }
+    const QString shown = currentIndex() >= 0 ? m_groups.value(currentIndex()) : QString();
+    const int shownIndex = currentIndex();
+    m_paths = paths;
+    {
+        const QSignalBlocker block(this);
+        if (groups != m_groups) {
+            // (new tabs)
+            while (count())
+                delete widget(0);
+            m_editors.clear();
+            m_groups = groups;
+            for (qsizetype i = 0; i < groups.size(); ++i) {
+                auto* page = new QWidget;
+                auto* layout = new QVBoxLayout(page);
+                layout->setContentsMargins(0, 0, 0, 0);
+                addTab(page, QString());
+                m_editors.push_back(nullptr);
+            }
+        } else {
+            // (the same tabs: the editors shown again when their tab is)
+            for (size_t i = 0; i < m_editors.size(); ++i)
+                if (m_editors[i] && int(i) != shownIndex) {
+                    delete m_editors[i];
+                    m_editors[i] = nullptr;
+                }
+        }
+        // (the tab of the same group, else the same place: Veusz)
+        int index = int(m_groups.indexOf(shown));
+        if (index < 0)
+            index = std::clamp(shownIndex, 0, int(count()) - 1);
+        setCurrentIndex(index);
+    }
+    updateIcons();
+    if (currentIndex() >= 0) {
+        if (PropertyEditor* e = m_editors[size_t(currentIndex())])
+            e->setTab(m_paths, m_groups[currentIndex()]);
+        else
+            loadTab(currentIndex());
+    }
+}
+
+bool FormattingTabs::showGroup(const QString& group) {
+    const int index = int(m_groups.indexOf(group));
+    if (index < 0)
+        return false;
+    setCurrentIndex(index);
+    loadTab(index);
+    return true;
+}
+
+PropertyEditor* FormattingTabs::currentEditor() const {
+    const int i = currentIndex();
+    return i >= 0 && size_t(i) < m_editors.size() ? m_editors[size_t(i)] : nullptr;
+}
+
+void FormattingTabs::loadTab(int index) {
+    if (index < 0 || size_t(index) >= m_editors.size() || m_editors[size_t(index)])
+        return;
+    auto* e = new PropertyEditor(m_doc, PropertyEditor::Mode::Formatting);
+    connect(e, &PropertyEditor::errorMessage, this, &FormattingTabs::errorMessage);
+    connect(e, &PropertyEditor::showDataRequested, this, &FormattingTabs::showDataRequested);
+    m_editors[size_t(index)] = e;
+    widget(index)->layout()->addWidget(e);
+    e->setTab(m_paths, m_groups[index]);
+}
+
+void FormattingTabs::updateIcons() {
+    // Veusz TabbedFormatting.updateIcon(): the group's icon, greyed while
+    // it is hidden; its name as the tip (and as the text if it has none)
+    const Widget* w = nullptr;
+    try {
+        w = m_paths.isEmpty() ? nullptr : m_doc->resolveWidget(nullptr, m_paths.front());
+    } catch (const Error&) {
+    }
+    for (int i = 0; i < count(); ++i) {
+        const QString& g = m_groups[i];
+        const SettingsGroup* group = !w            ? nullptr
+                                     : g.isEmpty() ? &w->settings()
+                                                   : w->settings().group(g);
+        QString pixmap = g.isEmpty() ? QStringLiteral("settings_main")
+                         : group     ? group->pixmap()
+                                     : QString();
+        QIcon ic = pixmap.isEmpty() ? QIcon() : icon(pixmap);
+        const Setting* hide = group ? group->setting(QStringLiteral("hide")) : nullptr;
+        const bool hidden = hide && !g.isEmpty() && hide->value().toBool();
+        if (hidden && !ic.isNull())
+            ic = QIcon(ic.pixmap(iconSize(), QIcon::Disabled));
+        setTabIcon(i, ic);
+        const QString name = g.isEmpty()                             ? tr("Main")
+                             : group && !group->usertext().isEmpty() ? specText(group->usertext())
+                                                                     : g;
+        setTabText(i, ic.isNull() ? name : QString());
+        setTabToolTip(i, g.isEmpty() ? tr("Main formatting")
+                         : hidden    ? tr("%1 (hidden)").arg(name)
+                                     : name);
+    }
 }
 
 } // namespace feusz::app

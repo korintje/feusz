@@ -2,13 +2,16 @@
 #pragma once
 
 #include <QString>
+#include <QTabWidget>
 #include <QTextEdit>
 #include <QTreeWidget>
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 class QComboBox;
+class QMenu;
 
 namespace feusz {
 class Document;
@@ -27,7 +30,13 @@ namespace feusz::app {
 // Editor for the settings of one widget (Veusz "Properties" and
 // "Formatting" panels). In Properties mode it lists the widget's
 // non-formatting settings; in Formatting mode the formatting settings
-// and setting groups (Line, Fill, Label, ...).
+// and setting groups (Line, Fill, Label, ...), or one tab of them
+// (setTab(), in FormattingTabs).
+
+// Veusz Settings setnsmode "groupedsetting": a group shown among the
+// properties as its first setting, the others under it (only DataColor,
+// setting/collections.py, has it), not as a formatting tab
+bool isGroupedSettings(const SettingsGroup& group);
 // A text box for several lines that tells when it loses the focus
 class MultiLineEdit : public QTextEdit {
     Q_OBJECT
@@ -61,6 +70,17 @@ public:
     // group names) of the widget at `path` (Veusz SettingsProxySingle,
     // as the stylesheet dialog uses); an empty group is the whole widget.
     void setGroup(const QString& path, const QString& group);
+    // Veusz TabbedFormatting.slotCurrentChanged(): one formatting tab of
+    // the widgets at `paths`, under a title (with an eye for its hide
+    // setting): the formatting settings of the widget itself for "" (Veusz
+    // "Main"), else all the settings of group `group`
+    void setTab(const QStringList& paths, const QString& group);
+
+    // Veusz SettingLabel.settingMenu(): the menu of the setting at
+    // `settingPath` (the caller owns it): reset to default, copy to
+    // other widgets, use as the default style, unlink. Shown by a click
+    // on the setting's name, Space or the context menu.
+    QMenu* settingMenu(const QString& settingPath);
 
     // The editor in a value cell (`cell`, as itemWidget() gives it): the
     // cell itself, or the editor beside its buttons
@@ -81,7 +101,14 @@ private:
     // Veusz widget actions: a button for each (the fit's Fit function)
     void addActions(const Widget& w);
     void addGroup(QTreeWidgetItem* parentItem, const SettingsGroup& group);
-    void addSetting(QTreeWidgetItem* parentItem, Setting* s);
+    QTreeWidgetItem* addSetting(QTreeWidgetItem* parentItem, Setting* s);
+    // Veusz PropertyList._addGroupedSettingsControl(): the group's first
+    // setting, the others under it (collapsed)
+    void addGroupedSetting(QTreeWidgetItem* parentItem, const SettingsGroup& group);
+    // Veusz PropertyList.updateProperties(title=...) and VisibilityButton
+    void addTitle(const Widget& w, const SettingsGroup& group);
+    // Veusz SettingsProxyMulti.multivalued(): the widgets edited differ
+    bool multivalued(const Setting& s) const;
     QWidget* makeEditor(Setting* s);
     QWidget* sliderEditor(const QString& path, const SettingSpec& sp, const QString& text);
     QWidget* multiLineEditor(const QString& path, const QString& text, bool wrap);
@@ -121,14 +148,51 @@ private:
     bool othersHave(const QString& relPath, const QString* cls) const;
     void resetToDefault(const QString& settingPath);
     void showContextMenu(const QPoint& pos);
+    void keyPressEvent(QKeyEvent* event) override;
 
     Document* m_doc;
     Mode m_mode;
     QString m_widgetPath;
     QStringList m_others; // the other widgets edited with it
     QString m_group;
+    bool m_tabbed = false;                       // (setTab())
     QStringList m_expanded;                      // relative group paths kept open across rebuilds
     std::unique_ptr<render::DocColors> m_colors; // the document's, per rebuild
+};
+
+// Veusz TabbedFormatting and FormatDock: the formatting of the widgets
+// selected in tabs, one for the widget's own formatting settings
+// ("Main") and one for each of its groups, shown by icon (greyed while
+// the group is hidden) with the group's name as tip. A tab's editor is
+// made when the tab is first shown.
+class FormattingTabs : public QTabWidget {
+    Q_OBJECT
+
+public:
+    explicit FormattingTabs(Document* doc, QWidget* parent = nullptr);
+
+    // as PropertyEditor::setWidgetPaths(); the tab of the same group
+    // stays shown
+    void setWidgetPaths(const QStringList& paths);
+    // the group of each tab ("" for Main)
+    QStringList groups() const { return m_groups; }
+    // the tab of group `group` shown (false if there is none)
+    bool showGroup(const QString& group);
+    // the editor of the tab shown
+    PropertyEditor* currentEditor() const;
+
+signals:
+    void errorMessage(const QString& msg);
+    void showDataRequested(const QStringList& names);
+
+private:
+    void loadTab(int index);
+    void updateIcons();
+
+    Document* m_doc;
+    QStringList m_paths;
+    QStringList m_groups;
+    std::vector<PropertyEditor*> m_editors; // (null until shown)
 };
 
 } // namespace feusz::app

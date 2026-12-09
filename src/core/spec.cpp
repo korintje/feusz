@@ -87,6 +87,7 @@ SpecNode parseNode(const QJsonObject& o) {
         n.groupName = o.value(QStringLiteral("name")).toString();
         n.groupClass = o.value(QStringLiteral("class")).toString();
         n.groupUsertext = o.value(QStringLiteral("usertext")).toString();
+        n.groupPixmap = o.value(QStringLiteral("pixmap")).toString();
         for (const QJsonValue& item : o.value(QStringLiteral("items")).toArray())
             n.children.push_back(parseNode(item.toObject()));
         return n;

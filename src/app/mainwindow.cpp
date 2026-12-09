@@ -471,25 +471,26 @@ void MainWindow::createDocks() {
     propDock->setWidget(m_properties);
     addDockWidget(Qt::LeftDockWidgetArea, propDock);
 
-    m_formatting = new PropertyEditor(m_doc.get(), PropertyEditor::Mode::Formatting);
+    m_formatting = new FormattingTabs(m_doc.get());
     auto* fmtDock = new QDockWidget(tr("Formatting"), this);
     fmtDock->setObjectName(QStringLiteral("FormattingDock"));
     fmtDock->setWidget(m_formatting);
     addDockWidget(Qt::LeftDockWidgetArea, fmtDock);
 
-    for (PropertyEditor* e : {m_properties, m_formatting}) {
-        connect(e, &PropertyEditor::errorMessage, this, &MainWindow::showError);
-        // Feusz (dataset_editor.md §4): a dataset setting's "→"
-        connect(e, &PropertyEditor::showDataRequested, this, [this](const QStringList& names) {
-            if (names.isEmpty()) {
-                statusBar()->showMessage(tr("The setting names no dataset."), 8000);
-                return;
-            }
-            setDataMode(true);
-            m_dataEditor->selectDatasets(names);
-            m_dataEditor->table()->setFocus();
-        });
-    }
+    // Feusz (dataset_editor.md §4): a dataset setting's "→"
+    const auto showData = [this](const QStringList& names) {
+        if (names.isEmpty()) {
+            statusBar()->showMessage(tr("The setting names no dataset."), 8000);
+            return;
+        }
+        setDataMode(true);
+        m_dataEditor->selectDatasets(names);
+        m_dataEditor->table()->setFocus();
+    };
+    connect(m_properties, &PropertyEditor::errorMessage, this, &MainWindow::showError);
+    connect(m_properties, &PropertyEditor::showDataRequested, this, showData);
+    connect(m_formatting, &FormattingTabs::errorMessage, this, &MainWindow::showError);
+    connect(m_formatting, &FormattingTabs::showDataRequested, this, showData);
 
     m_data = new DataBrowser(m_doc.get());
     auto* dataDock = new QDockWidget(tr("Data"), this);
@@ -1080,7 +1081,8 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     }
     m_tree = nullptr;
     m_treeModel = nullptr;
-    m_properties = m_formatting = nullptr;
+    m_properties = nullptr;
+    m_formatting = nullptr;
     m_data = nullptr;
 
     m_ci.reset();

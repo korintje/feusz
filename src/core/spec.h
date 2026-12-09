@@ -72,6 +72,7 @@ struct SpecNode {
     QString groupName;   // valid if isGroup
     QString groupClass;
     QString groupUsertext;
+    QString groupPixmap;            // Veusz Settings.pixmap: the icon of its formatting tab
     std::vector<SpecNode> children; // valid if isGroup (ordered)
 
     const QString& name() const { return isGroup ? groupName : setting.name; }
