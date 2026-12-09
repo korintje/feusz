@@ -3,6 +3,7 @@
 
 #include "core/commandinterface.h"
 #include "core/datasetedit.h"
+#include "core/datasetrename.h"
 #include "core/dates.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -31,6 +32,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
@@ -863,6 +865,16 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     m_panel->setObjectName(QStringLiteral("DatasetPanel"));
     auto* pl = new QVBoxLayout(m_panel);
     pl->addWidget(m_linked, 1);
+    // Feusz (dataset_editor.md §4): where they are used
+    auto* usedBy = new QLabel(tr("Used by"), m_panel);
+    usedBy->setObjectName(QStringLiteral("UsagesLabel"));
+    m_usages = new QListWidget(m_panel);
+    m_usages->setObjectName(QStringLiteral("UsageList"));
+    m_usages->setToolTip(tr("Click a widget to show it in the Plot mode"));
+    m_usages->setMinimumHeight(fontMetrics().height() * 4);
+    connect(m_usages, &QListWidget::itemClicked, this, &DataEditor::usageClicked);
+    pl->addWidget(usedBy);
+    pl->addWidget(m_usages, 1);
     auto* grid = new QGridLayout;
     QPushButton* order[] = {m_edit,    m_unlink,     m_duplicate, m_delete,
                             newButton, createButton, importButton};
@@ -1243,6 +1255,67 @@ void DataEditor::updateButtons() {
     m_linked->setPlainText(info.join(QLatin1Char('\n')));
     m_delete->setEnabled(!m_names.isEmpty());
     m_duplicate->setEnabled(!m_names.isEmpty());
+    updateUsages();
+}
+
+void DataEditor::updateUsages() {
+    // Feusz (dataset_editor.md §4, §7.1): the usages of the datasets
+    // shown, found as for a rename; for a sheet of many, the first ones
+    // (each costs a walk of the document)
+    constexpr int maxNames = 20;
+    m_usages->clear();
+    int searched = 0;
+    for (const QString& name : m_names) {
+        if (!m_doc->dataset(name))
+            continue;
+        if (++searched > maxNames) {
+            auto* more = new QListWidgetItem(tr("(only the first %1 datasets shown)").arg(maxNames),
+                                             m_usages);
+            more->setFlags(Qt::NoItemFlags);
+            break;
+        }
+        for (const DatasetReference& r : datasetReferences(*m_doc, name)) {
+            QString target, text;
+            if (r.where.startsWith(QLatin1String("dataset "))) {
+                // (a dataset made from it: shown in the Data mode)
+                text = tr("dataset %1 (%2)").arg(r.where.mid(8), r.what);
+            } else {
+                // (the widget holding the setting: the setting may be in
+                // a group of it)
+                QString path = r.where;
+                while (path.lastIndexOf(QLatin1Char('/')) > 0) {
+                    path.truncate(path.lastIndexOf(QLatin1Char('/')));
+                    if (m_doc->resolveWidget(nullptr, path)) {
+                        target = path;
+                        break;
+                    }
+                }
+                text = QStringLiteral("%1 — %2").arg(
+                    target.isEmpty() ? r.where : target.section(QLatin1Char('/'), -1), r.what);
+            }
+            if (m_names.size() > 1)
+                text = QStringLiteral("%1: %2").arg(name, text);
+            auto* item = new QListWidgetItem(text, m_usages);
+            item->setData(Qt::UserRole, target);
+            item->setData(Qt::UserRole + 1, r.where.startsWith(QLatin1String("dataset "))
+                                                ? r.where.mid(8)
+                                                : QString());
+            item->setToolTip(r.where);
+        }
+    }
+    if (m_usages->count() == 0 && !m_names.isEmpty()) {
+        auto* none = new QListWidgetItem(tr("(not used)"), m_usages);
+        none->setFlags(Qt::NoItemFlags);
+    }
+}
+
+void DataEditor::usageClicked(QListWidgetItem* item) {
+    if (!item)
+        return;
+    if (const QString path = item->data(Qt::UserRole).toString(); !path.isEmpty())
+        emit widgetRequested(path);
+    else if (const QString ds = item->data(Qt::UserRole + 1).toString(); !ds.isEmpty())
+        selectDatasets({ds});
 }
 
 void DataEditor::apply(std::unique_ptr<Operation> op) {

@@ -18,6 +18,8 @@
 class QCheckBox;
 class QLabel;
 class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
 class QPlainTextEdit;
 class QPushButton;
 class QTabBar;
@@ -52,6 +54,10 @@ public:
     DataBrowser* browser() const { return m_browser; }
     QTableView* table() const { return m_table; }
     QPlainTextEdit* linkedInfo() const { return m_linked; }
+    // Feusz (dataset_editor.md §4): where the datasets shown are used,
+    // one item per widget setting or derived dataset; a click on a
+    // widget's asks for it in the Plot mode (widgetRequested)
+    QListWidget* usages() const { return m_usages; }
     // Feusz (dataset_editor.md §6.2): the current cell's value with all
     // its digits, or the expression of a column made by one
     QLineEdit* formulaBar() const { return m_formula; }
@@ -104,6 +110,8 @@ signals:
     void message(const QString& message);
     // selectionSummary() changed
     void summaryChanged(const QString& summary);
+    // (§4) a usage clicked: widget `path` to show in the Plot mode
+    void widgetRequested(const QString& path);
 
 private:
     // the Data pane's selection shown (on its sheet)
@@ -115,6 +123,8 @@ private:
     void closeDraft();
     void sheetChosen(int index);
     void updateButtons();
+    void updateUsages();
+    void usageClicked(QListWidgetItem* item);
     void deleteDatasets();
     void unlinkDatasets();
     void duplicateDatasets();
@@ -155,6 +165,7 @@ private:
     DataBrowser* m_browser;
     QTableView* m_table;
     QPlainTextEdit* m_linked;
+    QListWidget* m_usages;
     QLineEdit* m_formula;
     QLineEdit* m_rowFilter;
     QWidget* m_findBar;
