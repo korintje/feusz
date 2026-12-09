@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "dataeditdialog.h"
+#include "dataeditor.h"
 
 #include "core/datasetedit.h"
 #include "core/dates.h"
@@ -20,6 +20,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QLocale>
@@ -514,13 +515,12 @@ public:
 
 } // namespace
 
-DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
-    : QDialog(parent), m_doc(doc), m_browser(new DataBrowser(doc, this)),
-      m_table(new QTableView(this)), m_linked(new QPlainTextEdit(this)) {
-    setObjectName(QStringLiteral("DataEditDialog"));
-    setWindowTitle(tr("Dataset editor"));
-    m_browser->setToolTip(tr("Select multiple datasets to edit simultaneously"));
+DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
+    : QWidget(parent), m_doc(doc), m_browser(browser), m_table(new QTableView(this)),
+      m_panel(new QWidget(this)) {
+    setObjectName(QStringLiteral("DataEditor"));
     m_table->setObjectName(QStringLiteral("DataTable"));
+    m_linked = new QPlainTextEdit(m_panel);
     m_table->setItemDelegate(new ViewDelegate(m_table));
 
     // actions for the table
@@ -545,12 +545,12 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
     m_linked->setReadOnly(true);
     m_linked->setFrameShape(QFrame::NoFrame);
     m_linked->viewport()->setBackgroundRole(QPalette::Window);
-    m_linked->setMaximumHeight(fontMetrics().height() * 4);
-    m_unlink = new QPushButton(tr("Unlink"), this);
+    m_linked->setMinimumHeight(fontMetrics().height() * 4);
+    m_unlink = new QPushButton(tr("Unlink"), m_panel);
     m_unlink->setObjectName(QStringLiteral("UnlinkButton"));
     m_unlink->setToolTip(tr("Remove any links to the file or other datasets"));
-    connect(m_unlink, &QPushButton::clicked, this, &DataEditDialog::unlinkDatasets);
-    m_edit = new QPushButton(tr("Edit"), this);
+    connect(m_unlink, &QPushButton::clicked, this, &DataEditor::unlinkDatasets);
+    m_edit = new QPushButton(tr("Edit"), m_panel);
     m_edit->setObjectName(QStringLiteral("EditButton"));
     m_edit->setToolTip(tr("Edit the expressions or ranges that made the dataset"));
     connect(m_edit, &QPushButton::clicked, this, [this] {
@@ -560,32 +560,13 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
                 emit editRequested(n);
     });
 
-    auto* right = new QWidget(this);
-    auto* rl = new QVBoxLayout(right);
-    rl->setContentsMargins(0, 0, 0, 0);
-    rl->addWidget(m_table, 1);
-    auto* linkRow = new QHBoxLayout;
-    linkRow->addWidget(m_linked, 1);
-    auto* linkButtons = new QVBoxLayout;
-    linkButtons->addWidget(m_edit);
-    linkButtons->addWidget(m_unlink);
-    linkButtons->addStretch(1);
-    linkRow->addLayout(linkButtons);
-    rl->addLayout(linkRow);
-
-    auto* splitter = new QSplitter(this);
-    splitter->addWidget(m_browser);
-    splitter->addWidget(right);
-    splitter->setStretchFactor(0, 3);
-    splitter->setStretchFactor(1, 4);
-
-    m_delete = new QPushButton(tr("&Delete"), this);
+    m_delete = new QPushButton(tr("&Delete"), m_panel);
     m_delete->setObjectName(QStringLiteral("DeleteButton"));
-    connect(m_delete, &QPushButton::clicked, this, &DataEditDialog::deleteDatasets);
-    m_duplicate = new QPushButton(tr("D&uplicate"), this);
+    connect(m_delete, &QPushButton::clicked, this, &DataEditor::deleteDatasets);
+    m_duplicate = new QPushButton(tr("D&uplicate"), m_panel);
     m_duplicate->setObjectName(QStringLiteral("DuplicateButton"));
-    connect(m_duplicate, &QPushButton::clicked, this, &DataEditDialog::duplicateDatasets);
-    auto* newButton = new QPushButton(tr("New"), this);
+    connect(m_duplicate, &QPushButton::clicked, this, &DataEditor::duplicateDatasets);
+    auto* newButton = new QPushButton(tr("New"), m_panel);
     newButton->setObjectName(QStringLiteral("NewButton"));
     auto* newMenu = new QMenu(newButton);
     const QString kinds[] = {tr("Numerical dataset"), tr("Text dataset"), tr("Date/time dataset")};
@@ -593,48 +574,50 @@ DataEditDialog::DataEditDialog(Document* doc, QWidget* parent)
         connect(newMenu->addAction(kinds[k]), &QAction::triggered, this,
                 [this, k] { newDataset(k); });
     newButton->setMenu(newMenu);
-    auto* createButton = new QPushButton(tr("Crea&te…"), this);
+    auto* createButton = new QPushButton(tr("Crea&te…"), m_panel);
     createButton->setObjectName(QStringLiteral("CreateButton"));
-    connect(createButton, &QPushButton::clicked, this, &DataEditDialog::createRequested);
-    auto* importButton = new QPushButton(tr("&Import…"), this);
+    connect(createButton, &QPushButton::clicked, this, &DataEditor::createRequested);
+    auto* importButton = new QPushButton(tr("&Import…"), m_panel);
     importButton->setObjectName(QStringLiteral("ImportButton"));
-    connect(importButton, &QPushButton::clicked, this, &DataEditDialog::importRequested);
-    auto* close = new QPushButton(tr("&Close"), this);
-    connect(close, &QPushButton::clicked, this, &QDialog::close);
+    connect(importButton, &QPushButton::clicked, this, &DataEditor::importRequested);
 
-    auto* buttons = new QHBoxLayout;
-    for (QPushButton* b : {m_delete, m_duplicate, newButton, createButton, importButton})
-        buttons->addWidget(b);
-    buttons->addStretch(1);
-    buttons->addWidget(close);
+    // the panel: what the datasets are linked to, then the buttons
+    m_panel->setObjectName(QStringLiteral("DatasetPanel"));
+    auto* pl = new QVBoxLayout(m_panel);
+    pl->addWidget(m_linked, 1);
+    auto* grid = new QGridLayout;
+    QPushButton* order[] = {m_edit,    m_unlink,     m_duplicate, m_delete,
+                            newButton, createButton, importButton};
+    for (int i = 0; i < int(std::size(order)); ++i)
+        grid->addWidget(order[i], i / 2, i % 2);
+    pl->addLayout(grid);
+
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(splitter, 1);
-    layout->addLayout(buttons);
-    resize(800, 500);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(m_table, 1);
+    layout->addWidget(m_panel);
 
-    connect(m_browser, &DataBrowser::selectedChanged, this, &DataEditDialog::datasetsSelected);
-    connect(m_doc, &Document::changed, this, &DataEditDialog::updateButtons);
-    // the first dataset, if any
-    if (!m_doc->datasets().empty())
-        selectDatasets({m_doc->datasets().begin()->first});
-    else
-        datasetsSelected({});
+    connect(m_browser, &DataBrowser::selectedChanged, this, &DataEditor::datasetsSelected);
+    connect(m_doc, &Document::changed, this, &DataEditor::updateButtons);
+    // (Feusz: those the Data pane has selected, where Veusz shows the
+    // first dataset)
+    datasetsSelected(m_browser->selectedNames());
 }
 
-DataEditDialog::~DataEditDialog() = default;
+DataEditor::~DataEditor() = default;
 
-bool DataEditDialog::canRecreate(const Document& doc, const QString& name) {
+bool DataEditor::canRecreate(const Document& doc, const QString& name) {
     return DataCreateDialog::canReEdit(doc, name) || DataCreate2DDialog::canReEdit(doc, name) ||
            HistoDataDialog::canReEdit(doc, name) || FilterDialog::canReEdit(doc, name) ||
            !PluginDialog::pluginOf(doc, name).isEmpty();
 }
 
-void DataEditDialog::selectDatasets(const QStringList& names) {
+void DataEditor::selectDatasets(const QStringList& names) {
     m_browser->select(names);
     datasetsSelected(m_browser->selectedNames());
 }
 
-void DataEditDialog::datasetsSelected(const QStringList& names) {
+void DataEditor::datasetsSelected(const QStringList& names) {
     // Veusz slotDatasetsSelected(): a model for the datasets' kind
     if (names == m_names && m_table->model())
         return;
@@ -660,7 +643,7 @@ void DataEditDialog::datasetsSelected(const QStringList& names) {
     updateButtons();
 }
 
-void DataEditDialog::updateButtons() {
+void DataEditor::updateButtons() {
     // Veusz setUnlinkState()
     QStringList info;
     bool canUnlink = false, canEdit = false;
@@ -681,7 +664,7 @@ void DataEditDialog::updateButtons() {
     m_duplicate->setEnabled(!m_names.isEmpty());
 }
 
-void DataEditDialog::apply(std::unique_ptr<Operation> op) {
+void DataEditor::apply(std::unique_ptr<Operation> op) {
     try {
         m_doc->applyOperation(std::move(op));
     } catch (const Error& e) {
@@ -689,15 +672,12 @@ void DataEditDialog::apply(std::unique_ptr<Operation> op) {
     }
 }
 
-void DataEditDialog::deleteDatasets() {
-    OperationDatasetsSet::Datasets sets;
-    for (const QString& n : m_browser->selectedNames())
-        sets[n] = nullptr;
-    if (!sets.empty())
-        apply(std::make_unique<OperationDatasetsSet>(std::move(sets), tr("delete datasets")));
+void DataEditor::deleteDatasets() {
+    // (as the Data pane does: told first what uses them)
+    m_browser->deleteSelected();
 }
 
-void DataEditDialog::unlinkDatasets() {
+void DataEditor::unlinkDatasets() {
     // Veusz slotDatasetUnlink()
     auto op = std::make_unique<OperationMultiple>(tr("unlink datasets"));
     for (const QString& n : m_browser->selectedNames())
@@ -708,7 +688,7 @@ void DataEditDialog::unlinkDatasets() {
         apply(std::move(op));
 }
 
-void DataEditDialog::duplicateDatasets() {
+void DataEditor::duplicateDatasets() {
     // Veusz slotDatasetDuplicate(): copies named name_2, name_3, ...
     // without links or tags
     OperationDatasetsSet::Datasets sets;
@@ -725,7 +705,7 @@ void DataEditDialog::duplicateDatasets() {
         apply(std::make_unique<OperationDatasetsSet>(std::move(sets), tr("duplicate datasets")));
 }
 
-void DataEditDialog::newDataset(int kind) {
+void DataEditor::newDataset(int kind) {
     // Veusz newDataset(): "new dataset", "new dataset 1", ...
     QString name = tr("new dataset");
     for (int i = 1; m_doc->datasets().count(name); ++i)
@@ -741,7 +721,7 @@ void DataEditDialog::newDataset(int kind) {
     selectDatasets({name});
 }
 
-void DataEditDialog::copyCells(bool names) {
+void DataEditor::copyCells(bool names) {
     // Veusz slotCopy(): the selected cells, rows by lines and cells by
     // tabs, numbers as Python str() gives them (all their digits). Feusz
     // leaves empty cells blank where Veusz writes None, so that
@@ -782,7 +762,7 @@ void DataEditDialog::copyCells(bool names) {
     QApplication::clipboard()->setMimeData(mime);
 }
 
-void DataEditDialog::pasteCells() {
+void DataEditor::pasteCells() {
     auto* model = dynamic_cast<TableModel*>(m_table->model());
     if (!model)
         return;
@@ -820,16 +800,16 @@ void DataEditDialog::pasteCells() {
                                 nullptr, refused));
 }
 
-void DataEditDialog::deleteRow() {
+void DataEditor::deleteRow() {
     if (QAbstractItemModel* model = m_table->model())
         model->removeRows(m_table->currentIndex().row(), 1);
 }
 
-void DataEditDialog::insertRow() {
+void DataEditor::insertRow() {
     if (QAbstractItemModel* model = m_table->model())
         model->insertRows(m_table->currentIndex().row(), 1);
 }
 
 } // namespace feusz::app
 
-#include "dataeditdialog.moc"
+#include "dataeditor.moc"

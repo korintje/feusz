@@ -61,6 +61,9 @@ public:
     // dataset `name` could be used in (their paths, the style sheet's left
     // out)
     QStringList useAsPaths(const QString& name) const;
+    // the selected datasets deleted (Delete); if anything uses them, asks
+    // first (dataset_editor.md §7.4)
+    void deleteSelected();
     // Feusz (dataset_editor.md E9, E11): dataset `from` renamed `to`.
     // If anything refers to `from`, asks whether to change it too; tells
     // (message()) how many references to `to` now find the dataset.
@@ -86,7 +89,6 @@ signals:
 
 private:
     void rebuild();
-    void deleteSelected();
 
     void emitSelected();
 

@@ -23,7 +23,7 @@
 #include "customdialog.h"
 #include "datacreate2ddialog.h"
 #include "datacreatedialog.h"
-#include "dataeditdialog.h"
+#include "dataeditor.h"
 #include "exportdialog.h"
 #include "filterdialog.h"
 #include "fullscreenview.h"
@@ -81,8 +81,10 @@
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QSet>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTableView>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
@@ -175,12 +177,16 @@ void MainWindow::newVersionFound(const QString& version) {
 
 void MainWindow::saveWindowState() {
     // Veusz closeEvent(): the window's size and place, and which docked
-    // windows and toolbars are shown where
+    // windows and toolbars are shown where (as in the Plot mode, which
+    // the window opens in)
+    const bool wasData = m_dataMode;
+    setDataMode(false);
     Preferences& prefs = Preferences::instance();
     prefs.setValue(QStringLiteral("geometry_mainwindow"),
                    QString::fromLatin1(saveGeometry().toBase64()));
     prefs.setValue(QStringLiteral("geometry_mainwindowstate"),
                    QString::fromLatin1(saveState().toBase64()));
+    setDataMode(wasData);
 }
 
 void MainWindow::setToolbarIconSize(int size) {
@@ -366,6 +372,29 @@ void MainWindow::createToolbars() {
     QToolBar* editBar = makeToolbar(tr("Edit toolbar"), "EditToolbar");
     editBar->addActions({m_cut, m_copy, m_paste, m_moveUp, m_moveDown, m_delete, m_rename});
 
+    // Feusz (dataset_editor.md E2): the modes, on a bar at the left
+    auto* modeBar = new QToolBar(tr("Modes"), this);
+    modeBar->setObjectName(QStringLiteral("ModeToolbar"));
+    modeBar->setMovable(false);
+    modeBar->setFloatable(false);
+    // (icons only, as VS Code's activity bar: the page keeps its width)
+    modeBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    addToolBar(Qt::LeftToolBarArea, modeBar);
+    auto* modes = new QActionGroup(this);
+    m_modePlot = modeBar->addAction(icon(QStringLiteral("button_graph")), tr("Plot"));
+    m_modePlot->setObjectName(QStringLiteral("ModePlot"));
+    m_modePlot->setToolTip(tr("The page, to plot (Ctrl+E switches)"));
+    m_modeData = modeBar->addAction(icon(QStringLiteral("kde-edit-veuszedit")), tr("Data"));
+    m_modeData->setObjectName(QStringLiteral("ModeData"));
+    m_modeData->setToolTip(tr("The datasets' values, to edit (Ctrl+E switches)"));
+    for (QAction* a : {m_modePlot, m_modeData}) {
+        a->setCheckable(true);
+        modes->addAction(a);
+    }
+    m_modePlot->setChecked(true);
+    connect(m_modePlot, &QAction::triggered, this, [this] { setDataMode(false); });
+    connect(m_modeData, &QAction::triggered, this, [this] { setDataMode(true); });
+
     setToolbarIconSize(Preferences::instance().value(QStringLiteral("toolbar_size")).toInt());
     // (plan §8.2) the shortcuts chosen
     ShortcutsDialog::applyShortcuts(this);
@@ -374,7 +403,10 @@ void MainWindow::createToolbars() {
 MainWindow::~MainWindow() {
     // The docked windows go while the document is there: deleting one can
     // move the focus to an editor, which commits its text when it is
-    // deleted in turn.
+    // deleted in turn. (The dataset editor, which stays a little longer,
+    // is told no more what the Data pane chooses: its panel goes with them.)
+    if (m_dataEditor && m_data)
+        disconnect(m_data, nullptr, m_dataEditor, nullptr);
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         removeDockWidget(d);
         delete d;
@@ -463,7 +495,20 @@ void MainWindow::createDocks() {
         d->show();
     });
     connect(m_data, &DataBrowser::editDataRequested, this,
-            [this](const QString& name) { showDataEditDialog(name); });
+            [this](const QString& name) { showDataEditor(name); });
+
+    // Feusz (dataset_editor.md E1): the dataset editor, shown in the Data
+    // mode; the Data pane chooses its datasets, the Dataset pane says
+    // what they are
+    m_dataEditor = new DataEditor(m_doc.get(), m_data);
+    connect(m_dataEditor, &DataEditor::importRequested, this, &MainWindow::showImportDialog);
+    connect(m_dataEditor, &DataEditor::createRequested, this, [this] { showDataCreateDialog(); });
+    connect(m_dataEditor, &DataEditor::editRequested, this, &MainWindow::recreateDataset);
+    m_modes->addWidget(m_dataEditor);
+    auto* datasetDock = new QDockWidget(tr("Dataset"), this);
+    datasetDock->setObjectName(QStringLiteral("DatasetDock"));
+    datasetDock->setWidget(m_dataEditor->panel());
+    addDockWidget(Qt::LeftDockWidgetArea, datasetDock);
 
     // the undo history (plan §8.2): hidden at first, by the data
     auto* historyDock = new QDockWidget(tr("History"), this);
@@ -874,8 +919,9 @@ void MainWindow::createActions() {
                                                 &MainWindow::showImportDialog);
     importAction->setObjectName(QStringLiteral("DataImport"));
     importAction->setStatusTip(tr("Import data into Feusz"));
-    QAction* editAction = dataMenu->addAction(tr("&Editor…"), QKeySequence(tr("Ctrl+E")), this,
-                                              [this] { showDataEditDialog(); });
+    // (Feusz E10: Plot and Data modes switched)
+    QAction* editAction = dataMenu->addAction(tr("&Editor"), QKeySequence(tr("Ctrl+E")), this,
+                                              [this] { setDataMode(!m_dataMode); });
     editAction->setObjectName(QStringLiteral("DataEdit"));
     editAction->setStatusTip(tr("Edit and enter new datasets"));
     QAction* createAction =
@@ -964,7 +1010,6 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     closeOleLink();
     // Tear down every view bound to the previous document first.
     delete findChild<ImportDialog*>();
-    delete findChild<DataEditDialog*>();
     delete findChild<DataCreateDialog*>();
     delete findChild<DataCreate2DDialog*>();
     delete findChild<HistoDataDialog*>();
@@ -977,14 +1022,19 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     delete findChild<CaptureDialog*>();
     delete findChild<ExportDialog*>();
     qDeleteAll(findChildren<CapturingDialog*>());
+    // (the page view and the dataset editor first: the editor shows what
+    // the Data pane chooses, in a panel on a dock)
+    delete m_modes;
+    m_modes = nullptr;
+    m_pageScroll = nullptr;
+    m_dataEditor = nullptr;
+    m_pageView = nullptr;
     for (QDockWidget* d : findChildren<QDockWidget*>()) {
         if (d->objectName() == QLatin1String("ConsoleDock"))
             continue; // (kept: its variables stay)
         removeDockWidget(d);
         delete d;
     }
-    delete m_pageScroll; // (and the page view in it)
-    m_pageView = nullptr;
     m_tree = nullptr;
     m_treeModel = nullptr;
     m_properties = m_formatting = nullptr;
@@ -1004,7 +1054,10 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     m_pageScroll->setFrameShape(QFrame::NoFrame);
     m_pageScroll->setWidgetResizable(true); // (the view's minimum size scrolls)
     m_pageScroll->setWidget(m_pageView);
-    setCentralWidget(m_pageScroll);
+    m_modes = new QStackedWidget(this);
+    m_modes->setObjectName(QStringLiteral("Modes"));
+    m_modes->addWidget(m_pageScroll);
+    setCentralWidget(m_modes);
     connect(m_pageView, &PageView::zoomChanged, this, [this](double zoom) {
         m_zoomLabel->setText(zoom > 0 ? tr("Zoom %1%").arg(qRound(zoom * 100)) : QString());
     });
@@ -1050,6 +1103,7 @@ void MainWindow::setDocument(std::unique_ptr<Document> doc) {
     if (m_pickerLabel)
         m_pickerLabel->setText(tr("No point selected"));
     createDocks();
+    setDataMode(m_dataMode); // (the new panes as the mode wants them)
     m_tree->expandAll();
     connect(m_doc.get(), &Document::historyChanged, this, &MainWindow::updateActions);
     connect(m_doc.get(), &Document::changed, this, [this] {
@@ -1496,20 +1550,48 @@ void MainWindow::showImportDialog() {
     d->show();
 }
 
-void MainWindow::showDataEditDialog(const QString& dataset) {
-    auto* d = findChild<DataEditDialog*>();
-    if (!d) {
-        d = new DataEditDialog(m_doc.get(), this);
-        d->setAttribute(Qt::WA_DeleteOnClose);
-        connect(d, &DataEditDialog::importRequested, this, &MainWindow::showImportDialog);
-        connect(d, &DataEditDialog::createRequested, this, [this] { showDataCreateDialog(); });
-        connect(d, &DataEditDialog::editRequested, this, &MainWindow::recreateDataset);
-    }
+void MainWindow::showDataEditor(const QString& dataset) {
+    setDataMode(true);
     if (!dataset.isEmpty())
-        d->selectDatasets({dataset});
-    d->show();
-    d->raise();
-    d->activateWindow();
+        m_dataEditor->selectDatasets({dataset});
+    m_dataEditor->table()->setFocus();
+}
+
+void MainWindow::setDataMode(bool toData) {
+    // Feusz (dataset_editor.md E1-E3): the page or the dataset editor in
+    // the middle; the Plot mode's panes and toolbars hidden in the Data
+    // mode (and those shown before back when it is left), the Dataset
+    // pane shown in it; the Data pane, the history and the console stay
+    const bool changed = toData != m_dataMode;
+    m_dataMode = toData;
+    static const char* const plotOnly[] = {"EditingDock", "PropertiesDock", "FormattingDock",
+                                           "ViewToolbar", "InsertToolbar",  "EditToolbar"};
+    for (const char* n : plotOnly) {
+        auto* w = findChild<QWidget*>(QLatin1String(n), Qt::FindDirectChildrenOnly);
+        if (!w)
+            continue;
+        if (toData) {
+            if (changed && !w->isHidden())
+                m_plotShown << QLatin1String(n);
+            w->hide();
+        } else if (changed && m_plotShown.contains(QLatin1String(n))) {
+            w->show();
+        }
+    }
+    if (!toData && changed)
+        m_plotShown.clear();
+    if (auto* d = findChild<QDockWidget*>(QStringLiteral("DatasetDock")))
+        d->setVisible(toData);
+    if (toData)
+        if (auto* d = findChild<QDockWidget*>(QStringLiteral("DataDock")))
+            d->show(); // (it chooses what the editor shows)
+    if (m_modes)
+        m_modes->setCurrentWidget(toData ? static_cast<QWidget*>(m_dataEditor) : m_pageScroll);
+    for (QAction* a : {m_modePlot, m_modeData})
+        if (a)
+            a->setChecked((a == m_modeData) == toData);
+    if (changed && m_undo)
+        updateActions();
 }
 
 void MainWindow::showDataCreateDialog(const QString& dataset) {
@@ -2226,8 +2308,10 @@ void MainWindow::updateActions() {
     const Widget* w = selectedWidget();
     // Veusz _enableCorrectButtons()
     const std::vector<Widget*> selected = selectedWidgets();
+    // (Feusz: the widgets' commands off in the Data mode, where the
+    // table has the same keys, dataset_editor.md E10)
     const bool notRoot =
-        !selected.empty() &&
+        !m_dataMode && !selected.empty() &&
         std::none_of(selected.begin(), selected.end(), [](const Widget* s) { return s->isRoot(); });
     for (QAction* a : {m_cut, m_copy, m_duplicate, m_moveUp, m_moveDown, m_toFront, m_toBack,
                        m_delete, m_rename})
@@ -2239,9 +2323,10 @@ void MainWindow::updateActions() {
     m_show->setEnabled(anyHidden);
     m_hide->setEnabled(anyShown);
     m_paste->setEnabled(
-        w && isWidgetMimePastable(*m_doc, const_cast<Widget*>(w), clipboardWidgetText(false)));
+        !m_dataMode && w &&
+        isWidgetMimePastable(*m_doc, const_cast<Widget*>(w), clipboardWidgetText(false)));
     for (QAction* a : m_insertActions)
-        a->setEnabled(insertionParent(a->data().toString()) != nullptr);
+        a->setEnabled(!m_dataMode && insertionParent(a->data().toString()) != nullptr);
     // Veusz PlotWindow.updatePageToolbar()
     const int page = shownPage();
     // Veusz slotUpdatePage()
