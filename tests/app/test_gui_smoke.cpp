@@ -3622,6 +3622,45 @@ private slots:
     // Feusz (dataset_editor.md E1-E3, E10): the Plot and Data modes, from
     // the bar at the left or Ctrl+E; the Data pane in both, choosing what
     // the editor shows; the Plot mode's panes back as they were
+    // a dataset edited in the table stays shown when the Data pane is
+    // grouped (its rebuild after each change kept no selection there)
+    void dataEditKeepsTable() {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DataBrowser* browser = w.dataEditor()->browser();
+        const QString grouping = browser->grouping();
+        for (const char* g : {"filename", "type", "none"}) {
+            browser->setGrouping(QLatin1String(g));
+            w.showDataEditor();
+            // (the Dataset pane's New: a numerical dataset)
+            w.findChild<QPushButton*>(QStringLiteral("NewButton"))
+                ->menu()
+                ->actions()
+                .first()
+                ->trigger();
+            const QString name = browser->selectedNames().value(0);
+            QVERIFY2(name.startsWith(QStringLiteral("new dataset")), g);
+            QTableView* t = w.dataEditor()->table();
+            t->setFocus();
+            t->setCurrentIndex(t->model()->index(0, 0));
+            QTest::keyClicks(QApplication::focusWidget(), QStringLiteral("5"));
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+            QTRY_COMPARE(dynamic_cast<const feusz::Dataset1D&>(*w.document()->dataset(name)).data(),
+                         (feusz::Column{5.0}));
+            QCOMPARE(browser->selectedNames(), QStringList{name});
+            QVERIFY2(t->model() && t->model()->rowCount() == 2, g);
+            t->setCurrentIndex(t->model()->index(0, 0));
+            QTest::keyClick(t, Qt::Key_Delete);
+            QCoreApplication::processEvents();
+            QVERIFY(std::isnan(
+                dynamic_cast<const feusz::Dataset1D&>(*w.document()->dataset(name)).data()[0]));
+            QCOMPARE(browser->selectedNames(), QStringList{name});
+            QVERIFY2(t->model() && t->model()->rowCount() == 2, g);
+        }
+        browser->setGrouping(grouping);
+    }
+
     void dataMode() {
         MainWindow w;
         w.show();

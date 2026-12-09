@@ -486,7 +486,6 @@ void DataBrowser::rebuild() {
             if (!look.used)
                 item->setForeground(Name, dim);
             item->setText(Tags, entry.tags.join(QLatin1Char(' ')));
-            item->setSelected(selected.contains(name));
             if (!m_checkable)
                 item->setFlags(item->flags() | Qt::ItemIsEditable);
             if (m_checkable)
@@ -498,6 +497,17 @@ void DataBrowser::rebuild() {
         g->setExpanded(true);
     }
     m_view->setRootIsDecorated(!groups.empty());
+    // the selection again, once the items are in the view (an item in a
+    // group not yet added cannot be selected)
+    QTreeWidgetItem* current = nullptr;
+    for (QTreeWidgetItem* item : datasetItems())
+        if (selected.contains(item->data(Name, kNameRole).toString())) {
+            item->setSelected(true);
+            if (!current)
+                current = item;
+        }
+    if (current)
+        m_view->setCurrentItem(current, 0, QItemSelectionModel::NoUpdate);
     // (after the blocker: datasets deleted while selected)
     QMetaObject::invokeMethod(this, &DataBrowser::emitSelected, Qt::QueuedConnection);
 }
