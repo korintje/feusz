@@ -135,8 +135,9 @@ public:
     void showDataEditor(const QString& dataset = {});
     // Feusz (dataset_editor.md E1-E3, E10): the Plot mode (the page, with
     // the Editing, Properties and Formatting panes) or the Data mode (the
-    // dataset editor's table, with the Dataset pane); the Data pane and
-    // the history are in both. Ctrl+E switches.
+    // dataset editor's table); the Data pane (with where the selected
+    // datasets are used, and buttons to add them) and the history are in
+    // both. Ctrl+E switches.
     bool dataMode() const { return m_dataMode; }
     void setDataMode(bool toData);
     // Feusz (dataset_editor.md §4): "Show data" for the selected widgets'

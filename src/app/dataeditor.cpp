@@ -40,7 +40,6 @@
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -820,7 +819,6 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
       m_panel(new QWidget(this)) {
     setObjectName(QStringLiteral("DataEditor"));
     m_table->setObjectName(QStringLiteral("DataTable"));
-    m_linked = new QPlainTextEdit(m_panel);
     auto* table = static_cast<DataTable*>(m_table);
     table->m_extend = [this](int to) { extendSelection(to); };
     m_table->setItemDelegate(
@@ -889,29 +887,9 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     m_table->addAction(lowFirst);
     m_table->setContextMenuPolicy(Qt::ActionsContextMenu);
 
-    // (not looking editable)
-    m_linked->setObjectName(QStringLiteral("LinkedInfo"));
-    m_linked->setReadOnly(true);
-    m_linked->setFrameShape(QFrame::NoFrame);
-    m_linked->viewport()->setBackgroundRole(QPalette::Window);
-    m_linked->setMinimumHeight(fontMetrics().height() * 4);
-    m_unlink = new QPushButton(tr("Unlink"), m_panel);
-    m_unlink->setObjectName(QStringLiteral("UnlinkButton"));
-    m_unlink->setToolTip(tr("Remove any links to the file or other datasets"));
-    connect(m_unlink, &QPushButton::clicked, this, &DataEditor::unlinkDatasets);
-    m_edit = new QPushButton(tr("Edit"), m_panel);
-    m_edit->setObjectName(QStringLiteral("EditButton"));
-    m_edit->setToolTip(tr("Edit the expressions or ranges that made the dataset"));
-    connect(m_edit, &QPushButton::clicked, this, [this] {
-        // Veusz slotDatasetEdit(): each that can be re-edited
-        for (const QString& n : m_browser->selectedNames())
-            if (canRecreate(*m_doc, n))
-                emit editRequested(n);
-    });
-
-    m_delete = new QPushButton(tr("&Delete"), m_panel);
-    m_delete->setObjectName(QStringLiteral("DeleteButton"));
-    connect(m_delete, &QPushButton::clicked, this, &DataEditor::deleteDatasets);
+    // Feusz (dataset_editor.md §4): the buttons under the Data pane
+    // (Veusz' dataset dialog had them beside its list); deleting,
+    // unlinking and re-editing are in the Data pane's menu
     m_duplicate = new QPushButton(tr("D&uplicate"), m_panel);
     m_duplicate->setObjectName(QStringLiteral("DuplicateButton"));
     connect(m_duplicate, &QPushButton::clicked, this, &DataEditor::duplicateDatasets);
@@ -930,23 +908,29 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     importButton->setObjectName(QStringLiteral("ImportButton"));
     connect(importButton, &QPushButton::clicked, this, &DataEditor::importRequested);
 
-    // the panel: what the datasets are linked to, then the buttons
+    // the panel (under the Data pane): where the selected datasets are
+    // used, small, then the buttons
     m_panel->setObjectName(QStringLiteral("DatasetPanel"));
     auto* pl = new QVBoxLayout(m_panel);
-    pl->addWidget(m_linked, 1);
-    // Feusz (dataset_editor.md §4): where they are used
+    pl->setContentsMargins(0, 2, 0, 0);
+    pl->setSpacing(2);
+    QFont small = m_panel->font();
+    small.setPointSizeF(small.pointSizeF() * 0.85);
     auto* usedBy = new QLabel(tr("Used by"), m_panel);
     usedBy->setObjectName(QStringLiteral("UsagesLabel"));
+    usedBy->setFont(small);
+    usedBy->setForegroundRole(QPalette::PlaceholderText);
     m_usages = new QListWidget(m_panel);
     m_usages->setObjectName(QStringLiteral("UsageList"));
+    m_usages->setFont(small);
     m_usages->setToolTip(tr("Click a widget to show it in the Plot mode"));
-    m_usages->setMinimumHeight(fontMetrics().height() * 4);
+    m_usages->setMaximumHeight(QFontMetrics(small).height() * 4 + 6);
     connect(m_usages, &QListWidget::itemClicked, this, &DataEditor::usageClicked);
     pl->addWidget(usedBy);
-    pl->addWidget(m_usages, 1);
+    pl->addWidget(m_usages);
     auto* grid = new QGridLayout;
-    QPushButton* order[] = {m_edit,    m_unlink,     m_duplicate, m_delete,
-                            newButton, createButton, importButton};
+    grid->setSpacing(2);
+    QPushButton* order[] = {m_duplicate, newButton, createButton, importButton};
     for (int i = 0; i < int(std::size(order)); ++i)
         grid->addWidget(order[i], i / 2, i % 2);
     pl->addLayout(grid);
@@ -1297,21 +1281,6 @@ void DataEditor::showDatasets(const QStringList& names) {
 }
 
 void DataEditor::updateButtons() {
-    // Veusz setUnlinkState()
-    QStringList info;
-    bool canUnlink = false, canEdit = false;
-    for (const QString& name : m_names) {
-        const auto it = m_doc->datasets().find(name);
-        if (it == m_doc->datasets().end())
-            continue;
-        canUnlink = canUnlink || datasetCanUnlink(it->second);
-        canEdit = canEdit || canRecreate(*m_doc, name);
-        if (m_names.size() > 1)
-            info << name;
-        info << datasetLinkedInformation(*m_doc, name);
-    }
-    m_unlink->setEnabled(canUnlink);
-    m_edit->setVisible(canEdit);
     // Feusz (dataset_editor.md E6): those linked to files are edited only
     // once unlinked (reading the file again would undo the edits)
     QStringList linked;
@@ -1325,9 +1294,7 @@ void DataEditor::updateButtons() {
         tr("%1 linked to a file: reading it again would undo changes. Unlink to edit.")
             .arg(linked.size() == 1 ? tr("'%1' is").arg(linked.front())
                                     : tr("%n datasets are", nullptr, int(linked.size()))));
-    m_linked->setPlainText(info.join(QLatin1Char('\n')));
-    m_delete->setEnabled(!m_names.isEmpty());
-    m_duplicate->setEnabled(!m_names.isEmpty());
+    m_duplicate->setEnabled(!m_browser->selectedNames().isEmpty());
     updateUsages();
 }
 
@@ -1377,7 +1344,8 @@ void DataEditor::updateUsages() {
     constexpr int maxNames = 20;
     m_usages->clear();
     int searched = 0;
-    for (const QString& name : m_names) {
+    const QStringList names = m_browser->selectedNames();
+    for (const QString& name : names) {
         if (!m_doc->dataset(name))
             continue;
         if (++searched > maxNames) {
@@ -1405,7 +1373,7 @@ void DataEditor::updateUsages() {
                 text = QStringLiteral("%1 — %2").arg(
                     target.isEmpty() ? r.where : target.section(QLatin1Char('/'), -1), r.what);
             }
-            if (m_names.size() > 1)
+            if (names.size() > 1)
                 text = QStringLiteral("%1: %2").arg(name, text);
             auto* item = new QListWidgetItem(text, m_usages);
             item->setData(Qt::UserRole, target);
@@ -1415,7 +1383,7 @@ void DataEditor::updateUsages() {
             item->setToolTip(r.where);
         }
     }
-    if (m_usages->count() == 0 && !m_names.isEmpty()) {
+    if (m_usages->count() == 0 && !names.isEmpty()) {
         auto* none = new QListWidgetItem(tr("(not used)"), m_usages);
         none->setFlags(Qt::NoItemFlags);
     }
@@ -1436,22 +1404,6 @@ void DataEditor::apply(std::unique_ptr<Operation> op) {
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Feusz"), e.message());
     }
-}
-
-void DataEditor::deleteDatasets() {
-    // (as the Data pane does: told first what uses them)
-    m_browser->deleteSelected();
-}
-
-void DataEditor::unlinkDatasets() {
-    // Veusz slotDatasetUnlink()
-    auto op = std::make_unique<OperationMultiple>(tr("unlink datasets"));
-    for (const QString& n : m_browser->selectedNames())
-        if (const auto it = m_doc->datasets().find(n);
-            it != m_doc->datasets().end() && datasetCanUnlink(it->second))
-            op->add(std::make_unique<OperationDatasetUnlink>(n));
-    if (!op->isEmpty())
-        apply(std::move(op));
 }
 
 void DataEditor::duplicateDatasets() {

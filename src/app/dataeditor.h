@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The dataset editor (Veusz dialogs/dataeditdialog.py): the values of
 // the datasets selected in a data browser as a table to edit, and a
-// panel saying what they are linked to, with buttons to delete,
-// duplicate, unlink and add datasets. Veusz shows it as a dialog with its
-// own list of datasets; Feusz shows it in the main window's Data mode
-// (docs/plan/dataset_editor.md E1-E3), the table in the middle, the panel
-// on the left and the Data pane choosing the datasets.
+// panel saying where they are used, with buttons to duplicate and add
+// datasets. Veusz shows it as a dialog with its own list of datasets;
+// Feusz shows it in the main window's Data mode (docs/plan/
+// dataset_editor.md E1-E3), the table in the middle, the Data pane
+// choosing the datasets and the panel under it.
 #pragma once
 
 #include <QWidget>
@@ -20,7 +20,6 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
-class QPlainTextEdit;
 class QPushButton;
 class QTabBar;
 class QTableWidget;
@@ -58,8 +57,8 @@ public:
 
     DataBrowser* browser() const { return m_browser; }
     QTableView* table() const { return m_table; }
-    QPlainTextEdit* linkedInfo() const { return m_linked; }
-    // Feusz (dataset_editor.md §4): where the datasets shown are used,
+    // Feusz (dataset_editor.md §4): where the datasets selected in the
+    // Data pane are used,
     // one item per widget setting or derived dataset; a click on a
     // widget's asks for it in the Plot mode (widgetRequested)
     QListWidget* usages() const { return m_usages; }
@@ -103,8 +102,8 @@ public:
     bool newColumn(const QString& name, const QString& value);
     // (the draft, while shown)
     QWidget* pasteDraft() const { return m_draft; }
-    // the panel of what the datasets are, with the buttons (laid out
-    // below the table until it is put elsewhere)
+    // the panel of where the selected datasets are used, with the
+    // buttons (laid out below the table until put under the Data pane)
     QWidget* panel() const { return m_panel; }
 
 signals:
@@ -112,9 +111,6 @@ signals:
     void importRequested();
     // the Create… button (Veusz slotDatasetCreate)
     void createRequested();
-    // the Edit button: dataset `name` to re-edit in the dialog that made
-    // it (Veusz slotDatasetEdit)
-    void editRequested(const QString& name);
     // something to tell the user in passing (the status bar)
     void message(const QString& message);
     // selectionSummary() changed
@@ -135,8 +131,6 @@ private:
     void updateUsages();
     void columnMoved(int logical, int oldVisual, int newVisual);
     void usageClicked(QListWidgetItem* item);
-    void deleteDatasets();
-    void unlinkDatasets();
     void duplicateDatasets();
     void newDataset(int kind);
     // Veusz slotCopy(), and Feusz (dataset_editor.md E12): the selected
@@ -174,7 +168,6 @@ private:
     Document* m_doc;
     DataBrowser* m_browser;
     QTableView* m_table;
-    QPlainTextEdit* m_linked;
     QListWidget* m_usages;
     QLineEdit* m_formula;
     QLineEdit* m_rowFilter;
@@ -194,7 +187,7 @@ private:
     QWidget* m_newBar; // (the "+")
     QLineEdit *m_newName, *m_newValue;
     QWidget* m_panel;
-    QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
+    QPushButton* m_duplicate;
     QStringList m_names; // shown in the table
 };
 

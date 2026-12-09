@@ -3673,7 +3673,16 @@ private slots:
         auto* modes = w.findChild<QStackedWidget*>(QStringLiteral("Modes"));
         QVERIFY(!w.dataMode());
         QVERIFY(dock("EditingDock")->isVisible());
-        QVERIFY(!dock("DatasetDock")->isVisible());
+        // (no Dataset pane: under the Data pane in both modes, where the
+        // selected datasets are used and the buttons to add them)
+        QVERIFY(!dock("DatasetDock"));
+        auto* panel = dock("DataDock")->findChild<QWidget*>(QStringLiteral("DatasetPanel"));
+        QVERIFY(panel && panel->isVisible());
+        QVERIFY(panel->findChild<QListWidget*>(QStringLiteral("UsageList")));
+        for (const char* b : {"DuplicateButton", "NewButton", "CreateButton", "ImportButton"})
+            QVERIFY2(panel->findChild<QPushButton*>(QLatin1String(b)), b);
+        for (const char* b : {"DeleteButton", "UnlinkButton", "EditButton"})
+            QVERIFY2(!w.findChild<QPushButton*>(QLatin1String(b)), b);
         dock("FormattingDock")->hide(); // (hidden by the user)
         auto* data = w.findChild<QAction*>(QStringLiteral("DataEdit"));
         QCOMPARE(data->shortcut(), QKeySequence(QStringLiteral("Ctrl+E")));
@@ -3684,8 +3693,8 @@ private slots:
         for (const char* n : {"EditingDock", "PropertiesDock", "FormattingDock"})
             QVERIFY2(!dock(n)->isVisible(), n);
         QVERIFY(!w.findChild<QToolBar*>(QStringLiteral("InsertToolbar"))->isVisible());
-        QVERIFY(dock("DatasetDock")->isVisible());
         QVERIFY(dock("DataDock")->isVisible());
+        QVERIFY(panel->isVisible());
         // the Data pane chooses
         auto* browser = dock("DataDock")->findChild<DataBrowser*>();
         browser->select({QStringLiteral("a")});
@@ -3738,7 +3747,7 @@ private slots:
         QVERIFY(!dock("FormattingDock")->isVisible()); // (as the user left it)
         QVERIFY(!summaryLabel->isVisible());
         QVERIFY(w.findChild<QToolBar*>(QStringLiteral("InsertToolbar"))->isVisible());
-        QVERIFY(!dock("DatasetDock")->isVisible());
+        QVERIFY(panel->isVisible());
         // a double click in the Data pane shows the values
         auto* tree = browser->findChild<QTreeWidget*>();
         QTreeWidgetItem* item = tree->findItems(QStringLiteral("a"), Qt::MatchRecursive)[0];
@@ -3749,7 +3758,7 @@ private slots:
         w.findChild<QAction*>(QStringLiteral("FileNew.graph"))->trigger();
         QVERIFY(w.dataMode());
         QVERIFY(!w.findChild<QDockWidget*>(QStringLiteral("EditingDock"))->isVisible());
-        QVERIFY(w.findChild<QDockWidget*>(QStringLiteral("DatasetDock"))->isVisible());
+        QVERIFY(w.findChild<QWidget*>(QStringLiteral("DatasetPanel"))->isVisible());
         w.setDataMode(false);
         QVERIFY(w.findChild<QDockWidget*>(QStringLiteral("EditingDock"))->isVisible());
     }
@@ -5354,15 +5363,24 @@ private slots:
         // (names entered before are offered again)
         QVERIFY(combo("NameEdit")->findText(QStringLiteral("r")) >= 0);
 
-        DataBrowser editorBrowser(&doc);
-        DataEditor editor(&doc, &editorBrowser);
-        editor.selectDatasets({QStringLiteral("a")});
-        auto* edit = editor.findChild<QPushButton*>(QStringLiteral("EditButton"));
-        QVERIFY(!edit->isVisibleTo(&editor));
-        editor.selectDatasets({QStringLiteral("e")});
-        QVERIFY(edit->isVisibleTo(&editor));
-        QSignalSpy spy(&editor, &DataEditor::editRequested);
-        edit->click();
+        // (re-edited from the Data pane's menu)
+        DataBrowser browser(&doc);
+        const auto entries = [&] {
+            QStringList texts;
+            std::unique_ptr<QMenu> menu(browser.createContextMenu());
+            for (QAction* a : menu->actions())
+                texts << a->text();
+            return texts;
+        };
+        browser.select({QStringLiteral("a")});
+        QVERIFY(!entries().contains(QStringLiteral("Edit")));
+        browser.select({QStringLiteral("e")});
+        QVERIFY(entries().contains(QStringLiteral("Edit")));
+        QSignalSpy spy(&browser, &DataBrowser::editRequested);
+        std::unique_ptr<QMenu> menu(browser.createContextMenu());
+        for (QAction* a : menu->actions())
+            if (a->text() == QLatin1String("Edit"))
+                a->trigger();
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy[0][0].toString(), QStringLiteral("e"));
     }
@@ -5957,8 +5975,6 @@ private slots:
         QCOMPARE(m->headerData(2, Qt::Vertical).toString(), QStringLiteral("+"));
         QCOMPARE(m->index(1, 1).data().toDouble(), 0.2);
         QVERIFY(!m->index(0, 2).data().isValid());
-        QCOMPARE(d.linkedInfo()->toPlainText(), QStringLiteral("Linked file: None"));
-        QVERIFY(!d.findChild<QPushButton*>(QStringLiteral("UnlinkButton"))->isEnabled());
 
         // typing into the "+" row adds one; bad numbers are refused
         d.table()->setCurrentIndex(m->index(1, 0));
@@ -6030,8 +6046,6 @@ private slots:
         QVERIFY(m->setData(m->index(2, 2), QStringLiteral("q"), Qt::EditRole));
         QCOMPARE(dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("b"))).data(),
                  (QStringList{QStringLiteral("p"), QString(), QStringLiteral("q")}));
-        QCOMPARE(d.linkedInfo()->toPlainText(),
-                 QStringLiteral("a\nLinked file: None\nb\nLinked file: None"));
 
         // 2D: the highest y at the top
         d.selectDatasets({QStringLiteral("c")});
@@ -6046,24 +6060,15 @@ private slots:
             dynamic_cast<const feusz::Dataset2D&>(*doc.dataset(QStringLiteral("c"))).rows()[0][1],
             9.0);
 
-        // new, duplicated, unlinked and deleted datasets
+        // new and duplicated datasets
         d.findChild<QPushButton*>(QStringLiteral("NewButton"))->menu()->actions()[0]->trigger();
         QCOMPARE(d.browser()->selectedNames(), QStringList{QStringLiteral("new dataset")});
         QCOMPARE(d.table()->model()->rowCount(), 2);
         d.findChild<QPushButton*>(QStringLiteral("DuplicateButton"))->click();
         QVERIFY(doc.datasets().count(QStringLiteral("new dataset_2")));
-        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("a"), {}, {}, {}, true);
-        d.selectDatasets({QStringLiteral("e")});
-        QVERIFY(!(d.table()->model()->flags(d.table()->model()->index(0, 0)) & Qt::ItemIsEditable));
-        QVERIFY(d.findChild<QPushButton*>(QStringLiteral("UnlinkButton"))->isEnabled());
-        d.findChild<QPushButton*>(QStringLiteral("UnlinkButton"))->click();
-        QCOMPARE(doc.dataset(QStringLiteral("e"))->veuszClass(), QStringLiteral("Dataset"));
-        QVERIFY(d.table()->model()->flags(d.table()->model()->index(0, 0)) & Qt::ItemIsEditable);
-        d.findChild<QPushButton*>(QStringLiteral("DeleteButton"))->click();
-        QVERIFY(!doc.datasets().count(QStringLiteral("e")));
-        QTRY_VERIFY(d.browser()->selectedNames().isEmpty());
-        QTRY_VERIFY(!d.table()->model());
-        QVERIFY(!d.findChild<QPushButton*>(QStringLiteral("DeleteButton"))->isEnabled());
+        // (Duplicate: for the Data pane's selection)
+        d.selectDatasets({});
+        QVERIFY(!d.findChild<QPushButton*>(QStringLiteral("DuplicateButton"))->isEnabled());
     }
 
     // Veusz ImportTabFITS with Veusz' FITS self-test file: a table and an
