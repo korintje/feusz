@@ -189,7 +189,8 @@ PropertyEditor::PropertyEditor(Document* doc, Mode mode, QWidget* parent)
     header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     header()->setStretchLastSection(true);
     setRootIsDecorated(mode == Mode::Formatting);
-    setUniformRowHeights(true);
+    // (rows as high as their editors: multi-line text and lists are
+    // taller than the rest, so the heights are not uniform)
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, &PropertyEditor::showContextMenu);
     connect(this, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* it) {
@@ -1199,10 +1200,14 @@ QWidget* PropertyEditor::multiLineEditor(const QString& path, const QString& tex
     edit->setWordWrapMode(wrap ? QTextOption::WordWrap : QTextOption::NoWrap);
     edit->setTabChangesFocus(true);
     edit->setFrameShape(QFrame::NoFrame);
-    auto fit = [edit] {
+    auto fit = [this, edit] {
         const QMargins m = edit->contentsMargins();
         const double h = edit->document()->size().height() + m.top() + m.bottom();
-        edit->setFixedHeight(int(std::clamp(h, double(edit->fontMetrics().height() + 8), 2048.0)));
+        const int height = int(std::clamp(h, double(edit->fontMetrics().height() + 8), 2048.0));
+        if (edit->minimumHeight() == height && edit->maximumHeight() == height)
+            return;
+        edit->setFixedHeight(height);
+        scheduleDelayedItemsLayout(); // (its row follows)
     };
     connect(edit->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
             edit, fit);
