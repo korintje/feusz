@@ -139,6 +139,9 @@ public:
     // the history are in both. Ctrl+E switches.
     bool dataMode() const { return m_dataMode; }
     void setDataMode(bool toData);
+    // Feusz (dataset_editor.md §4): "Show data" for the selected widgets'
+    // datasets, added to `menu` if they use any
+    void addShowData(QMenu* menu);
     DataEditor* dataEditor() const { return m_dataEditor; }
     // Veusz slotDataCreate() and recreateDataset(): the dataset creation
     // dialog (one at a time), re-editing `dataset` if given

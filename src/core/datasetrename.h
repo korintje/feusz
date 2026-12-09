@@ -60,8 +60,10 @@ std::vector<DatasetReference> datasetReferences(const Document& doc, const QStri
                                                 const QString& newName = {});
 
 // The datasets of `doc` that something refers to: those for which
-// datasetReferences() is not empty, found in one walk of the document
-std::set<QString> referencedDatasets(const Document& doc);
+// datasetReferences() is not empty, found in one walk of the document.
+// `under`: only those the settings of widget `under` and the widgets in
+// it refer to (Feusz, dataset_editor.md §4: "Show data").
+std::set<QString> referencedDatasets(const Document& doc, const QString& under = {});
 
 // Why a rename of dataset `name` would be lost when the document is
 // opened again (its saved form makes the old name), or empty
