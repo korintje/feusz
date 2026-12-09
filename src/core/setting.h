@@ -119,6 +119,7 @@ public:
     bool isGroup() const override { return true; }
     QString name() const override { return m_spec->groupName; }
     QString usertext() const { return m_spec->groupUsertext; }
+    QString pixmap() const { return m_spec->groupPixmap; }
     const SpecNode& spec() const { return *m_spec; }
 
     // Children in Veusz order.

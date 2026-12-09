@@ -37,6 +37,7 @@ namespace feusz::app {
 class ConsoleWindow;
 class DataBrowser;
 class DataEditor;
+class FormattingTabs;
 class PropertyEditor;
 class WidgetTreeModel;
 
@@ -233,7 +234,7 @@ private:
     WidgetTreeModel* m_treeModel = nullptr;
     QTreeView* m_tree = nullptr;
     PropertyEditor* m_properties = nullptr;
-    PropertyEditor* m_formatting = nullptr;
+    FormattingTabs* m_formatting = nullptr; // (Veusz FormatDock)
     DataBrowser* m_data = nullptr;
     ConsoleWindow* m_console = nullptr; // (builds with Python; kept across documents)
     PageView* m_pageView = nullptr;

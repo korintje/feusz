@@ -441,8 +441,20 @@ private slots:
     }
 
     // the editor of a setting (by its path) in either property editor
+    // the property editors, those of all the formatting tabs made (the
+    // tab shown stays)
+    static QList<PropertyEditor*> allEditors(QWidget& w) {
+        if (auto* tabs = w.findChild<feusz::app::FormattingTabs*>()) {
+            const int shown = tabs->currentIndex();
+            for (const QString& g : tabs->groups())
+                tabs->showGroup(g);
+            tabs->setCurrentIndex(shown);
+        }
+        return w.findChildren<PropertyEditor*>();
+    }
+
     static QWidget* editorOf(MainWindow& w, const QString& path) {
-        for (PropertyEditor* e : w.findChildren<PropertyEditor*>())
+        for (PropertyEditor* e : allEditors(w))
             for (QTreeWidgetItemIterator it(e); *it; ++it)
                 if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
                     return feusz::app::PropertyEditor::valueEditor(e->itemWidget(*it, 1));
@@ -605,7 +617,7 @@ private slots:
 
         auto setting = [&](const QString& name) {
             QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/graph1/") + name)
@@ -691,7 +703,7 @@ private slots:
 
         auto value = [&](const QString& path) {
             QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
                         e = feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
@@ -773,7 +785,7 @@ private slots:
 
         auto value = [&](const QString& name) {
             QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/label1/") + name)
@@ -865,7 +877,7 @@ private slots:
         ci.Add(QStringLiteral("label"));
         w.selectWidget(QStringLiteral("/page1/graph1/label1"), QStringLiteral("new"));
         const auto cellFor = [&](const QString& path) -> QWidget* {
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
                         return p->itemWidget(*it, 1);
@@ -1460,7 +1472,7 @@ private slots:
 
         auto value = [&](const QString& name) {
             QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/graph1/key1/") + name)
@@ -1542,7 +1554,7 @@ private slots:
 
         auto value = [&](const QString& name) {
             QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/line1/") + name)
@@ -1614,7 +1626,7 @@ private slots:
 
         auto value = [&](const QString& name) {
             QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/graph1/x/") + name)
@@ -1812,7 +1824,7 @@ private slots:
 
         auto value = [&](const QString& name) {
             QWidget* e = nullptr;
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/scene1/") + name)
@@ -2498,7 +2510,7 @@ private slots:
         ci.Add(QStringLiteral("image"));
         w.selectWidget(QStringLiteral("/page1/graph1/image1"), QStringLiteral("new"));
         QComboBox* combo = nullptr;
-        for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+        for (PropertyEditor* p : allEditors(w))
             for (QTreeWidgetItemIterator it(p); *it; ++it)
                 if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                     QStringLiteral("/page1/graph1/image1/colorMap"))
@@ -3131,7 +3143,7 @@ private slots:
         QCOMPARE(names, QStringList({QStringLiteral("xy1=/page1/graph1/xy1")}));
 
         auto cellFor = [&](const QString& settingPath) -> QWidget* {
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() == settingPath)
                         return p->itemWidget(*it, 1);
@@ -3201,7 +3213,7 @@ private slots:
         ci.Add(QStringLiteral("bar"));
         w.selectWidget(QStringLiteral("/page1/graph1/bar1"), QStringLiteral("new"));
         auto cellFor = [&](const QString& name) -> QWidget* {
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() ==
                         QStringLiteral("/page1/graph1/bar1/") + name)
@@ -3864,7 +3876,7 @@ private slots:
         ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r1")}});
         w.selectWidget(QStringLiteral("/page1/r1"), QStringLiteral("new"));
         QWidget* cell = nullptr;
-        for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+        for (PropertyEditor* p : allEditors(w))
             for (QTreeWidgetItemIterator it(p); *it; ++it)
                 if ((*it)->data(0, Qt::UserRole + 1).toString() == QLatin1String("/page1/r1/xPos"))
                     cell = p->itemWidget(*it, 1);
@@ -4165,6 +4177,126 @@ private slots:
     // Veusz' multiple selection: Edit > Select and Ctrl-click; the
     // settings all have edited together (one undo step); copy, hide, show
     // and delete act on all
+    // Veusz TabbedFormatting, PropertyList and SettingLabel: formatting
+    // in tabs by icon (made when shown, greyed while hidden) under a title
+    // with an eye; names bold when changed, bold italic when the widgets
+    // differ, with the setting's menu; a grouped setting among properties
+    void formattingTabs() {
+        using feusz::app::FormattingTabs;
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        feusz::CommandInterface ci(*w.document());
+        ci.To(QStringLiteral("/page1/graph1"));
+        ci.Add(QStringLiteral("xy"));
+        ci.Add(QStringLiteral("xy"));
+        const QString xy = QStringLiteral("/page1/graph1/xy1/");
+        w.selectWidget(QStringLiteral("/page1/graph1/xy1"), QStringLiteral("new"));
+        auto* tabs = w.findChild<FormattingTabs*>();
+        QVERIFY(tabs);
+        const QStringList groups = tabs->groups();
+        QCOMPARE(groups.value(0), QString()); // (Main)
+        QVERIFY(groups.contains(QStringLiteral("PlotLine")));
+        QVERIFY(!groups.contains(QStringLiteral("Color"))); // (a property)
+        const int line = int(groups.indexOf(QStringLiteral("PlotLine")));
+        QVERIFY(!tabs->tabIcon(line).isNull());
+        QVERIFY(tabs->tabText(line).isEmpty());
+        QCOMPARE(tabs->tabToolTip(line), QStringLiteral("Plot line"));
+        // (only the tab shown has its editor)
+        QCOMPARE(tabs->findChildren<PropertyEditor*>().size(), 1);
+        PropertyEditor* main = tabs->currentEditor();
+        QVERIFY(main->findChild<QToolButton*>(QStringLiteral("VisibilityButton")));
+        const auto paths = [](PropertyEditor* e) {
+            QStringList out;
+            for (QTreeWidgetItemIterator it(e); *it; ++it)
+                if (const QString p = (*it)->data(0, Qt::UserRole + 1).toString(); !p.isEmpty())
+                    out << p;
+            return out;
+        };
+        QCOMPARE(paths(main).constLast(), xy + QStringLiteral("hide")); // (last)
+        QVERIFY(!paths(main).contains(xy + QStringLiteral("PlotLine/color")));
+        QVERIFY(tabs->showGroup(QStringLiteral("PlotLine")));
+        PropertyEditor* plotLine = tabs->currentEditor();
+        QVERIFY(paths(plotLine).contains(xy + QStringLiteral("PlotLine/color")));
+        QCOMPARE(paths(plotLine).constLast(), xy + QStringLiteral("PlotLine/hide"));
+        // the eye hides the group; its tab says so
+        plotLine->findChild<QToolButton*>(QStringLiteral("VisibilityButton"))->click();
+        QTRY_VERIFY(w.document()
+                        ->resolveSetting(nullptr, xy + QStringLiteral("PlotLine/hide"))
+                        ->value()
+                        .toBool());
+        QVERIFY(tabs->tabToolTip(line).contains(QStringLiteral("hidden")));
+        // another widget: the same tab
+        w.selectWidget(QStringLiteral("/page1/graph1/xy2"), QStringLiteral("new"));
+        QCOMPARE(tabs->currentIndex(), line);
+
+        // labels: bold when changed, bold italic when the widgets differ;
+        // what a setting is linked to in its tip
+        ci.Set(xy + QStringLiteral("markerSize"), QStringLiteral("5pt"));
+        w.selectWidget(QStringLiteral("/page1/graph1/xy1"), QStringLiteral("new"));
+        w.selectWidget(QStringLiteral("/page1/graph1/xy2"), QStringLiteral("add"));
+        QVERIFY(tabs->showGroup(QString()));
+        const auto item = [&](PropertyEditor* e, const QString& path) -> QTreeWidgetItem* {
+            for (QTreeWidgetItemIterator it(e); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole + 1).toString() == path)
+                    return *it;
+            return nullptr;
+        };
+        QTreeWidgetItem* size = item(tabs->currentEditor(), xy + QStringLiteral("markerSize"));
+        QVERIFY(size && size->font(0).bold() && size->font(0).italic());
+        w.selectWidget(QStringLiteral("/page1/graph1/xy1"), QStringLiteral("new"));
+        size = item(tabs->currentEditor(), xy + QStringLiteral("markerSize"));
+        QVERIFY(size->font(0).bold() && !size->font(0).italic());
+        QVERIFY(!item(tabs->currentEditor(), xy + QStringLiteral("color"))->font(0).bold());
+        QVERIFY(tabs->showGroup(QStringLiteral("PlotLine")));
+        QVERIFY(item(tabs->currentEditor(), xy + QStringLiteral("PlotLine/width"))
+                    ->toolTip(0)
+                    .contains(QStringLiteral("Linked to: /StyleSheet/Line/width")));
+
+        // the menu: copied to the other xy, made the default style,
+        // unlinked
+        std::unique_ptr<QMenu> menu(
+            tabs->currentEditor()->settingMenu(xy + QStringLiteral("PlotLine/width")));
+        QVERIFY(menu->findChild<QAction*>(QStringLiteral("UnlinkSetting")));
+        menu->findChild<QAction*>(QStringLiteral("UnlinkSetting"))->trigger();
+        QVERIFY(w.document()
+                    ->resolveSetting(nullptr, xy + QStringLiteral("PlotLine/width"))
+                    ->state()
+                    .value.has_value());
+        QVERIFY(tabs->showGroup(QString()));
+        menu.reset(tabs->currentEditor()->settingMenu(xy + QStringLiteral("markerSize")));
+        QVERIFY(menu->findChild<QAction*>(QStringLiteral("ResetDefault")));
+        QVERIFY(!menu->findChild<QAction*>(QStringLiteral("UnlinkSetting")));
+        menu->findChild<QAction*>(QStringLiteral("CopyTypedWidgets"))->trigger();
+        const auto text = [&](const QString& path) {
+            return w.document()->resolveSetting(nullptr, path)->toUIText();
+        };
+        QCOMPARE(text(QStringLiteral("/page1/graph1/xy2/markerSize")), QStringLiteral("5pt"));
+        w.document()->undo();
+        QCOMPARE(text(QStringLiteral("/page1/graph1/xy2/markerSize")), QStringLiteral("3pt"));
+        menu.reset(tabs->currentEditor()->settingMenu(xy + QStringLiteral("markerSize")));
+        menu->findChild<QAction*>(QStringLiteral("UseAsDefaultStyle"))->trigger();
+        QCOMPARE(text(QStringLiteral("/StyleSheet/xy/markerSize")), QStringLiteral("5pt"));
+        QVERIFY(!w.document()
+                     ->resolveSetting(nullptr, xy + QStringLiteral("markerSize"))
+                     ->hasExplicitState());
+        QCOMPARE(text(QStringLiteral("/page1/graph1/xy2/markerSize")), QStringLiteral("5pt"));
+        QCOMPARE(w.document()->undoDescription(), QStringLiteral("make default style"));
+
+        // Veusz DataColor: among the properties, its first setting with the
+        // others under it
+        PropertyEditor* props = nullptr;
+        for (PropertyEditor* e : w.findChildren<PropertyEditor*>())
+            if (!tabs->isAncestorOf(e))
+                props = e;
+        QVERIFY(props);
+        QTreeWidgetItem* color = item(props, xy + QStringLiteral("Color/points"));
+        QVERIFY(color);
+        QCOMPARE(color->childCount(), 3);
+        QVERIFY(!color->isExpanded());
+        QVERIFY(props->rootIsDecorated());
+    }
+
     void multipleSelection() {
         MainWindow w;
         feusz::CommandInterface ci(*w.document());
@@ -4186,7 +4318,7 @@ private slots:
             return out;
         };
         auto editor = [&](const QString& settingPath) -> QWidget* {
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() == settingPath)
                         return feusz::app::PropertyEditor::valueEditor(p->itemWidget(*it, 1));
@@ -4229,8 +4361,10 @@ private slots:
         QCOMPARE(paths().size(), 3);
         QVERIFY(!propertyNames("PropertiesDock").contains(QStringLiteral("xy1/xData")));
         QVERIFY(propertyNames("PropertiesDock").contains(QStringLiteral("xy1/key")));
-        QVERIFY(propertyNames("FormattingDock").contains(QStringLiteral("FillBelow/color")));
-        QVERIFY(!propertyNames("FormattingDock").contains(QStringLiteral("MarkerFill/color")));
+        // (a formatting tab for each group they all have)
+        const QStringList tabs = w.findChild<feusz::app::FormattingTabs*>()->groups();
+        QVERIFY(tabs.contains(QStringLiteral("FillBelow")));
+        QVERIFY(!tabs.contains(QStringLiteral("MarkerFill")));
         // Ctrl-click again: left out
         emit view->widgetClicked(QStringLiteral("/page1/graph1/function1"), Qt::ControlModifier);
         QCOMPARE(paths().size(), 2);
@@ -5724,7 +5858,7 @@ private slots:
         QCOMPARE(w.selectedWidgets().front()->name(), QStringLiteral("xy1"));
         // "→" beside a dataset setting: what it names, or its expression
         const auto toData = [&](const QString& settingPath) -> QToolButton* {
-            for (PropertyEditor* p : w.findChildren<PropertyEditor*>())
+            for (PropertyEditor* p : allEditors(w))
                 for (QTreeWidgetItemIterator it(p); *it; ++it)
                     if ((*it)->data(0, Qt::UserRole + 1).toString() == settingPath)
                         if (QWidget* cell = p->itemWidget(*it, 1))
