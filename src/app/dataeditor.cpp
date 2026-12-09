@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dataeditor.h"
 
+#include "core/commandinterface.h"
 #include "core/datasetedit.h"
 #include "core/dates.h"
 #include "core/document.h"
@@ -42,6 +43,7 @@
 #include <QTabBar>
 #include <QTableView>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -802,10 +804,50 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     m_rowFilter->setClearButtonEnabled(true);
     m_rowFilter->setToolTip(tr("Show only the rows with a value containing this text"));
     connect(m_rowFilter, &QLineEdit::textChanged, this, &DataEditor::applyRowFilter);
+    // (§6.2) the "+": a new dataset beside those shown
+    auto* plus = new QToolButton(this);
+    plus->setObjectName(QStringLiteral("NewColumnButton"));
+    plus->setText(QStringLiteral("+"));
+    plus->setToolTip(tr("New dataset: a name, and a value or =expression"));
     auto* top = new QHBoxLayout;
     top->addWidget(m_formula, 3);
     top->addWidget(m_rowFilter, 1);
+    top->addWidget(plus);
     layout->addLayout(top);
+    m_newBar = new QWidget(this);
+    m_newBar->setObjectName(QStringLiteral("NewColumnBar"));
+    m_newName = new QLineEdit(m_newBar);
+    m_newName->setObjectName(QStringLiteral("NewColumnName"));
+    m_newName->setPlaceholderText(tr("Name"));
+    m_newValue = new QLineEdit(m_newBar);
+    m_newValue->setObjectName(QStringLiteral("NewColumnValue"));
+    m_newValue->setPlaceholderText(tr("Value, or =expression"));
+    auto* add = new QPushButton(tr("Add"), m_newBar);
+    add->setObjectName(QStringLiteral("NewColumnAdd"));
+    auto* nl = new QHBoxLayout(m_newBar);
+    nl->setContentsMargins(0, 0, 0, 0);
+    nl->addWidget(new QLabel(tr("New dataset:"), m_newBar));
+    nl->addWidget(m_newName, 1);
+    nl->addWidget(m_newValue, 2);
+    nl->addWidget(add);
+    auto addNow = [this] {
+        if (newColumn(m_newName->text(), m_newValue->text())) {
+            m_newName->clear();
+            m_newValue->clear();
+            m_newBar->hide();
+            m_table->setFocus();
+        }
+    };
+    connect(add, &QPushButton::clicked, this, addNow);
+    connect(m_newValue, &QLineEdit::returnPressed, this, addNow);
+    connect(m_newName, &QLineEdit::returnPressed, m_newValue, qOverload<>(&QWidget::setFocus));
+    connect(plus, &QToolButton::clicked, this, [this] {
+        m_newBar->setVisible(!m_newBar->isVisible());
+        if (m_newBar->isVisible())
+            m_newName->setFocus();
+    });
+    m_newBar->hide();
+    layout->addWidget(m_newBar);
 
     // (§6.3) find and replace, under the formula bar when asked for
     m_findBar = new QWidget(this);
@@ -1543,6 +1585,46 @@ void DataEditor::closeDraft() {
     m_table->show();
     m_pasteRows.clear();
     m_table->setFocus();
+}
+
+bool DataEditor::newColumn(const QString& name, const QString& value) {
+    const QString n = name.trimmed();
+    // Veusz validateDatasetName()
+    if (n.isEmpty() || n.contains(QLatin1Char('`'))) {
+        emit message(tr("'%1' is not a valid dataset name.").arg(name));
+        return false;
+    }
+    if (m_doc->datasets().count(n)) {
+        emit message(tr("A dataset '%1' exists already.").arg(n));
+        return false;
+    }
+    QStringList shown = m_names;
+    try {
+        const QString v = value.trimmed();
+        if (v.startsWith(QLatin1Char('='))) {
+            // evaluated as any expression dataset is (the trust model)
+            CommandInterface(*m_doc).SetDataExpression(n, v.mid(1).trimmed(), {}, {}, {}, true);
+        } else {
+            qsizetype length = 1;
+            for (const QString& s : m_names)
+                if (const auto ds = m_doc->evaluated(s); ds && ds->dimensions() == 1)
+                    length = std::max(length, ds->size());
+            std::shared_ptr<const Dataset> ds;
+            if (const auto x = uiNumber(v); x || v.isEmpty())
+                ds = std::make_shared<Dataset1D>(Column(size_t(length), x ? *x : 0.0));
+            else
+                ds = std::make_shared<DatasetText>(QStringList(length, v));
+            m_doc->applyOperation(OperationDatasetsSet::one(n, ds));
+        }
+    } catch (const Error& e) {
+        emit message(e.message());
+        return false;
+    }
+    // shown with those shown (on the Data pane's sheet)
+    shown << n;
+    m_browser->select(shown);
+    datasetsSelected(m_browser->selectedNames());
+    return true;
 }
 
 QList<int> DataEditor::selectedRows() const {

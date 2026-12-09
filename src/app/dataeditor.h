@@ -80,6 +80,12 @@ public:
     // error columns to change, then made datasets (Create, one undo step)
     // or dropped (Cancel). False if the clipboard has no table.
     bool pasteAsNew();
+    // Feusz (dataset_editor.md §6.2): the "+" at the right: dataset
+    // `name` made of `value`, "=EXPR" for an expression dataset (Veusz
+    // SetDataExpression(..., linked=True)), else the number or text
+    // repeated down the longest dataset shown; shown with the others.
+    // False, saying why, if it cannot be made.
+    bool newColumn(const QString& name, const QString& value);
     // (the draft, while shown)
     QWidget* pasteDraft() const { return m_draft; }
     // the panel of what the datasets are, with the buttons (laid out
@@ -161,6 +167,8 @@ private:
     QTableWidget* m_draftColumns;
     QLabel* m_draftError;
     QList<QStringList> m_pasteRows;
+    QWidget* m_newBar; // (the "+")
+    QLineEdit *m_newName, *m_newValue;
     QWidget* m_panel;
     QPushButton *m_unlink, *m_edit, *m_delete, *m_duplicate;
     QStringList m_names; // shown in the table
