@@ -114,7 +114,22 @@ QString relativeFilePath(const QString& filename, const QString& dir) {
     return out.join(QLatin1Char('/'));
 }
 
+namespace {
+const QString* g_clipboard = nullptr; // the innermost ClipboardText's
+} // namespace
+
+ClipboardText::ClipboardText(QString text) : m_outer(g_clipboard), m_text(std::move(text)) {
+    g_clipboard = &m_text;
+}
+
+ClipboardText::~ClipboardText() { g_clipboard = m_outer; }
+
 QString readTextFile(const QString& filename, const QString& encoding, qint64 maxBytes) {
+    if (filename == clipboardFileName()) {
+        if (!g_clipboard)
+            throw Error(QStringLiteral("The clipboard can only be read in the import dialog"));
+        return maxBytes >= 0 ? g_clipboard->left(maxBytes) : *g_clipboard;
+    }
     QFile f(filename);
     if (!f.open(QIODevice::ReadOnly))
         throw Error(QStringLiteral("Cannot read file '%1': %2").arg(filename, f.errorString()));

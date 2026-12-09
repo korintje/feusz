@@ -93,6 +93,9 @@ public slots:
 private:
     void updatePreview();
     void browse();
+    // Veusz slotClipButtonClicked(): the file "{clipboard}"
+    void useClipboard();
+    bool readsClipboard() const;
     // Veusz getPrefixSuffix()
     QString substituted(const QString& text) const;
 

@@ -55,7 +55,14 @@ private:
     void unlinkDatasets();
     void duplicateDatasets();
     void newDataset(int kind);
-    void copyCells();
+    // Veusz slotCopy(), and Feusz (dataset_editor.md E12): the selected
+    // cells as text and as an HTML table, with the columns' names first
+    // if `names`
+    void copyCells(bool names = false);
+    // Feusz (dataset_editor.md E5): the clipboard's table pasted at the
+    // current cell, adding rows as needed; one value fills the selection.
+    // One undo step.
+    void pasteCells();
     void deleteRow();
     void insertRow();
     void apply(std::unique_ptr<Operation> op);
