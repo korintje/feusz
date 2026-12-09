@@ -3721,6 +3721,21 @@ private slots:
         QVERIFY(tableFromText(QString()).isEmpty());
         QCOMPARE(feusz::app::tableToHtml({{QStringLiteral("<a&b>")}}),
                  QStringLiteral("<table><tr><td>&lt;a&amp;b&gt;</td></tr></table>"));
+
+        // (dataset_editor.md §8.1) copy as CSV, Markdown, LaTeX
+        const TableCells t{{QStringLiteral("x"), QStringLiteral("a_b")},
+                           {QStringLiteral("1.5"), QStringLiteral("p,\"q\"")},
+                           {QStringLiteral("2.0")}};
+        QCOMPARE(feusz::app::tableToCsv(t),
+                 QStringLiteral("x,a_b\r\n1.5,\"p,\"\"q\"\"\"\r\n2.0\r\n"));
+        QCOMPARE(feusz::app::tableToMarkdown(t, true),
+                 QStringLiteral("| x | a_b |\n| --- | --- |\n| 1.5 | p,\"q\" |\n| 2.0 |  |\n"));
+        QCOMPARE(feusz::app::tableToMarkdown({{QStringLiteral("a|b")}}, false),
+                 QStringLiteral("|  |\n| --- |\n| a\\|b |\n"));
+        QCOMPARE(feusz::app::tableToLatex(t, true),
+                 QStringLiteral("\\begin{tabular}{rr}\n\\hline\nx & a\\_b \\\\\n\\hline\n"
+                                "1.5 & p,\"q\" \\\\\n2.0 &  \\\\\n\\hline\n\\end{tabular}\n"));
+        QVERIFY(feusz::app::tableToLatex({}, true).isEmpty());
     }
 
     // Veusz' import from the clipboard ("{clipboard}" as the file):
