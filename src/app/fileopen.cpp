@@ -4,6 +4,8 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QFileOpenEvent>
 
 namespace feusz::app {
@@ -24,6 +26,19 @@ MainWindow* openInWindow(const QString& file) {
     }
     into->openFile(file);
     return into;
+}
+
+QString exampleDirectory() {
+    const QString env = qEnvironmentVariable("FEUSZ_EXAMPLES_DIR");
+    if (!env.isEmpty())
+        return QFileInfo(env).isDir() ? env : QString();
+    const QDir app(QCoreApplication::applicationDirPath());
+    for (const char* candidate : {"examples", "../Resources/examples", "../share/feusz/examples"}) {
+        const QString dir = QDir::cleanPath(app.filePath(QString::fromLatin1(candidate)));
+        if (QFileInfo(dir).isDir())
+            return dir;
+    }
+    return {};
 }
 
 bool FileOpenHandler::eventFilter(QObject* watched, QEvent* event) {

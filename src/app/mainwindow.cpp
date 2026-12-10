@@ -26,6 +26,7 @@
 #include "datacreatedialog.h"
 #include "dataeditor.h"
 #include "exportdialog.h"
+#include "fileopen.h"
 #include "filterdialog.h"
 #include "fullscreenview.h"
 #include "histodatadialog.h"
@@ -1032,6 +1033,23 @@ void MainWindow::createActions() {
     update->setObjectName(QStringLiteral("HelpUpdate"));
     update->setStatusTip(tr("Download latest version"));
     update->setVisible(false);
+    help->addSeparator();
+    // Veusz help.examples (populateExamplesMenu()): the example documents
+    // installed with Feusz, each opened in a window of its own
+    QMenu* examples = help->addMenu(tr("&Example documents"));
+    examples->setObjectName(QStringLiteral("HelpExamples"));
+    const QString exampleDir = exampleDirectory();
+    QStringList exampleFiles;
+    if (!exampleDir.isEmpty())
+        exampleFiles =
+            QDir(exampleDir).entryList({QStringLiteral("*.vsz")}, QDir::Files, QDir::Name);
+    for (const QString& f : std::as_const(exampleFiles)) {
+        const QString name = QFileInfo(f).completeBaseName();
+        const QString path = QDir(exampleDir).filePath(f);
+        examples->addAction(name, this, [path] { openInWindow(path); })
+            ->setStatusTip(tr("Open %1 example document").arg(name));
+    }
+    examples->setEnabled(!exampleFiles.isEmpty());
     help->addSeparator();
 #ifdef FEUSZ_WITH_PYTHON
     help->addAction(tr("&Python Diagnostics"), this, [this] {

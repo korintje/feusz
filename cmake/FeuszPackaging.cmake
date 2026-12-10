@@ -5,9 +5,10 @@
 # bundled_python, give
 #   Windows  bin/feusz.exe, feusz_ole.exe, Qt (windeployqt), HDF5, Python
 #            and the C++ runtime's DLLs, bin/python (with FEUSZ_BUNDLE_PYTHON),
-#            LICENSE, THIRD_PARTY_LICENSES.md and README.md
-#   macOS    feusz.app (macdeployqt), Contents/Resources/python
-#   Linux    bin/feusz, lib/feusz/python, the desktop entry and icon;
+#            bin/examples, LICENSE, THIRD_PARTY_LICENSES.md and README.md
+#   macOS    feusz.app (macdeployqt), Contents/Resources/python and examples
+#   Linux    bin/feusz, lib/feusz/python, share/feusz/examples, the desktop
+#            entry and icon;
 #            linuxdeploy adds Qt and the libraries and makes the AppImage
 #            (.github/workflows/release.yml)
 # The wheel (component "python", pyproject.toml) is separate.
@@ -35,6 +36,23 @@ endif()
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/THIRD_PARTY_LICENSES.md"
               "${PROJECT_SOURCE_DIR}/README.md"
         DESTINATION ${feusz_doc_dest} COMPONENT app)
+
+# Veusz' example documents (Help > Example documents; app/fileopen.h
+# exampleDirectory()), with their data. FDR_example is left out: its data
+# file (FDR_sample_data.csv, 2 MB) is not in Feusz' sources.
+if(WIN32)
+    set(feusz_examples_dest ${CMAKE_INSTALL_BINDIR}/examples)
+elseif(APPLE)
+    set(feusz_examples_dest feusz.app/Contents/Resources/examples)
+else()
+    set(feusz_examples_dest ${CMAKE_INSTALL_DATADIR}/feusz/examples)
+endif()
+file(GLOB feusz_examples
+     "${PROJECT_SOURCE_DIR}/tests/data/golden/*.vsz"
+     "${PROJECT_SOURCE_DIR}/tests/data/golden/*.csv"
+     "${PROJECT_SOURCE_DIR}/tests/data/golden/*.dat")
+list(FILTER feusz_examples EXCLUDE REGEX "/FDR_example\.vsz$")
+install(FILES ${feusz_examples} DESTINATION ${feusz_examples_dest} COMPONENT app)
 
 # Qt's libraries and plugins (Qt's deployment tools; Feusz' translations
 # are built in, Qt's own are deployed for its dialogs)
