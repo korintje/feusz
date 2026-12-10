@@ -769,6 +769,58 @@ private slots:
         QCOMPARE(oneD(doc, QStringLiteral("y"))->data(), (std::vector<double>{1.5, 2.5}));
     }
 
+    // Veusz cnvtImportNumpyArray(): datetime64 arrays as date datasets,
+    // seconds from 2009-01-01 rounded down (values from numpy 2.5)
+    void npyDates() {
+        auto npy = [](const QString& descr, const std::vector<qint64>& v) {
+            QByteArray header = QStringLiteral("{'descr': '%1', 'fortran_order': False, "
+                                               "'shape': (%2,), }")
+                                    .arg(descr)
+                                    .arg(v.size())
+                                    .toLatin1();
+            while ((10 + header.size() + 1) % 64)
+                header += ' ';
+            header += '\n';
+            QByteArray out("\x93NUMPY\x01\x00", 8);
+            char len[2];
+            qToLittleEndian<quint16>(quint16(header.size()), len);
+            out.append(len, 2);
+            out += header;
+            for (qint64 x : v) {
+                char b[8];
+                qToLittleEndian<qint64>(x, b);
+                out.append(b, 8);
+            }
+            return out;
+        };
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        auto load = [&](const QString& descr, const std::vector<qint64>& v) {
+            QFile f(tmp.filePath(QStringLiteral("d.npy")));
+            if (!f.open(QIODevice::WriteOnly))
+                return std::vector<double>{};
+            f.write(npy(descr, v));
+            f.close();
+            Document doc;
+            loadCommandScript(
+                doc, QStringLiteral("ImportFilePlugin('Numpy NPY import', 'd.npy', name='t')\n"),
+                tmp.path());
+            const auto* d =
+                dynamic_cast<const DatasetDateTime*>(doc.dataset(QStringLiteral("t")).get());
+            return d ? d->data() : std::vector<double>{};
+        };
+        using V = std::vector<double>;
+        const qint64 nat = std::numeric_limits<qint64>::min();
+        QCOMPARE(load(QStringLiteral("<M8[ms]"), {1230768001500, -304948799750, nat}),
+                 (V{1.0, -1535716800.0, -9.223372036854776e+18}));
+        QCOMPARE(load(QStringLiteral("<M8[ms]"), {-1500, 1500}), (V{-1230768002.0, -1230767999.0}));
+        QCOMPARE(load(QStringLiteral("<M8[Y]"), {40, -1}), (V{31536000.0, -1262304000.0}));
+        QCOMPARE(load(QStringLiteral("<M8[M]"), {482, -2}), (V{36633600.0, -1236038400.0}));
+        QCOMPARE(load(QStringLiteral("<M8[D]"), {14246}), (V{86400.0}));
+        QCOMPARE(load(QStringLiteral("<M8[ns]"), {1230768000999999999}), (V{0.0}));
+        QCOMPARE(load(QStringLiteral("<M8[2h]"), {1}), (V{-1230760800.0}));
+    }
+
     void importPlugins() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
