@@ -1625,6 +1625,26 @@ private slots:
         // is not repeated for them, as in Veusz)
         const auto pts = textsOf(page2, {"pt"});
         QCOMPARE(pts.size(), size_t(3));
+
+        // labels from a date dataset: ISO text (Veusz
+        // formatValsWithDatatypeToText()), as are a text label's
+        Document dates;
+        QVERIFY(
+            loadCommandScript(
+                dates, graph + QStringLiteral("To('/')\nImportString('when(date)', '''\n"
+                                              "2010-03-04T05:06:07\n2011-01-01\n''')\n"
+                                              "To('/page1/graph1')\n"
+                                              "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+                                              "Set('xData', [1.0, 2.0])\nSet('yData', [5.0, 5.0])\n"
+                                              "Set('labels', 'when')\nTo('..')\n"
+                                              "Add('label', name='l', autoadd=False)\nTo('l')\n"
+                                              "Set('label', 'when')\n"))
+                .ok);
+        const RenderResult page3 = renderPage(dates, *pages(dates)[0]);
+        QCOMPARE(page3.skippedTypes, QStringList{});
+        // (the first also on the axis, labelled by the points)
+        QCOMPARE(textsOf(page3, {"2010-03-04T05:06:07"}).size(), size_t(3));
+        QCOMPARE(textsOf(page3, {"2011-01-01T00:00:00"}).size(), size_t(1));
     }
 
     // shapes: rectangles and ellipses of fractions of the graph's size,

@@ -98,7 +98,7 @@ public:
             lst && !lst->value().toString().isEmpty()) {
             const auto t = datasetOrStrTexts(m_ctx, lst);
             if (!t)
-                return QStringLiteral("xy (labels of dates)");
+                return QStringLiteral("xy (labels need Python)");
             const qsizetype length = qsizetype(std::min(xv->data.size(), yv->data.size()));
             if (!t->isEmpty())
                 for (qsizetype i = 0; i < length; ++i)
@@ -115,7 +115,7 @@ public:
             ms && !ms->value().toString().isEmpty()) {
             const auto t = datasetOrStrTexts(m_ctx, ms);
             if (!t)
-                return QStringLiteral("xy (markers given by dates)");
+                return QStringLiteral("xy (markers need Python)");
             QStringList names = *t;
             if (!m_ctx.document().dataset(ms->value().toString()))
                 names = ms->value().toString().split(u',');
