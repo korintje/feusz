@@ -128,7 +128,7 @@ std::optional<double> binWidth(const QString& name, const Vec& x) {
         }
         return 0.0;
     }
-    return std::nullopt; // stone
+    return std::nullopt; // (stone: stoneWidth())
 }
 
 // numpy.linspace(first, last, n + 1)
@@ -162,6 +162,34 @@ Vec countUniform(const Vec& a, const std::optional<Vec>& w, const Vec& edges, do
         counts[size_t(i)] += w ? (*w)[k] : 1.;
     }
     return counts;
+}
+
+// numpy _hist_bin_stone(): the width of the number of bins, of 1 to
+// max(100, sqrt(n)), with the least estimated L2 risk (the first if
+// several), over `first` to `last`
+double stoneWidth(const Vec& x, double first, double last) {
+    const size_t n = x.size();
+    const double ptpx = ptp(x);
+    if (n <= 1 || ptpx == 0)
+        return 0;
+    auto jhat = [&](size_t nbins) {
+        const double hh = ptpx / double(nbins);
+        const Vec counts =
+            countUniform(x, std::nullopt, linspace(first, last, nbins), first, last, nbins);
+        double dot = 0;
+        for (double c : counts)
+            dot += (c / double(n)) * (c / double(n));
+        return (2 - double(n + 1) * dot) / hh;
+    };
+    const size_t upper = std::max<size_t>(100, size_t(std::sqrt(double(n))));
+    size_t best = 1;
+    double bestRisk = jhat(1);
+    for (size_t nbins = 2; nbins <= upper; ++nbins)
+        if (const double r = jhat(nbins); r < bestRisk) {
+            bestRisk = r;
+            best = nbins;
+        }
+    return ptpx / double(best);
 }
 
 Vec countEdges(const Vec& a, const std::optional<Vec>& w, const Vec& edges) {
@@ -374,7 +402,9 @@ std::optional<Histogram> numpyHistogram(const Vec& a, const std::optional<Vec>& 
         if (kept.empty()) {
             n = 1;
         } else {
-            const auto width = binWidth(estimator, kept);
+            const auto width = estimator == QLatin1String("stone")
+                                   ? std::optional<double>(stoneWidth(kept, first, last))
+                                   : binWidth(estimator, kept);
             if (!width)
                 return std::nullopt;
             n = *width != 0 ? size_t(std::ceil((last - first) / *width)) : 1;
@@ -387,8 +417,6 @@ std::optional<Histogram> numpyHistogram(const Vec& a, const std::optional<Vec>& 
 
 bool histoRange(const Document& doc, const Widget& w, const QString& dep, bool logAxis,
                 std::array<double, 2>& range) {
-    if (settingString(w.settings(), QStringLiteral("binning")) == QLatin1String("stone"))
-        return false;
     bool unknown = false;
     const auto b = computeHisto(doc, w, unknown);
     if (unknown)
@@ -473,8 +501,6 @@ void drawHistoKeySymbol(const Context& ctx, DisplayList& out, const Widget& w, d
 QString drawHisto(const Context& ctx, DisplayList& out, const Widget& w, Axis& xa, Axis& ya,
                   const QRectF& posn) {
     const SettingsGroup& s = w.settings();
-    if (settingString(s, QStringLiteral("binning")) == QLatin1String("stone"))
-        return QStringLiteral("histo (stone binning)");
     bool unknown = false;
     const auto b = computeHisto(ctx.document(), w, unknown);
     if (unknown)
