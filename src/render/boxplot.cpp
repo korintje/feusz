@@ -169,17 +169,14 @@ public:
         : m_ctx(ctx), m_out(out), m_w(w), m_xa(xa), m_ya(ya), m_clip(clip),
           m_horz(horizontal(w)) {}
 
-    bool prepare() {
+    void prepare() {
         const SettingsGroup& s = m_w.settings();
         m_whisker = m_ctx.stroke(group(m_w, QStringLiteral("Whisker")));
         if (m_whisker)
             m_whisker->cap = Cap::Flat;
         m_border = m_ctx.stroke(group(m_w, QStringLiteral("Border")));
-        bool ok = true;
-        m_markerFill = m_ctx.solidFill(group(m_w, QStringLiteral("MarkersFill")), ok);
         m_markerLine = m_ctx.stroke(group(m_w, QStringLiteral("MarkersLine")));
         m_markerSize = m_ctx.distance(s, QStringLiteral("markerSize"));
-        return ok;
     }
 
     // Veusz BoxPlot.plotBox()
@@ -209,7 +206,7 @@ public:
 
         MarkerStyle outliers;
         outliers.size = m_markerSize;
-        outliers.fill = m_markerFill;
+        setMarkerFill(m_ctx, outliers, group(m_w, QStringLiteral("MarkersFill")));
         outliers.stroke = m_markerLine;
         if (!stats.outliers.empty()) {
             const Vec pltvals = valueAxis.dataToPlotter(stats.outliers);
@@ -258,7 +255,6 @@ private:
     QRectF m_clip;
     bool m_horz;
     std::optional<Stroke> m_whisker, m_border, m_markerLine;
-    std::optional<Fill> m_markerFill;
     double m_markerSize = 3;
 };
 
@@ -359,8 +355,7 @@ QString drawBoxPlot(const Context& ctx, DisplayList& out, const Widget& w, Axis&
     const QRectF clip(QPointF(std::min(xa.parr1(), xa.parr2()), std::min(ya.parr1(), ya.parr2())),
                       QPointF(std::max(xa.parr1(), xa.parr2()), std::max(ya.parr1(), ya.parr2())));
     BoxDrawer drawer(ctx, out, w, xa, ya, clip);
-    if (!drawer.prepare())
-        return QStringLiteral("boxplot (patterned markers)");
+    drawer.prepare();
 
     // the width of the boxes: the least step between those visible
     const bool horz = horizontal(w);

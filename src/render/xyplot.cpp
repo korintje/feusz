@@ -51,14 +51,6 @@ public:
              const QRectF& posn)
         : m_ctx(ctx), m_out(out), m_w(w), m_s(w.settings()), m_xa(xa), m_ya(ya), m_posn(posn) {}
 
-    QString unsupported() const {
-        const SettingsGroup& mf = group(m_w, QStringLiteral("MarkerFill"));
-        if (!settingBool(mf, QStringLiteral("hide")) &&
-            settingString(mf, QStringLiteral("style"), QStringLiteral("solid")) != QLatin1String("solid"))
-            return QStringLiteral("xy (patterned markers)");
-        return {};
-    }
-
     // Veusz PointPlotter.dataDraw(); the points for the data picker to
     // `pick`
     QString draw(PickSet* pick = nullptr) {
@@ -69,8 +61,6 @@ public:
         std::optional<PlotData> yv = plotData(m_ctx.document(), ys, unknown);
         if (unknown)
             return QStringLiteral("xy (data needs Python)");
-        if (const QString why = unsupported(); !why.isEmpty())
-            return why;
         auto empty = [](const std::optional<PlotData>& d) { return !d || d->data.empty(); };
         // (Veusz DiscretePickable: only with both)
         const bool pickable = !empty(xv) && !empty(yv);
@@ -677,14 +667,7 @@ void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w, con
     style.name = settingString(s, QStringLiteral("marker"), QStringLiteral("circle"));
     style.size = ctx.distance(s, QStringLiteral("markerSize"));
     style.equalArea = settingBool(mf, QStringLiteral("newMarkerSizes"));
-    if (!fillHidden) {
-        // Veusz Brush.makeQBrush()
-        QColor c = ctx.color(settingString(mf, QStringLiteral("color"), QStringLiteral("auto")));
-        const double t = settingNumber(mf, QStringLiteral("transparency"));
-        if (t > 0)
-            c.setAlphaF((100 - t) / 100.0);
-        style.fill = Fill{c};
-    }
+    setMarkerFill(ctx, style, mf);
     if (!lineHidden)
         style.stroke = ctx.stroke(ml, true);
     // colour points individually
@@ -692,10 +675,15 @@ void drawPointMarkers(const Context& ctx, DisplayList& out, const Widget& w, con
     const QString cmapname =
         settingString(mf, QStringLiteral("colorMap"), QStringLiteral("grey"));
     const bool colored = cvals && !fillHidden && cmapname != QLatin1String("none");
-    if (colored)
-        colors = dataColors(ctx, w, thinned(*cvals, thin), cmapname,
-                            settingBool(mf, QStringLiteral("colorMapInvert")),
-                            (1 - style.fill->color.alphaF()) * 100);
+    if (colored) {
+        // (as transparent as the fill colour)
+        QColor c = ctx.color(settingString(mf, QStringLiteral("color"), QStringLiteral("auto")));
+        if (const double t = settingNumber(mf, QStringLiteral("transparency")); t > 0)
+            c.setAlphaF((100 - t) / 100.0);
+        colors =
+            dataColors(ctx, w, thinned(*cvals, thin), cmapname,
+                       settingBool(mf, QStringLiteral("colorMapInvert")), (1 - c.alphaF()) * 100);
+    }
     const Vec scales = sizes ? thinned(*sizes, thin) : Vec();
     const bool scaleLine = settingBool(ml, QStringLiteral("scaleLine"), true);
     const Vec xs = thinned(x, thin), ys = thinned(y, thin);

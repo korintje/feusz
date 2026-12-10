@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/markers.h"
 
+#include "core/setting.h"
 #include "render/clip.h"
+#include "render/style.h"
 
 #include <QHash>
 #include <QPolygonF>
@@ -197,9 +199,51 @@ void plotMarkers(DisplayList& out, const std::vector<double>& x, const std::vect
             }
         }
         // (a colour fills even markers made of lines, as in Veusz)
-        out.drawPath(p.translated(pt), colors ? std::optional<Fill>(Fill{(*colors)[i]}) : fill, s);
+        if (!colors && shape->fill && style.patternFill) {
+            const QPainterPath placed = p.translated(pt);
+            style.patternFill(out, placed);
+            if (s)
+                out.strokePath(placed, *s);
+        } else {
+            out.drawPath(p.translated(pt), colors ? std::optional<Fill>(Fill{(*colors)[i]}) : fill,
+                         s);
+        }
         last = pt;
     }
+}
+
+void setMarkerFill(const Context& ctx, MarkerStyle& style, const SettingsGroup& brush) {
+    style.fill.reset();
+    style.patternFill = nullptr;
+    if (settingBool(brush, QStringLiteral("hide")))
+        return;
+    const QString color = settingString(brush, QStringLiteral("color"), QStringLiteral("auto"));
+    QColor c = ctx.color(color);
+    const double t = settingNumber(brush, QStringLiteral("transparency"));
+    if (t > 0)
+        c.setAlphaF((100 - t) / 100.0);
+    const QString pattern = settingString(brush, QStringLiteral("style"), QStringLiteral("solid"));
+    static const QStringList hatched{QStringLiteral("horizontal"),
+                                     QStringLiteral("vertical"),
+                                     QStringLiteral("cross"),
+                                     QStringLiteral("forward diagonals"),
+                                     QStringLiteral("backward diagonals"),
+                                     QStringLiteral("diagonal cross")};
+    if (!hatched.contains(pattern)) {
+        style.fill = Fill{c};
+        return;
+    }
+    BrushStyle b;
+    b.style = pattern;
+    b.color = color;
+    b.transparency = t > 0 ? int(t) : -1; // (-1: the colour's own alpha)
+    constexpr double px = 72.0 / 90.0;
+    b.linewidth = px;
+    b.patternspacing = 8 * px;
+    b.backhide = true;
+    style.patternFill = [&ctx, b](DisplayList& out, const QPainterPath& path) {
+        ctx.fillPath(out, b, path, std::nullopt, false);
+    };
 }
 
 void plotLines(DisplayList& out, const std::vector<double>& x1, const std::vector<double>& y1,
