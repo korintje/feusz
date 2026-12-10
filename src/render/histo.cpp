@@ -611,23 +611,17 @@ QString drawHisto(const Context& ctx, DisplayList& out, const Widget& w, Axis& x
     const SettingsGroup& mf = group(w, QStringLiteral("MarkerFill"));
     const bool lineHidden = settingBool(ml, QStringLiteral("hide"));
     const bool fillHidden = settingBool(mf, QStringLiteral("hide"));
-    QString why;
     if (!lineHidden || !fillHidden) {
         MarkerStyle style;
         style.name = settingString(s, QStringLiteral("marker"), QStringLiteral("none"));
         style.size = markersize;
-        bool ok = true;
-        if (!fillHidden)
-            style.fill = ctx.solidFill(mf, ok);
+        setMarkerFill(ctx, style, mf);
         if (!lineHidden)
             style.stroke = ctx.stroke(ml, true);
-        if (ok)
-            plotMarkers(out, xplt, yplt, style, clip);
-        else
-            why = QStringLiteral("histo (patterned markers)");
+        plotMarkers(out, xplt, yplt, style, clip);
     }
     out.endClip();
-    return why;
+    return {};
 }
 
 } // namespace feusz::render

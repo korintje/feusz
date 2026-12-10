@@ -9,10 +9,17 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
+namespace feusz {
+class SettingsGroup;
+}
+
 namespace feusz::render {
+
+class Context;
 
 // Veusz MarkerCodes
 const QStringList& markerCodes();
@@ -37,9 +44,18 @@ struct MarkerStyle {
     QString name;
     double size = 3;
     std::optional<Fill> fill;
+    // (instead of `fill`) fills each marker's path with a pattern
+    std::function<void(DisplayList&, const QPainterPath&)> patternFill;
     std::optional<Stroke> stroke;
     bool equalArea = false;
 };
+
+// Veusz Brush.makeQBrush() for markers (MarkerFill, MarkersFill): `fill`
+// (or `patternFill`) of `style` from the brush settings. Qt's fill
+// patterns are drawn as hatching, as BrushExtended's of the same names:
+// lines 1 device pixel wide, 8 apart (Qt's 8x8 patterns), at the 90 dpi
+// of Veusz' exports; its "N% dense" ones solid, as BrushExtended's.
+void setMarkerFill(const Context& ctx, MarkerStyle& style, const SettingsGroup& brush);
 
 // Veusz plotMarkers(): markers at the points inside `clip` (if given),
 // each scaled by `scaling` if given, and filled with `colors` if given

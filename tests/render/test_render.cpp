@@ -1973,6 +1973,69 @@ private slots:
         }
     }
 
+    // Veusz MarkerFill with a Qt fill style: drawn (they were skipped),
+    // the patterns as hatching within each marker, the dense ones solid
+    void patternedMarkers() {
+        auto render = [](const QString& extra) {
+            Document doc;
+            const bool ok =
+                loadCommandScript(
+                    doc, QStringLiteral("SetData('d', [1.0, 2.0, 2.0, 3.0, 9.0])\n"
+                                        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                        "Add('axis', name='x', autoadd=False)\n"
+                                        "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                                        "Set('direction', 'vertical')\nTo('..')\n") +
+                             extra)
+                    .ok;
+            return ok ? renderPage(doc, *pages(doc)[0]) : RenderResult();
+        };
+        auto hatchLines = [](const RenderResult& r) {
+            // the hatching: lines 1 device pixel wide in red
+            int n = 0;
+            for (const Item& item : r.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item);
+                    p && !p->fill && p->stroke && p->stroke->color == QColor(Qt::red) &&
+                    std::abs(p->stroke->width - 0.8) < 1e-9)
+                    ++n;
+            return n;
+        };
+        auto redFills = [](const RenderResult& r) {
+            int n = 0;
+            for (const Item& item : r.list.items())
+                if (const auto* p = std::get_if<PathItem>(&item);
+                    p && p->fill && p->fill->color == QColor(Qt::red))
+                    ++n;
+            return n;
+        };
+        const QString xy = QStringLiteral(
+            "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+            "Set('xData', [0.2, 0.5, 0.8])\nSet('yData', [0.2, 0.5, 0.8])\n"
+            "Set('marker', 'square')\nSet('markerSize', '20pt')\nSet('PlotLine/hide', True)\n"
+            "Set('MarkerFill/color', 'red')\nSet('MarkerFill/style', '%1')\n");
+        const RenderResult hatched = render(xy.arg(QStringLiteral("cross")));
+        QCOMPARE(hatched.skippedTypes, QStringList{});
+        QVERIFY(hatchLines(hatched) >= 3); // (one set per marker)
+        QCOMPARE(redFills(hatched), 0);
+        // a dense pattern: solid
+        const RenderResult dense = render(xy.arg(QStringLiteral("50% dense")));
+        QCOMPARE(dense.skippedTypes, QStringList{});
+        QCOMPARE(hatchLines(dense), 0);
+        QCOMPARE(redFills(dense), 3);
+
+        const RenderResult histo = render(QStringLiteral(
+            "Add('histo', name='h', autoadd=False)\nTo('h')\nSet('data', 'd')\n"
+            "Set('marker', 'square')\nSet('markerSize', '10pt')\n"
+            "Set('MarkerFill/color', 'red')\nSet('MarkerFill/style', 'vertical')\n"));
+        QCOMPARE(histo.skippedTypes, QStringList{});
+        QVERIFY(hatchLines(histo) >= 1);
+        const RenderResult box = render(QStringLiteral(
+            "Add('boxplot', name='b', autoadd=False)\nTo('b')\nSet('values', ('d',))\n"
+            "Set('MarkersFill/color', 'red')\nSet('MarkersFill/style', 'forward diagonals')\n"));
+        QCOMPARE(box.skippedTypes, QStringList{});
+        QVERIFY(hatchLines(box) >= 1);
+    }
+
     // Veusz Axis "match": an axis takes the plotted range of another, in
     // its graph or elsewhere (the path from the axis' parent)
     void matchedAxes() {
