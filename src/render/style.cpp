@@ -3,6 +3,7 @@
 
 #include "core/customs.h"
 #include "core/dataset.h"
+#include "core/dates.h"
 #include "core/document.h"
 #include "core/pyrepr.h"
 #include "core/setting.h"
@@ -569,8 +570,13 @@ std::optional<QStringList> datasetOrStrTexts(const Context& ctx, const Setting* 
         if (d->dimensions() == 1) {
             if (const auto* t = dynamic_cast<const DatasetText*>(d.get()))
                 return t->data();
-            if (d->dataType() != QLatin1String("numeric"))
-                return std::nullopt; // dates
+            // Veusz formatValsWithDatatypeToText(): dates as ISO text
+            if (const auto* dd = dynamic_cast<const DatasetDateTime*>(d.get())) {
+                QStringList out;
+                for (double v : dd->data())
+                    out << dateFloatToString(v);
+                return out;
+            }
             const auto* d1 = dynamic_cast<const Dataset1D*>(d.get());
             if (!d1)
                 return std::nullopt;

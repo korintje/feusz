@@ -804,7 +804,7 @@ QString drawPoint(const Context& ctx, DisplayList& out, const NonOrthGraph& g, c
         lst && !lst->value().toString().isEmpty()) {
         const auto t = datasetOrStrTexts(ctx, lst);
         if (!t)
-            return QStringLiteral("nonorthpoint (labels of dates)");
+            return QStringLiteral("nonorthpoint (labels need Python)");
         const qsizetype length = qsizetype(std::min(d1->data.size(), d2->data.size()));
         if (!t->isEmpty())
             for (qsizetype i = 0; i < length; ++i)

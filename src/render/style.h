@@ -145,8 +145,8 @@ std::vector<double> floatList(const SettingsGroup& group, const QString& name);
 std::optional<double> floatOrAuto(const SettingsGroup& group, const QString& name);
 
 // Veusz DatasetOrStr.getData(): the values of a 1D dataset of that name
-// as text, or the text itself. nullopt if Feusz cannot show them yet
-// (dates, or data computed by Python in a build without it).
+// as text (dates as ISO text), or the text itself. nullopt for data
+// computed by Python in a build without it.
 std::optional<QStringList> datasetOrStrTexts(const Context& ctx, const Setting* setting);
 
 } // namespace feusz::render

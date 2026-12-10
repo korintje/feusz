@@ -42,7 +42,7 @@ QString drawLabel(const Context& ctx, DisplayList& out, const Widget& w, const Q
         return {};
     const auto texts = datasetOrStrTexts(ctx, s.setting(QStringLiteral("label")));
     if (!texts)
-        return QStringLiteral("label (of dates)");
+        return QStringLiteral("label (text needs Python)");
     for (const QString& t : *texts)
         if (t.contains(QLatin1String("%{{")) && !canExpandTextExpressions())
             return QStringLiteral("label (with an expression)");
