@@ -48,6 +48,7 @@
 #include "render/style.h"
 #include "shortcutsdialog.h"
 #include "stylesheetdialog.h"
+#include "tutorial.h"
 #include "uicolors.h"
 #include "updatecheck.h"
 #include "widgettreemodel.h"
@@ -1033,6 +1034,10 @@ void MainWindow::createActions() {
     update->setObjectName(QStringLiteral("HelpUpdate"));
     update->setStatusTip(tr("Download latest version"));
     update->setVisible(false);
+    // Veusz help.tutorial
+    QAction* tutorial = help->addAction(tr("Tutorial"), this, [this] { showTutorial(); });
+    tutorial->setObjectName(QStringLiteral("HelpTutorial"));
+    tutorial->setStatusTip(tr("An interactive Feusz tutorial"));
     help->addSeparator();
     // Veusz help.examples (populateExamplesMenu()): the example documents
     // installed with Feusz, each opened in a window of its own
@@ -1609,11 +1614,31 @@ void MainWindow::showImportDialog() {
     if (auto* open = findChild<ImportDialog*>()) {
         open->raise();
         open->activateWindow();
+        emit dialogShown(open);
         return;
     }
     auto* d = new ImportDialog(m_doc.get(), this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->show();
+    emit dialogShown(d);
+}
+
+TutorialDock* MainWindow::showTutorial() {
+    if (!isBlank()) {
+        // (Veusz: a blank window for the tutorial)
+        auto* w = new MainWindow;
+        w->setAttribute(Qt::WA_DeleteOnClose);
+        w->show();
+        return w->showTutorial();
+    }
+    if (auto* open = findChild<TutorialDock*>()) {
+        open->raise();
+        return open;
+    }
+    auto* dock = new TutorialDock(this);
+    addDockWidget(Qt::RightDockWidgetArea, dock);
+    dock->show();
+    return dock;
 }
 
 void MainWindow::addShowData(QMenu* menu) {
@@ -2271,6 +2296,7 @@ void MainWindow::onSelectionChanged() {
     m_pageView->setSelectedPath(path);
     m_pageView->setSelectedPaths(paths);
     updateActions();
+    emit selectionChanged(paths);
 }
 
 QString MainWindow::printPages(QPagedPaintDevice& device, const std::vector<int>& pages) {

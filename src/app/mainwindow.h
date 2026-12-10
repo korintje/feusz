@@ -39,6 +39,7 @@ class DataBrowser;
 class DataEditor;
 class FormattingTabs;
 class PropertyEditor;
+class TutorialDock;
 class WidgetTreeModel;
 
 class MainWindow : public QMainWindow {
@@ -163,6 +164,15 @@ public:
     void fillPluginMenu(QMenu* menu, PluginDialog::Kind kind);
     // Veusz slotDataReload(): reload linked datasets, showing the result
     void showReloadDialog();
+    // Veusz slotHelpTutorial(): the tutorial, in this window if it has no
+    // document yet, else in a new one; returns its dock
+    TutorialDock* showTutorial();
+
+signals:
+    // the paths of the widgets selected in the tree (the current first)
+    void selectionChanged(const QStringList& paths);
+    // Veusz dialogShown: a dialog of the window (the import dialog) shown
+    void dialogShown(QDialog* dialog);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
