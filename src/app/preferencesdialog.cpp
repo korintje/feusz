@@ -3,6 +3,7 @@
 
 #include "core/preferences.h"
 #include "core/spec.h"
+#include "pageview.h"
 #include "translation.h"
 #include "uicolors.h"
 
@@ -26,6 +27,8 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace feusz::app {
 
@@ -61,6 +64,17 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     m_antialias->setObjectName(QStringLiteral("ViewAntialias"));
     m_antialias->setToolTip(tr("Smooth the edges of lines and text on the page shown"));
     m_antialias->setChecked(prefs.value(QStringLiteral("plot_antialias")).toBool());
+    // Veusz intervalCombo: how often the plot is drawn again
+    m_interval = new QComboBox(view);
+    m_interval->setObjectName(QStringLiteral("UpdateInterval"));
+    for (const PageView::UpdateInterval& u : PageView::updateIntervals())
+        m_interval->addItem(PageView::tr(u.text), u.ms);
+    m_interval->setCurrentIndex(
+        std::max(0, m_interval->findData(prefs.value(QStringLiteral("plot_updatepolicy")))));
+    auto* intervalRow = new QHBoxLayout;
+    intervalRow->addWidget(new QLabel(tr("Plot update interval"), view));
+    intervalRow->addWidget(m_interval);
+    intervalRow->addStretch();
     // (Veusz' sizes)
     m_iconSize = new QComboBox(view);
     m_iconSize->setObjectName(QStringLiteral("ToolbarIconSize"));
@@ -132,6 +146,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     ll->addWidget(new QLabel(tr("Used when Feusz is started again."), languageBox));
     auto* vl = new QVBoxLayout(view);
     vl->addWidget(m_antialias);
+    vl->addLayout(intervalRow);
     vl->addLayout(sizeRow);
     vl->addLayout(gridRow);
     vl->addWidget(languageBox);
@@ -394,6 +409,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 void PreferencesDialog::accept() {
     Preferences& prefs = Preferences::instance();
     prefs.setValue(QStringLiteral("plot_antialias"), m_antialias->isChecked());
+    prefs.setValue(QStringLiteral("plot_updatepolicy"), m_interval->currentData().toInt());
     const QString language = m_language->currentData().toString();
     prefs.setValue(QStringLiteral("translation_file"), language == QLatin1String("file")
                                                            ? m_translationFile->text().trimmed()
