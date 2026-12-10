@@ -4,6 +4,7 @@
 #include "core/setting.h"
 #include "core/widget.h"
 #include "render/barplot.h"
+#include "render/contour.h"
 #include "render/plotters.h"
 #include "render/style.h"
 #include "render/text.h"
@@ -119,17 +120,24 @@ std::vector<Placed> layout(const std::vector<Entry>& entries, int totallines, in
     return placed;
 }
 
-// Veusz getNumberKeys() and getKeyText() of the plotters
+// Veusz getNumberKeys() and getKeyText() of the plotters (-1 if Feusz
+// cannot tell)
 int numberKeys(const Context& ctx, const Widget& w) {
     if (!isPlotter(w))
         return 0;
     if (w.typeName() == QLatin1String("bar"))
         return barKeyCount(ctx.document(), w);
+    if (w.typeName() == QLatin1String("contour")) {
+        const auto texts = contourKeyTexts(ctx, w);
+        return texts ? int(texts->size()) : -1;
+    }
     return settingString(w.settings(), QStringLiteral("key")).isEmpty() ? 0 : 1;
 }
-QString keyText(const Widget& w, int number) {
+QString keyText(const Context& ctx, const Widget& w, int number) {
     if (w.typeName() == QLatin1String("bar"))
         return barKeyTexts(w).value(number);
+    if (w.typeName() == QLatin1String("contour"))
+        return contourKeyTexts(ctx, w).value_or(QStringList{}).value(number);
     return settingString(w.settings(), QStringLiteral("key"));
 }
 
@@ -189,12 +197,8 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
         if (exclude.count(c->name()) || settingBool(c->settings(), QStringLiteral("hide")))
             continue;
         const int num = numberKeys(ctx, *c);
-        if (num > 0 && c->typeName() != QLatin1String("xy") &&
-            c->typeName() != QLatin1String("function") && c->typeName() != QLatin1String("fit") &&
-            c->typeName() != QLatin1String("implicit") && c->typeName() != QLatin1String("bar") &&
-            c->typeName() != QLatin1String("histo") &&
-            c->typeName() != QLatin1String("vectorfield"))
-            return QStringLiteral("key (of %1)").arg(c->typeName());
+        if (num < 0)
+            return QStringLiteral("key (of %1, data need Python)").arg(c->typeName());
         // (Feusz) a bar's datasets reversed: the top of a stack first
         const bool reversed =
             c->typeName() == QLatin1String("bar") &&
@@ -203,7 +207,7 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
         for (int j = 0; j < num; ++j) {
             const int i = reversed ? num - 1 - j : j;
             int lines = 1;
-            const QString t = keyText(*c, i);
+            const QString t = keyText(ctx, *c, i);
             if (t.contains(QLatin1String("%{{")) && !canExpandTextExpressions())
                 return QStringLiteral("key (with an expression)");
             if (showtext) {
@@ -285,8 +289,8 @@ QString drawKey(const Context& ctx, DisplayList& target, const Widget& key, cons
             return why;
         if (showtext) {
             const double lx = swap ? xpos + maxwidth : xpos + height + symbolwidth;
-            TextRenderer(ctx, font, textColor, lx, ypos, keyText(*p.plotter, p.num), swap ? 1 : -1,
-                         1)
+            TextRenderer(ctx, font, textColor, lx, ypos, keyText(ctx, *p.plotter, p.num),
+                         swap ? 1 : -1, 1)
                 .render(out);
         }
     }

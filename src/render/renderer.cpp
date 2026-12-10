@@ -718,8 +718,11 @@ private:
                 drawHistoKeySymbol(m_ctx, out, p, x, y, width, height);
             else if (p.typeName() == QLatin1String("vectorfield"))
                 drawVectorFieldKeySymbol(m_ctx, out, p, x, y, width, height);
-            else
+            else if (p.typeName() == QLatin1String("contour"))
+                drawContourKeySymbol(m_ctx, out, p, num, x, y, width, height);
+            else if (p.typeName() == QLatin1String("xy"))
                 why = drawXYKeySymbol(m_ctx, out, p, x, y, width, height);
+            // (others: no symbol, as Veusz GenericPlotter.drawKeySymbol())
             m_ctx.setAutoColor(QStringLiteral("foreground"));
             return why;
         };
