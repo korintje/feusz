@@ -681,6 +681,16 @@ std::map<QString, QByteArray> zipMembers(const QByteArray& zip) {
             throw Error(QStringLiteral("File is not in NPZ format"));
         return qsizetype(qFromLittleEndian<quint32>(zip.constData() + at));
     };
+    // (ZIP64 values: offsets and sizes within the file, or at most
+    // `limit`)
+    auto u64 = [&](qsizetype at, quint64 limit = 0) {
+        if (at < 0 || at + 8 > zip.size())
+            throw Error(QStringLiteral("File is not in NPZ format"));
+        const quint64 v = qFromLittleEndian<quint64>(zip.constData() + at);
+        if (v > std::max(limit, quint64(zip.size())))
+            throw Error(QStringLiteral("File is not in NPZ format"));
+        return qsizetype(v);
+    };
     // the end of central directory record, searched from the end
     qsizetype eocd = -1;
     for (qsizetype i = zip.size() - 22; i >= 0 && i >= zip.size() - 22 - 65535; --i)
@@ -690,22 +700,53 @@ std::map<QString, QByteArray> zipMembers(const QByteArray& zip) {
         }
     if (eocd < 0)
         throw Error(QStringLiteral("File is not in NPZ format"));
-    const qsizetype entries = u16(eocd + 10);
+    qsizetype entries = u16(eocd + 10);
     qsizetype at = u32(eocd + 16);
+    // ZIP64 (APPNOTE 4.3.14-15; Python's zipfile writes it for files
+    // over 2 GB, or with more than 65535 members): the record its locator,
+    // just before the end record, points to
+    if ((entries == 0xffff || at == 0xffffffff) && eocd >= 20 && u32(eocd - 20) == 0x07064b50) {
+        const qsizetype z64 = u64(eocd - 12);
+        if (u32(z64) != 0x06064b50)
+            throw Error(QStringLiteral("File is not in NPZ format"));
+        entries = u64(z64 + 32);
+        at = u64(z64 + 48);
+    }
     std::map<QString, QByteArray> out;
     for (qsizetype e = 0; e < entries; ++e) {
         if (u32(at) != 0x02014b50)
             throw Error(QStringLiteral("File is not in NPZ format"));
         const qsizetype method = u16(at + 10);
         const quint32 crc = quint32(u32(at + 16));
-        const qsizetype csize = u32(at + 20), usize = u32(at + 24);
+        qsizetype csize = u32(at + 20), usize = u32(at + 24);
         const qsizetype nameLen = u16(at + 28), extraLen = u16(at + 30),
                         commentLen = u16(at + 32);
-        const qsizetype local = u32(at + 42);
+        qsizetype local = u32(at + 42);
         const QString name = QString::fromUtf8(zip.mid(at + 46, nameLen));
+        // ZIP64: the sizes and offset too large for 32 bits, in that
+        // order, in the extra field of ID 1 (APPNOTE 4.5.3)
+        if (csize == 0xffffffff || usize == 0xffffffff || local == 0xffffffff) {
+            bool found = false;
+            for (qsizetype x = at + 46 + nameLen; x + 4 <= at + 46 + nameLen + extraLen;
+                 x += 4 + u16(x + 2)) {
+                if (u16(x) != 1)
+                    continue;
+                qsizetype p = x + 4;
+                for (qsizetype* v : {&usize, &csize, &local})
+                    if (*v == 0xffffffff) {
+                        // (the data, once inflated, may be larger than
+                        // the file)
+                        *v = u64(p,
+                                 v == &usize ? quint64(std::numeric_limits<qsizetype>::max()) : 0);
+                        p += 8;
+                    }
+                found = true;
+                break;
+            }
+            if (!found)
+                throw Error(QStringLiteral("File is not in NPZ format"));
+        }
         at += 46 + nameLen + extraLen + commentLen;
-        if (csize == 0xffffffff || usize == 0xffffffff || local == 0xffffffff)
-            throw Error(QStringLiteral("Large (ZIP64) NPZ files are not supported yet"));
         // stored, or deflated (numpy.savez_compressed())
         if (method != 0 && method != 8)
             throw Error(QStringLiteral("NPZ files compressed this way are not supported"));
