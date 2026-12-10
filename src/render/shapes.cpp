@@ -283,10 +283,9 @@ QString drawBoxes(const Context& ctx, DisplayList& out, const Widget& w, const Q
 QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const QRectF& posn,
                   Axis* xa, Axis* ya, std::vector<LineBox>* boxes) {
     const SettingsGroup& s = w.settings();
-    bool ok = true;
-    const std::optional<Fill> fill = ctx.solidFill(group(w, QStringLiteral("Fill")), ok);
-    if (!ok)
-        return QStringLiteral("line (patterned arrows)");
+    // Veusz Line.draw(): makeQBrush() unless hidden
+    MarkerStyle fillStyle;
+    setMarkerFill(ctx, fillStyle, group(w, QStringLiteral("Fill")));
     const std::optional<Stroke> pen = ctx.stroke(group(w, QStringLiteral("Line")));
 
     struct Row {
@@ -358,7 +357,8 @@ QString drawLines(const Context& ctx, DisplayList& out, const Widget& w, const Q
                        QLatin1String("axes"))
         movable = xa && ya && box.setAxes(*xa, *ya);
     for (const Row& r : rows) {
-        plotLineArrow(out, r.x, r.y, r.length, r.angle, arrowsize, left, right, pen, fill);
+        plotLineArrow(out, r.x, r.y, r.length, r.angle, arrowsize, left, right, pen, fillStyle.fill,
+                      fillStyle.patternFill);
         if (movable) {
             const double a = r.angle / 180 * std::numbers::pi;
             box.index = int(r.index);

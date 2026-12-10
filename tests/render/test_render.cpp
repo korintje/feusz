@@ -3557,6 +3557,42 @@ private slots:
             (item->fill ? heads : shafts)++;
         QCOMPARE(heads, 2);
         QCOMPARE(shafts, 2);
+
+        // patterned arrow heads: hatched within each head, outlined
+        Document hatched;
+        QVERIFY(loadCommandScript(hatched,
+                                  script + QStringLiteral("Set('arrowfront', 'arrow')\n"
+                                                          "Set('Fill/style', 'forward diagonals')\n"
+                                                          "Set('Fill/color', 'blue')\n"))
+                    .ok);
+        const RenderResult page3 = renderPage(hatched, *pages(hatched)[0]);
+        QCOMPARE(page3.skippedTypes, QStringList{});
+        int blue = 0, redFilled = 0;
+        for (const Item& item : page3.list.items())
+            if (const auto* pi = std::get_if<PathItem>(&item)) {
+                blue += pi->stroke && pi->stroke->color == QColor(Qt::blue);
+                redFilled += pi->fill && pi->fill->color == QColor(Qt::red);
+            }
+        QVERIFY(blue >= 2);     // hatching lines
+        QCOMPARE(redFilled, 0); // (no solid heads)
+        QCOMPARE(int(redPaths(page3).size()), 4);
+
+        // the line hidden (Veusz: a NoPen): heads filled, no shafts
+        Document noLine;
+        QVERIFY(loadCommandScript(noLine, script + QStringLiteral("Set('arrowfront', 'arrow')\n"
+                                                                  "Set('Line/hide', True)\n"
+                                                                  "Set('Fill/color', 'green')\n"))
+                    .ok);
+        const RenderResult page4 = renderPage(noLine, *pages(noLine)[0]);
+        QCOMPARE(page4.skippedTypes, QStringList{});
+        int green = 0, stroked = 0;
+        for (const Item& item : page4.list.items())
+            if (const auto* pi = std::get_if<PathItem>(&item)) {
+                green += pi->fill && pi->fill->color == QColor(0, 128, 0);
+                stroked += pi->stroke && pi->stroke->color == QColor(Qt::red);
+            }
+        QCOMPARE(green, 2);
+        QCOMPARE(stroked, 0);
     }
 
     // a key lists the plotters with keys in order, one row each, in

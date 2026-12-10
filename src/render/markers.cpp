@@ -290,8 +290,9 @@ QString arrowMarker(const QString& arrow) {
 }
 
 // Veusz plotMarker() under the painter transform `t`
-void arrowMarker(DisplayList& out, const QTransform& t, const QString& name, double size,
-                 double px, const std::optional<Stroke>& pen, const std::optional<Fill>& fill) {
+void arrowMarker(DisplayList& out, const QTransform& t, const QString& name, double size, double px,
+                 const std::optional<Stroke>& pen, const std::optional<Fill>& fill,
+                 const PatternFill& patternFill) {
     if (name == QLatin1String("none"))
         return;
     // a QPen(NoPen) is 1 pixel wide (0.8pt at Veusz' 90 dpi)
@@ -301,16 +302,24 @@ void arrowMarker(DisplayList& out, const QTransform& t, const QString& name, dou
     std::optional<Stroke> s = pen;
     if (s)
         s->join = Join::Miter;
+    const QPainterPath path = t.map(shape->path.translated(px, 0));
+    if (shape->fill && patternFill) {
+        patternFill(out, path);
+        if (s)
+            out.strokePath(path, *s);
+        return;
+    }
     const std::optional<Fill> f = shape->fill ? fill : std::nullopt;
     if (s || f)
-        out.drawPath(t.map(shape->path.translated(px, 0)), f, s);
+        out.drawPath(path, f, s);
 }
 
 } // namespace
 
 void plotLineArrow(DisplayList& out, double x, double y, double length, double angle,
                    double arrowSize, const QString& left, const QString& right,
-                   const std::optional<Stroke>& line, const std::optional<Fill>& fill) {
+                   const std::optional<Stroke>& line, const std::optional<Fill>& fill,
+                   const PatternFill& patternFill) {
     QTransform t;
     t.translate(x, y);
     t.rotate(angle);
@@ -319,10 +328,10 @@ void plotLineArrow(DisplayList& out, double x, double y, double length, double a
         arrowPen->dashes.clear();
         arrowPen->dashOffset = 0;
     }
-    arrowMarker(out, t, arrowMarker(right), arrowSize, length, arrowPen, fill);
+    arrowMarker(out, t, arrowMarker(right), arrowSize, length, arrowPen, fill, patternFill);
     QTransform mirrored = t;
     mirrored.scale(-1, 1);
-    arrowMarker(out, mirrored, arrowMarker(left), arrowSize, 0, arrowPen, fill);
+    arrowMarker(out, mirrored, arrowMarker(left), arrowSize, 0, arrowPen, fill, patternFill);
     if (!line)
         return;
     Stroke linePen = *line;

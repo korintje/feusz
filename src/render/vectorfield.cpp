@@ -69,12 +69,10 @@ QString drawVectorField(const Context& ctx, DisplayList& out, const Widget& fiel
     const bool arrows = front != QLatin1String("none") || back != QLatin1String("none");
     const SettingsGroup& lineGroup = group(field, QStringLiteral("Line"));
     const std::optional<Stroke> pen = ctx.stroke(lineGroup);
-    bool ok = true;
-    const std::optional<Fill> fill = ctx.solidFill(group(field, QStringLiteral("Fill")), ok);
-    if (!ok)
-        return QStringLiteral("vectorfield (patterned arrows)");
-    if (arrows && !pen)
-        return QStringLiteral("vectorfield (arrows without lines)");
+    // Veusz makeQBrushWHide(); with the line hidden, the arrows are
+    // filled without outlines
+    MarkerStyle fillStyle;
+    setMarkerFill(ctx, fillStyle, group(field, QStringLiteral("Fill")));
 
     // Veusz clipAxesBounds()
     xa.updateLocation(posn);
@@ -147,8 +145,8 @@ QString drawVectorField(const Context& ctx, DisplayList& out, const Widget& fiel
             const double length = std::sqrt(ddx * ddx + ddy * ddy) * 2;
             const double size = scalearrow ? (arrowsize / baselength / 2) * length : arrowsize;
             if (length != 0.)
-                plotLineArrow(out, xp[k] + ddx, yp[k] - ddy, length, angle, size, front, back,
-                              *pen, fill);
+                plotLineArrow(out, xp[k] + ddx, yp[k] - ddy, length, angle, size, front, back, pen,
+                              fillStyle.fill, fillStyle.patternFill);
         }
     }
     out.endClip();
@@ -159,14 +157,12 @@ void drawVectorFieldKeySymbol(const Context& ctx, DisplayList& out, const Widget
                               double y, double width, double height) {
     const SettingsGroup& s = field.settings();
     const std::optional<Stroke> pen = ctx.stroke(group(field, QStringLiteral("Line")));
-    if (!pen)
-        return;
-    bool ok = true;
-    const std::optional<Fill> fill = ctx.solidFill(group(field, QStringLiteral("Fill")), ok);
+    MarkerStyle fillStyle;
+    setMarkerFill(ctx, fillStyle, group(field, QStringLiteral("Fill")));
     plotLineArrow(out, x + width, y + height * 0.5, width, 180, height * 0.25,
                   settingString(s, QStringLiteral("arrowfront"), QStringLiteral("none")),
-                  settingString(s, QStringLiteral("arrowback"), QStringLiteral("none")), *pen,
-                  fill);
+                  settingString(s, QStringLiteral("arrowback"), QStringLiteral("none")), pen,
+                  fillStyle.fill, fillStyle.patternFill);
 }
 
 } // namespace feusz::render
