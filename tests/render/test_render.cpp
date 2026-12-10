@@ -2206,6 +2206,46 @@ private slots:
         QVERIFY2(first > 0 && second > 0, qPrintable(labels.join(QLatin1Char(' '))));
     }
 
+    // Veusz plottedLog(): a date axis set to log is plotted linearly
+    // (with its range kept positive, as Veusz' log setting does)
+    void logDateAxes() {
+        auto render = [](bool log) {
+            Document doc;
+            std::vector<std::pair<QString, QPointF>> out;
+            const bool ok =
+                loadCommandScript(
+                    doc, QStringLiteral("Set('width', '10cm')\nSet('height', '5cm')\n"
+                                        "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                        "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                                        "Set('mode', 'datetime')\nSet('log', %1)\nTo('..')\n"
+                                        "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                                        "Set('direction', 'vertical')\nTo('..')\n"
+                                        "Add('xy', name='p', autoadd=False)\nTo('p')\n"
+                                        "Set('xData', [31536000.0, 63072000.0])\n"
+                                        "Set('yData', [0.0, 1.0])\nSet('marker', 'square')\n"
+                                        "Set('MarkerFill/color', 'red')\n")
+                             .arg(log ? QStringLiteral("True") : QStringLiteral("False")))
+                    .ok;
+            if (!ok)
+                return out;
+            const RenderResult page = renderPage(doc, *pages(doc)[0]);
+            if (!page.skippedTypes.isEmpty())
+                return out;
+            for (const Item& item : page.list.items()) {
+                if (const auto* t = std::get_if<TextItem>(&item))
+                    out.emplace_back(t->text, t->origin);
+                if (const auto* p = std::get_if<PathItem>(&item);
+                    p && p->fill && p->fill->color == QColor(Qt::red))
+                    out.emplace_back(QStringLiteral("marker"), p->path.boundingRect().center());
+            }
+            return out;
+        };
+        const auto linear = render(false);
+        QVERIFY(linear.size() > 4);
+        QCOMPARE(render(true), linear);
+    }
+
     // polar and ternary graphs: points at their radius and angle, or
     // their three fractions
     // every item records the widget that drew it; views find the widget
