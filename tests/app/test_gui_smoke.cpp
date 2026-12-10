@@ -2871,6 +2871,41 @@ private slots:
         QCOMPARE(catcher.urls[1].toString(), catcher.urls[0].toString() + QLatin1String("/issues"));
     }
 
+    // Veusz help.examples: the example documents of the examples folder,
+    // sorted, each opened (here in the window, which has no document)
+    void exampleDocuments() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const char* name : {"zeta.vsz", "alpha.vsz", "data.csv"}) {
+            QFile f(dir.filePath(QString::fromLatin1(name)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Add('page', name='page1', autoadd=False)\n");
+        }
+        qputenv("FEUSZ_EXAMPLES_DIR", QFile::encodeName(dir.path()));
+        {
+            MainWindow w;
+            auto* menu = w.findChild<QMenu*>(QStringLiteral("HelpExamples"));
+            QVERIFY(menu);
+            QVERIFY(menu->isEnabled());
+            const QList<QAction*> actions = menu->actions();
+            QCOMPARE(actions.size(), 2);
+            QCOMPARE(actions[0]->text(), QStringLiteral("alpha"));
+            QCOMPARE(actions[1]->text(), QStringLiteral("zeta"));
+            QVERIFY(w.isBlank());
+            actions[0]->trigger();
+            QVERIFY(!w.isBlank());
+            QVERIFY(w.windowTitle().contains(QStringLiteral("alpha")));
+        }
+        // none: the menu is disabled
+        qputenv("FEUSZ_EXAMPLES_DIR", QFile::encodeName(dir.filePath(QStringLiteral("none"))));
+        {
+            MainWindow w;
+            auto* menu = w.findChild<QMenu*>(QStringLiteral("HelpExamples"));
+            QVERIFY(menu && !menu->isEnabled() && menu->actions().isEmpty());
+        }
+        qunsetenv("FEUSZ_EXAMPLES_DIR");
+    }
+
     // Veusz's graph tools: clicking a graph zooms, recentres or resets the
     // ranges of its axes; a rectangle drawn zooms into it
     void graphTools() {

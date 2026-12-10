@@ -15,6 +15,12 @@ class MainWindow;
 // that window.
 MainWindow* openInWindow(const QString& file);
 
+// Veusz utils.exampleDirectory: the folder of the example documents
+// installed with Feusz (FEUSZ_EXAMPLES_DIR if set; else beside the
+// program: examples on Windows, ../Resources/examples in a macOS bundle,
+// ../share/feusz/examples on Linux). Empty if there is none.
+QString exampleDirectory();
+
 // Installed on the application: each QFileOpenEvent's file is opened
 // with openInWindow().
 class FileOpenHandler : public QObject {
