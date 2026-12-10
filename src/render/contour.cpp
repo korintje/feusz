@@ -247,6 +247,51 @@ ContourLevels contourLevels(const Widget& w, double minval, double maxval) {
     return out;
 }
 
+namespace {
+// Veusz calculateLevels(): from numpy nanmin() and nanmax()
+ContourLevels dataLevels(const Widget& w, const auto& data) {
+    double dmin = std::numeric_limits<double>::quiet_NaN(), dmax = dmin;
+    for (const auto& row : data.rows())
+        for (double v : row)
+            if (!std::isnan(v)) {
+                dmin = std::isnan(dmin) ? v : std::min(dmin, v);
+                dmax = std::isnan(dmax) ? v : std::max(dmax, v);
+            }
+    return contourLevels(w, dmin, dmax);
+}
+} // namespace
+
+std::optional<QStringList> contourKeyTexts(const Context& ctx, const Widget& w) {
+    const SettingsGroup& s = w.settings();
+    if (!settingBool(s, QStringLiteral("keyLevels")))
+        return QStringList{};
+    bool unknown = false;
+    const auto data = data2D(ctx.document(), s.setting(QStringLiteral("data")), unknown);
+    if (unknown)
+        return std::nullopt;
+    if (!data || data->size() == 0)
+        return QStringList{};
+    const SettingsGroup& cl = group(w, QStringLiteral("ContourLabels"));
+    QStringList out;
+    for (double level : dataLevels(w, *data).levels)
+        out << formatNumber(level * settingNumber(cl, QStringLiteral("scale"), 1),
+                            settingString(cl, QStringLiteral("format"), QStringLiteral("%.3Vg")),
+                            ctx.decimalPoint());
+    return out;
+}
+
+void drawContourKeySymbol(const Context& ctx, DisplayList& out, const Widget& w, int number,
+                          double x, double y, double width, double height) {
+    const auto pen = lineSetPen(ctx, setItems(w, QStringLiteral("Lines"), QStringLiteral("lines")),
+                                size_t(number));
+    if (!pen)
+        return;
+    QPainterPath p;
+    p.moveTo(x, y + height / 2);
+    p.lineTo(x + width, y + height / 2);
+    out.strokePath(p, *pen);
+}
+
 QString drawContour(const Context& ctx, DisplayList& out, const Widget& w, Axis& xa, Axis& ya,
                     const QRectF& posn) {
     const SettingsGroup& s = w.settings();
@@ -256,16 +301,7 @@ QString drawContour(const Context& ctx, DisplayList& out, const Widget& w, Axis&
         return QStringLiteral("contour (data need Python)");
     if (!data || data->size() == 0)
         return {};
-
-    // Veusz calculateLevels(): from numpy nanmin() and nanmax()
-    double dmin = std::numeric_limits<double>::quiet_NaN(), dmax = dmin;
-    for (const auto& row : data->rows())
-        for (double v : row)
-            if (!std::isnan(v)) {
-                dmin = std::isnan(dmin) ? v : std::min(dmin, v);
-                dmax = std::isnan(dmax) ? v : std::max(dmax, v);
-            }
-    const ContourLevels lev = contourLevels(w, dmin, dmax);
+    const ContourLevels lev = dataLevels(w, *data);
 
     // Veusz clipAxesBounds()
     xa.updateLocation(posn);

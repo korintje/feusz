@@ -9,7 +9,9 @@
 
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 
+#include <optional>
 #include <vector>
 
 namespace feusz {
@@ -29,6 +31,15 @@ struct ContourLevels {
     std::vector<double> levels, sublevels;
 };
 ContourLevels contourLevels(const Widget& contour, double dataMin, double dataMax);
+
+// Veusz Contour.getNumberKeys() and getKeyText(): with keyLevels, a key
+// entry for each level (Veusz levelsOut), as its labels format it. Empty
+// without; nullopt if the data need Python.
+std::optional<QStringList> contourKeyTexts(const Context& ctx, const Widget& contour);
+// Veusz Contour.drawKeySymbol(): the line of level `number` across the
+// middle of the box
+void drawContourKeySymbol(const Context& ctx, DisplayList& out, const Widget& contour, int number,
+                          double x, double y, double width, double height);
 
 // Draws `contour` against its axes in the bounds `posn`. Returns why Feusz
 // cannot draw it (nothing is drawn then), or an empty string.

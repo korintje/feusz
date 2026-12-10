@@ -1973,6 +1973,50 @@ private slots:
         }
     }
 
+    // Veusz Contour keyLevels: a key entry for each level, as its labels
+    // format it, with the level's line; other plotters' entries (here an
+    // image's) have no symbol (the keys were skipped)
+    void contourKeys() {
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral(
+                             "SetData2D('z', [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]], xrange=(0, 3), "
+                             "yrange=(0, 2))\n"
+                             "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                             "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                             "Add('axis', name='x', autoadd=False)\n"
+                             "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                             "Set('direction', 'vertical')\nTo('..')\n"
+                             "Add('contour', name='c', autoadd=False)\nTo('c')\n"
+                             "Set('data', 'z')\nSet('numLevels', 3)\nSet('min', 0.5)\n"
+                             "Set('max', 1.5)\nSet('keyLevels', True)\n"
+                             "Set('ContourLabels/format', '%.2f')\n"
+                             "Set('Lines/lines', [('solid', '1pt', 'red', False), "
+                             "('solid', '1pt', 'blue', False)])\nTo('..')\n"
+                             "Add('image', name='i', autoadd=False)\nTo('i')\n"
+                             "Set('data', 'z')\nSet('key', 'boxes')\nTo('..')\n"
+                             "Add('key', name='k', autoadd=False)\n"))
+                    .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        QStringList texts;
+        for (const Item& item : page.list.items())
+            if (const auto* t = std::get_if<TextItem>(&item))
+                texts << t->text;
+        for (const char* t : {"0.50", "1.00", "1.50", "boxes"})
+            QVERIFY2(texts.contains(QLatin1String(t)), t);
+        // the key's lines: short and horizontal, red, blue, red
+        QStringList keyLines;
+        for (const Item& item : page.list.items())
+            if (const auto* p = std::get_if<PathItem>(&item); p && p->stroke) {
+                const QRectF b = p->path.boundingRect();
+                if (b.height() < 1e-9 && b.width() > 0 && b.width() < 40)
+                    keyLines << p->stroke->color.name();
+            }
+        QCOMPARE(keyLines, (QStringList{QStringLiteral("#ff0000"), QStringLiteral("#0000ff"),
+                                        QStringLiteral("#ff0000")}));
+    }
+
     // Veusz MarkerFill with a Qt fill style: drawn (they were skipped),
     // the patterns as hatching within each marker, the dense ones solid
     void patternedMarkers() {
