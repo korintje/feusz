@@ -40,12 +40,15 @@ double markerAreaScale(const QString& name);
 // Veusz scalePath()
 QPainterPath scalePath(const QPainterPath& path, double scale);
 
+// fills a path with a pattern
+using PatternFill = std::function<void(DisplayList&, const QPainterPath&)>;
+
 struct MarkerStyle {
     QString name;
     double size = 3;
     std::optional<Fill> fill;
     // (instead of `fill`) fills each marker's path with a pattern
-    std::function<void(DisplayList&, const QPainterPath&)> patternFill;
+    PatternFill patternFill;
     std::optional<Stroke> stroke;
     bool equalArea = false;
 };
@@ -73,9 +76,12 @@ void plotLines(DisplayList& out, const std::vector<double>& x1, const std::vecto
 
 // Veusz plotLineArrow(): a line from (x, y) of `length` at `angle`
 // degrees (clockwise) with the arrow (Veusz ArrowCodes) `right` at its far
-// end and `left` reversed at its start, `arrowSize` large
+// end and `left` reversed at its start, `arrowSize` large; the arrows
+// filled with `fill`, or `patternFill` if given (Veusz ArrowFill, see
+// setMarkerFill())
 void plotLineArrow(DisplayList& out, double x, double y, double length, double angle,
                    double arrowSize, const QString& left, const QString& right,
-                   const std::optional<Stroke>& line, const std::optional<Fill>& fill);
+                   const std::optional<Stroke>& line, const std::optional<Fill>& fill,
+                   const PatternFill& patternFill = {});
 
 } // namespace feusz::render

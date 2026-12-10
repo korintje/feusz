@@ -119,9 +119,6 @@ public:
     void fillPath(DisplayList& out, const BrushStyle& brush, const QPainterPath& path,
                   const std::optional<Stroke>& outline = std::nullopt,
                   bool ignoreHide = false) const;
-    // Veusz Brush.makeQBrushWHide() for solid brushes; `ok` is false for
-    // patterns, which Feusz does not draw there yet
-    std::optional<Fill> solidFill(const SettingsGroup& brush, bool& ok) const;
     // A BrushExtended settings group as a BrushStyle
     BrushStyle brushStyle(const SettingsGroup& brush) const;
     // A QPen as Veusz makes it: colour, width (pt) and Veusz line style
