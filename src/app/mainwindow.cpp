@@ -1623,6 +1623,23 @@ void MainWindow::showImportDialog() {
     emit dialogShown(d);
 }
 
+bool MainWindow::offerTutorial() {
+    Preferences& prefs = Preferences::instance();
+    if (prefs.value(QStringLiteral("ask_tutorial")).toBool())
+        return false;
+    // (not again, whatever the answer)
+    prefs.setValue(QStringLiteral("ask_tutorial"), true);
+    const auto answer =
+        QMessageBox::question(this, tr("Feusz Tutorial"),
+                              tr("Feusz includes a tutorial to help get you started.\n"
+                                 "Would you like to start the tutorial now?\n"
+                                 "If not, you can access it later through the Help menu."),
+                              QMessageBox::Yes | QMessageBox::No);
+    if (answer == QMessageBox::Yes)
+        showTutorial();
+    return true;
+}
+
 TutorialDock* MainWindow::showTutorial() {
     if (!isBlank()) {
         // (Veusz: a blank window for the tutorial)
