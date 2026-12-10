@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QLocale>
 #include <QRegularExpression>
 #include <QtEndian>
@@ -395,7 +396,67 @@ struct NpyArray {
     Column values;               // numeric arrays, in C order
     std::optional<QStringList> texts; // string arrays
     QString descr;                    // the dtype, as numpy writes it ("<f8")
+    bool dates = false;               // datetime64: `values` are Veusz dates
 };
+
+// Howard Hinnant's days_from_civil(): days from 1970-01-01 to the date
+qint64 daysFromCivil(qint64 y, qint64 m, qint64 d) {
+    y -= m <= 2;
+    const qint64 era = (y >= 0 ? y : y - 399) / 400;
+    const qint64 yoe = y - era * 400;
+    const qint64 doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+    const qint64 doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+// Veusz cnvtImportNumpyArray() for datetime64 values: numpy's
+// N.array(val - offsetdate_np, dtype='timedelta64[s]').astype(float64),
+// the seconds from 2009-01-01 (rounded down), with NaT as numpy's
+// -2**63. `unit` is numpy's ("ms", "10s"); nullopt for an unknown one.
+std::optional<double> npDatetimeToVeusz(qint64 v, const QString& unit) {
+    static const QRegularExpression unitRe(
+        QStringLiteral("^(\\d*)(Y|M|W|D|h|m|s|ms|us|ns|ps|fs|as)$"));
+    const auto m = unitRe.match(unit);
+    if (!m.hasMatch())
+        return std::nullopt;
+    if (v == std::numeric_limits<qint64>::min())
+        return double(v); // NaT
+    const qint64 mult = m.captured(1).isEmpty() ? 1 : m.captured(1).toLongLong();
+    v *= mult;
+    const QString u = m.captured(2);
+    auto floorDiv = [](qint64 a, qint64 b) {
+        return a / b - ((a % b != 0) && ((a < 0) != (b < 0)));
+    };
+    const qint64 offsetMinutes = daysFromCivil(2009, 1, 1) * 1440;
+    // units of a minute or more: subtracted in minutes (numpy's common unit)
+    qint64 minutes = 0;
+    if (u == QLatin1String("Y"))
+        minutes = daysFromCivil(1970 + v, 1, 1) * 1440;
+    else if (u == QLatin1String("M"))
+        minutes = daysFromCivil(1970 + floorDiv(v, 12), v - floorDiv(v, 12) * 12 + 1, 1) * 1440;
+    else if (u == QLatin1String("W"))
+        minutes = v * 7 * 1440;
+    else if (u == QLatin1String("D"))
+        minutes = v * 1440;
+    else if (u == QLatin1String("h"))
+        minutes = v * 60;
+    else if (u == QLatin1String("m"))
+        minutes = v;
+    else {
+        static const QHash<QString, qint64> perSecond{{QStringLiteral("s"), 1},
+                                                      {QStringLiteral("ms"), 1000},
+                                                      {QStringLiteral("us"), 1000000},
+                                                      {QStringLiteral("ns"), 1000000000},
+                                                      {QStringLiteral("ps"), 1000000000000},
+                                                      {QStringLiteral("fs"), 1000000000000000},
+                                                      {QStringLiteral("as"), 1000000000000000000}};
+        const qint64 f = perSecond.value(u);
+        // (wrapping as numpy's int64 arithmetic does)
+        const qint64 off = qint64(quint64(offsetMinutes) * 60u * quint64(f));
+        return double(floorDiv(qint64(quint64(v) - quint64(off)), f));
+    }
+    return double((minutes - offsetMinutes) * 60);
+}
 
 // the value of key `key` in the header's dict, as text
 QString headerValue(const QString& header, const QString& key) {
@@ -454,8 +515,8 @@ NpyArray parseNpy(const QByteArray& bytes) {
     const bool big = m.captured(1) == QLatin1String(">");
     const QChar kind = m.captured(2)[0];
     const int size = m.captured(3).toInt();
-    if (kind == QLatin1Char('M'))
-        throw Error(QStringLiteral("Date arrays are not supported yet"));
+    if (kind == QLatin1Char('M') && size != 8)
+        throw Error(QStringLiteral("Unsupported array type"));
     const qsizetype itemBytes = kind == QLatin1Char('U') ? qsizetype(size) * 4 : size;
     const char* data = bytes.constData() + start + headerLen;
     if (itemBytes <= 0 || (bytes.size() - start - headerLen) / itemBytes < count)
@@ -552,6 +613,25 @@ NpyArray parseNpy(const QByteArray& bytes) {
     }
     if (size > 8)
         throw Error(QStringLiteral("Unsupported array type"));
+    if (kind == QLatin1Char('M')) {
+        // datetime64[unit]: int64 counts of the unit from 1970
+        const QString unit = m.captured(4).mid(1).chopped(1);
+        a.values.resize(size_t(count));
+        a.dates = true;
+        for (qsizetype i = 0; i < count; ++i) {
+            char buf[8];
+            std::memcpy(buf, data + fileIndex(i) * 8, 8);
+            if (big != (QSysInfo::ByteOrder == QSysInfo::BigEndian))
+                std::reverse(buf, buf + 8);
+            qint64 v;
+            std::memcpy(&v, buf, 8);
+            const auto d = npDatetimeToVeusz(v, unit);
+            if (!d)
+                throw Error(QStringLiteral("Unsupported array type"));
+            a.values[size_t(i)] = *d;
+        }
+        return a;
+    }
     a.values.resize(size_t(count));
     for (qsizetype i = 0; i < count; ++i)
         a.values[size_t(i)] = number(data + fileIndex(i) * size);
@@ -562,6 +642,8 @@ NpyArray parseNpy(const QByteArray& bytes) {
 std::shared_ptr<const Dataset> numpyDataset(const NpyArray& a, bool errorsin2d) {
     if (a.texts)
         return std::make_shared<DatasetText>(*a.texts);
+    if (a.dates)
+        return std::make_shared<DatasetDateTime>(a.values);
     const size_t ndim = a.shape.size();
     if (ndim == 1)
         return std::make_shared<Dataset1D>(a.values);
