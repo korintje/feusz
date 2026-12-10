@@ -2752,6 +2752,67 @@ private slots:
         QVERIFY(images[0]->target.width() > 200 && images[0]->target.height() > 50);
     }
 
+    // Veusz drawNonlinearImage(): on a log axis, resample-pixels maps the
+    // pixels to a linear bitmap (each output pixel the input pixel at its
+    // centre), cropped to the graph; resample-smooth scales one rendered
+    // at a quarter of the size
+    void nonlinearResampledImages() {
+        const QString script = QStringLiteral(
+            "SetData2D('img', [[0.0, 1.0, 2.0, 3.0]], xedge=[1.0, 10.0, 100.0, 1000.0, "
+            "10000.0], yedge=[0.0, 1.0])\n"
+            "Set('width', '10cm')\nSet('height', '5cm')\n"
+            "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+            "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+            "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+            "Set('log', True)\nSet('min', 1.0)\nSet('max', %2)\nTo('..')\n"
+            "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+            "Set('direction', 'vertical')\nSet('min', 0.0)\nSet('max', 1.0)\nTo('..')\n"
+            "Add('image', name='image1', autoadd=False)\nTo('image1')\n"
+            "Set('data', 'img')\nSet('colorMap', 'grey')\nSet('drawMode', '%1')\n");
+        auto images = [&](const QString& mode, const QString& xmax) {
+            Document doc;
+            std::vector<ImageItem> out;
+            if (!loadCommandScript(doc, script.arg(mode, xmax)).ok)
+                return out;
+            const RenderResult page = renderPage(doc, *pages(doc)[0]);
+            if (!page.skippedTypes.isEmpty())
+                return out;
+            for (const Item& item : page.list.items())
+                if (const auto* im = std::get_if<ImageItem>(&item))
+                    out.push_back(*im);
+            return out;
+        };
+        // the axis to 1000: not cropped (Veusz trimGrid() keeps the last
+        // pixel when the axis ends on its edge), four equal quarters
+        const auto pixels = images(QStringLiteral("resample-pixels"), QStringLiteral("1000.0"));
+        QCOMPARE(pixels.size(), size_t(1));
+        const QImage& im = pixels[0].image;
+        QCOMPARE(QSizeF(im.size()), pixels[0].target.size());
+        const int w = im.width(), y = im.height() / 2;
+        QVERIFY(w > 200);
+        QCOMPARE(im.pixelColor(w / 8, y), QColor(0, 0, 0));
+        QCOMPARE(im.pixelColor(3 * w / 8, y), QColor(85, 85, 85));
+        QCOMPARE(im.pixelColor(5 * w / 8, y), QColor(170, 170, 170));
+        QCOMPARE(im.pixelColor(7 * w / 8, y), QColor(255, 255, 255));
+        QCOMPARE(im.pixelColor(w / 4 - 2, y), QColor(0, 0, 0));
+        QCOMPARE(im.pixelColor(w / 4 + 2, y), QColor(85, 85, 85));
+
+        // to 100: cropped to the two pixels within the graph
+        const auto cropped = images(QStringLiteral("resample-pixels"), QStringLiteral("100.0"));
+        QCOMPARE(cropped.size(), size_t(1));
+        const QImage& ic = cropped[0].image;
+        // (the graph is 3/4 of the uncropped image, which runs a pixel past it)
+        QVERIFY(std::abs(cropped[0].target.width() - pixels[0].target.width() * 3 / 4) < 2);
+        QCOMPARE(ic.pixelColor(ic.width() / 4, y), QColor(0, 0, 0));
+        QCOMPARE(ic.pixelColor(3 * ic.width() / 4, y), QColor(85, 85, 85));
+
+        const auto smooth = images(QStringLiteral("resample-smooth"), QStringLiteral("1000.0"));
+        QCOMPARE(smooth.size(), size_t(1));
+        QCOMPARE(smooth[0].target, pixels[0].target);
+        QCOMPARE(smooth[0].image.size(), im.size());
+        QCOMPARE(smooth[0].image.pixelColor(3 * w / 8, y), QColor(85, 85, 85));
+    }
+
     // a colour bar: the colour map of the widget it names as a strip of
     // 128 steps, with an axis of its values
     void colorBars() {
