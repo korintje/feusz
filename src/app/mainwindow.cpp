@@ -761,8 +761,11 @@ void MainWindow::createActions() {
         PreferencesDialog d(this);
         if (d.exec() == QDialog::Accepted)
             applyColorScheme(); // (Veusz: on restarting)
-        if (m_pageView)
+        if (m_pageView) {
+            m_pageView->setUpdateInterval(
+                Preferences::instance().value(QStringLiteral("plot_updatepolicy")).toInt());
             m_pageView->update(); // (antialiased or not)
+        }
         setToolbarIconSize(Preferences::instance().value(QStringLiteral("toolbar_size")).toInt());
         applyUndoLimits();
     });
@@ -2461,6 +2464,21 @@ QMenu* MainWindow::createPageMenu(bool edit) {
     // Veusz actionForceUpdate(): drawn again
     menu->addAction(tr("Force update"), this, [this] { m_pageView->refresh(); });
     menu->addAction(findChild<QAction*>(QStringLiteral("ViewFullScreen")));
+    // Veusz' "Updates": how often the page is drawn again, remembered
+    // (actionSetTimeout())
+    QMenu* updates = menu->addMenu(tr("Updates"));
+    updates->setObjectName(QStringLiteral("ViewUpdates"));
+    auto* intervals = new QActionGroup(updates);
+    for (const PageView::UpdateInterval& u : PageView::updateIntervals()) {
+        QAction* a = updates->addAction(PageView::tr(u.text), this, [this, ms = u.ms] {
+            m_pageView->setUpdateInterval(ms);
+            Preferences::instance().setValue(QStringLiteral("plot_updatepolicy"), ms);
+        });
+        a->setCheckable(true);
+        a->setChecked(u.ms == m_pageView->updateInterval());
+        a->setData(u.ms);
+        intervals->addAction(a);
+    }
     menu->addSeparator();
     // Veusz actionAntialias()
     QAction* aa = menu->addAction(tr("Antialias"), this, [this](bool checked) {

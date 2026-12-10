@@ -31,6 +31,7 @@ public:
 
 private:
     QCheckBox* m_antialias;
+    QComboBox* m_interval;
     QComboBox* m_iconSize;
     QCheckBox* m_noVersionCheck;
     QButtonGroup* m_docDir;

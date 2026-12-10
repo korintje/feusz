@@ -50,11 +50,41 @@ PageView::PageView(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
         m_scrolling = true;
         QApplication::setOverrideCursor(Qt::SizeAllCursor);
     });
-    connect(doc, &Document::changed, this, [this] {
-        rebuild();
-        updateSize(); // (the page size may have changed)
-        update();
+    // Veusz slotDocModified() and checkPlotUpdate(): drawn again at once,
+    // or when the timer next fires, or not until forced
+    m_updateTimer = new QTimer(this);
+    connect(m_updateTimer, &QTimer::timeout, this, [this] {
+        if (m_stale)
+            refresh();
     });
+    connect(doc, &Document::changed, this, [this] {
+        m_stale = true;
+        if (m_updateInterval == -1)
+            refresh(); // (the page size may have changed too)
+    });
+    setUpdateInterval(Preferences::instance().value(QStringLiteral("plot_updatepolicy")).toInt());
+}
+
+const std::vector<PageView::UpdateInterval>& PageView::updateIntervals() {
+    static const std::vector<UpdateInterval> intervals = {
+        {0, QT_TR_NOOP("Disable")},       {-1, QT_TR_NOOP("On document change")},
+        {100, QT_TR_NOOP("Every 0.1s")},  {250, QT_TR_NOOP("Every 0.25s")},
+        {500, QT_TR_NOOP("Every 0.5s")},  {1000, QT_TR_NOOP("Every 1s")},
+        {2000, QT_TR_NOOP("Every 2s")},   {5000, QT_TR_NOOP("Every 5s")},
+        {10000, QT_TR_NOOP("Every 10s")},
+    };
+    return intervals;
+}
+
+void PageView::setUpdateInterval(int ms) {
+    m_updateInterval = ms;
+    if (ms <= 0) {
+        m_updateTimer->stop();
+        if (ms == -1 && m_stale)
+            refresh();
+    } else {
+        m_updateTimer->start(ms);
+    }
 }
 
 namespace {
@@ -155,10 +185,14 @@ void PageView::wheelEvent(QWheelEvent* event) {
 }
 
 void PageView::setPagePath(const QString& path) {
+    // (Veusz setPageNumber(): another page is drawn unless updates are
+    // disabled; the same one as the update policy says)
+    const bool other = path != m_pagePath;
     m_pagePath = path;
-    rebuild();
-    updateSize();
-    update();
+    if (other ? m_updateInterval != 0 : m_updateInterval == -1)
+        refresh();
+    else
+        m_stale = true;
 }
 
 void PageView::rebuild() {

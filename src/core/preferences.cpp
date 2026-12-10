@@ -49,6 +49,9 @@ const std::vector<Key>& keys() {
         {"dirname_usecwd", QMetaType::Bool, false},
         // the page view
         {"plot_antialias", QMetaType::Bool, true},
+        // how often the page is drawn again after a change, in ms (Veusz
+        // PlotWindow.updateintervals: 0 never, -1 at once)
+        {"plot_updatepolicy", QMetaType::Int, -1, 0, -1, 10000},
         // the interface's language (Veusz translation_file: a .qm file;
         // here also the code of a language Feusz has built in, such as
         // "ja"), read when Feusz starts

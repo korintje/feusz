@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include <optional>
+#include <vector>
 
 class QAbstractScrollArea;
 class QLineEdit;
@@ -39,9 +40,22 @@ public:
     void setPagePath(const QString& path);
     // drawn again from the document (Veusz actionForceUpdate())
     void refresh() {
+        m_stale = false;
         rebuild();
+        updateSize();
         update();
     }
+    // Veusz PlotWindow.updateintervals: how often the page is drawn again
+    // after the document changes, in ms: 0 never (until Force update), -1
+    // at once, else at most so often. With their menu texts.
+    struct UpdateInterval {
+        int ms;
+        const char* text;
+    };
+    static const std::vector<UpdateInterval>& updateIntervals();
+    // Veusz setTimeout(); starts as the preference plot_updatepolicy
+    void setUpdateInterval(int ms);
+    int updateInterval() const { return m_updateInterval; }
     QString pagePath() const { return m_pagePath; }
     QSize sizeHint() const override { return {640, 480}; }
 
@@ -368,6 +382,9 @@ private:
     // Veusz scrolltimer: a click selects when the button is let go, unless
     // it was held down (kScrollHoldMs), when dragging scrolls the page
     QTimer* m_scrollTimer = nullptr;
+    QTimer* m_updateTimer = nullptr; // (Veusz self.timer)
+    int m_updateInterval = -1;
+    bool m_stale = false; // the document changed since it was drawn
     bool m_clickPending = false;
     bool m_scrolling = false;
     Qt::KeyboardModifiers m_clickModifiers;

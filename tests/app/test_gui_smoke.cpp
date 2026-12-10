@@ -4821,7 +4821,7 @@ private slots:
             texts << a->text();
             if (a->text() == QLatin1String("Antialias"))
                 antialias = a;
-            if (a->menu())
+            if (a->text() == QLatin1String("Zoom"))
                 QCOMPARE(a->menu()->actions().size(), 6);
         }
         QVERIFY2(texts.contains(QStringLiteral("Zoom")), qPrintable(texts.join(u',')));
@@ -4837,6 +4837,62 @@ private slots:
                 a->trigger();
         QVERIFY(!w.findChild<PageView*>()->displayList().items().empty());
         prefs.reset(QStringLiteral("plot_antialias"));
+    }
+
+    // Veusz PlotWindow updateintervals ("Updates" in the page menu, and
+    // Preferences): the page drawn at once, every so often, or only when
+    // forced
+    void pageUpdates() {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* view = w.findChild<PageView*>();
+        QCOMPARE(view->updateInterval(), -1);
+        auto& prefs = feusz::Preferences::instance();
+        std::unique_ptr<QMenu> menu(w.createPageMenu());
+        auto* updates = menu->findChild<QMenu*>(QStringLiteral("ViewUpdates"));
+        QVERIFY(updates);
+        QCOMPARE(updates->actions().size(), 9);
+        QAction* disable = updates->actions().at(0);
+        QCOMPARE(disable->text(), QStringLiteral("Disable"));
+        QVERIFY(updates->actions().at(1)->isChecked()); // On document change
+
+        feusz::CommandInterface ci(*w.document());
+        auto items = [&] { return view->displayList().items().size(); };
+        const size_t before = items();
+        // disabled: not drawn again until forced
+        disable->trigger();
+        QCOMPARE(view->updateInterval(), 0);
+        QCOMPARE(prefs.value(QStringLiteral("plot_updatepolicy")), QVariant(0));
+        ci.To(QStringLiteral("/page1"));
+        ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r")}});
+        QTest::qWait(150);
+        QCOMPARE(items(), before);
+        view->refresh();
+        QVERIFY(items() > before);
+        const size_t withRect = items();
+        // every 0.1s: drawn again by the timer
+        updates->actions().at(2)->trigger();
+        QCOMPARE(view->updateInterval(), 100);
+        ci.Remove(QStringLiteral("/page1/r"));
+        QCOMPARE(items(), withRect);
+        QTRY_COMPARE(items(), before);
+        // on document change: at once
+        updates->actions().at(1)->trigger();
+        ci.Add(QStringLiteral("rect"), {{QStringLiteral("name"), QStringLiteral("r")}});
+        QCOMPARE(items(), withRect);
+        prefs.reset(QStringLiteral("plot_updatepolicy"));
+
+        // the preference, in the Preferences dialog
+        feusz::app::PreferencesDialog d;
+        auto* combo = d.findChild<QComboBox*>(QStringLiteral("UpdateInterval"));
+        QVERIFY(combo);
+        QCOMPARE(combo->count(), 9);
+        QCOMPARE(combo->currentData(), QVariant(-1));
+        combo->setCurrentIndex(combo->findData(500));
+        d.accept();
+        QCOMPARE(prefs.value(QStringLiteral("plot_updatepolicy")), QVariant(500));
+        prefs.reset(QStringLiteral("plot_updatepolicy"));
     }
 
     // Veusz file.export: the page shown, all pages in one PDF or a file
