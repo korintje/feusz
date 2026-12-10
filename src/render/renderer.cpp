@@ -2,6 +2,7 @@
 #include "render/renderer.h"
 
 #include "core/document.h"
+#include "core/error.h"
 #include "core/setting.h"
 #include "core/widget.h"
 #include "render/axis.h"
@@ -331,6 +332,27 @@ private:
         const Widget* l = lookupAxis(w, settingString(w.settings(), QStringLiteral("linkedaxis")));
         return l == &w ? nullptr : l;
     }
+    // Veusz Axis.computePlottedRange(): the axis named by "match"
+    // (WidgetPath.getReferredWidget(): from the axis' parent, an axis),
+    // if it is another and matches none itself
+    const Widget* matchedAxis(const Widget& w) const {
+        static const QStringList axisTypes{QStringLiteral("axis"), QStringLiteral("axis-broken"),
+                                           QStringLiteral("axis-function"),
+                                           QStringLiteral("colorbar")};
+        const QString path = settingString(w.settings(), QStringLiteral("match"));
+        if (path.isEmpty() || !axisTypes.contains(w.typeName()))
+            return nullptr;
+        const Widget* m = nullptr;
+        try {
+            m = m_ctx.document().resolveWidget(w.parent(), path);
+        } catch (const feusz::Error&) {
+            return nullptr;
+        }
+        if (!m || m == &w || !axisTypes.contains(m->typeName()) ||
+            !settingString(m->settings(), QStringLiteral("match")).isEmpty())
+            return nullptr;
+        return m;
+    }
     // Veusz _resolveLinkedAxis()
     static const Widget* resolveLinkedAxis(const Widget* axis) {
         std::set<const Widget*> seen;
@@ -559,6 +581,8 @@ private:
             it = m_axes.emplace(&w, std::make_unique<Axis>(m_ctx, w)).first;
             if (const Widget* l = linkedAxis(w))
                 it->second->setLink(axisFor(*l));
+            if (const Widget* m = matchedAxis(w))
+                it->second->setMatch(axisFor(*m));
         }
         return it->second.get();
     }

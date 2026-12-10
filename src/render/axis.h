@@ -55,11 +55,14 @@ public:
     // page)
     bool isFunction() const { return m_function; }
     void setLink(Axis* link) { m_link = link; }
+    // Veusz Axis "match": the axis whose plotted range this one takes
+    // (set by the page; not one that matches another itself)
+    void setMatch(Axis* match) { m_match = match; }
     // Veusz invertFunctionVals(): the values of t giving `vals` (nullopt if
     // there is no solution)
     std::optional<std::vector<double>> invertFunctionVals(const std::vector<double>& vals) const;
-    // What Feusz cannot draw yet (empty if it can): date and label
-    // axes, matched axes
+    // What Feusz cannot draw yet (empty if it can): some date axes, and
+    // axes matching one of those
     QString unsupported() const;
 
     // Veusz Axis.usesAutoRange(), setAutoRange()
@@ -148,6 +151,7 @@ private:
     bool m_function = false;
     bool m_linked = false;
     Axis* m_link = nullptr;
+    Axis* m_match = nullptr;
     QString m_expr;
     std::optional<double> m_mint, m_maxt;
     mutable std::optional<bool> m_functionValid;

@@ -443,7 +443,7 @@ QString Axis::unsupported() const {
         return QStringLiteral("axis (log dates)");
     if (m_dateMode && !m_dateTicksOk)
         return QStringLiteral("axis (dates out of range)");
-    if (!settingString(s, QStringLiteral("match")).isEmpty())
+    if (m_match && !m_match->unsupported().isEmpty())
         return QStringLiteral("axis (matched)");
     return {};
 }
@@ -473,6 +473,12 @@ void Axis::computePlottedRange() {
         const Vec r = function({m_link->m_range[0], m_link->m_range[1]});
         if (r.size() == 2 && std::isfinite(r[0]) && std::isfinite(r[1]))
             m_range = {r[0], r[1]};
+    }
+    // Veusz computePlottedRange(): the range of the axis matched, as it
+    // is plotted
+    if (m_match) {
+        m_match->computePlottedRange();
+        m_range = m_match->m_broken ? m_match->m_origRange : m_match->m_range;
     }
 
     if (std::abs(m_range[0] - m_range[1]) < (std::abs(m_range[0]) + std::abs(m_range[1])) * 1e-12)

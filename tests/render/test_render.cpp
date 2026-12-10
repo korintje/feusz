@@ -1960,6 +1960,41 @@ private slots:
         }
     }
 
+    // Veusz Axis "match": an axis takes the plotted range of another, in
+    // its graph or elsewhere (the path from the axis' parent)
+    void matchedAxes() {
+        Document doc;
+        QVERIFY(loadCommandScript(
+                    doc, QStringLiteral("Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                                        "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                                        "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                                        "Set('min', 100.0)\nSet('max', 600.0)\nTo('..')\n"
+                                        "Add('axis', name='x2', autoadd=False)\nTo('x2')\n"
+                                        "Set('otherPosition', 0.5)\nSet('match', 'x')\nTo('..')\n"
+                                        "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                                        "Set('direction', 'vertical')\nTo('..')\nTo('..')\n"
+                                        "Add('graph', name='graph2', autoadd=False)\nTo('graph2')\n"
+                                        "Add('axis', name='x', autoadd=False)\nTo('x')\n"
+                                        "Set('match', '../graph1/x')\nTo('..')\n"
+                                        "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                                        "Set('direction', 'vertical')\nSet('match', 'nowhere')\n"))
+                    .ok);
+        const RenderResult page = renderPage(doc, *pages(doc)[0]);
+        QCOMPARE(page.skippedTypes, QStringList{});
+        QMap<QString, int> labels;
+        for (const Item& item : page.list.items())
+            if (const auto* t = std::get_if<TextItem>(&item))
+                ++labels[t->text];
+        // the major ticks of 100 to 600 on each of the three x axes
+        for (const char* l : {"100", "200", "300", "400", "500", "600"})
+            QVERIFY2(labels.value(QLatin1String(l)) == 3,
+                     qPrintable(QStringLiteral("%1: %2")
+                                    .arg(QLatin1String(l))
+                                    .arg(labels.value(QLatin1String(l)))));
+        // an axis matching none that exists keeps its own range (0 to 1)
+        QCOMPARE(labels.value(QStringLiteral("0.2")), 2);
+    }
+
     // a broken axis: each part of its range in its own place along the
     // axis, with a gap of 0.05 of its length; plotters are drawn in each
     void brokenAxes() {
