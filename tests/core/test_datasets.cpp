@@ -707,7 +707,14 @@ private slots:
             qToLittleEndian<quint32>(v, c);
             b.append(c, 4);
         };
-        auto zip = [&](const std::vector<Member>& members) {
+        // (zip64: the sizes, offsets and counts in ZIP64 records, as
+        // Python's zipfile writes them for large files)
+        auto zip = [&](const std::vector<Member>& members, bool zip64 = false) {
+            auto u64 = [](QByteArray& b, quint64 v) {
+                char c[8];
+                qToLittleEndian<quint64>(v, c);
+                b.append(c, 8);
+            };
             QByteArray out, central;
             for (const Member& m : members) {
                 const QByteArray stored = m.deflate ? raw(m.data, 6) : m.data;
@@ -722,30 +729,57 @@ private slots:
                     u16(*b, m.deflate ? 8 : 0);
                     u32(*b, 0); // time, date
                     u32(*b, crc32(m.data));
-                    u32(*b, quint32(stored.size()));
-                    u32(*b, quint32(m.data.size()));
+                    const bool big64 = zip64 && dir;
+                    u32(*b, big64 ? 0xffffffff : quint32(stored.size()));
+                    u32(*b, big64 ? 0xffffffff : quint32(m.data.size()));
                     u16(*b, int(m.name.size()));
-                    u16(*b, 0);
+                    u16(*b, big64 ? 4 + 4 + 24 : 0);
                     if (dir) {
                         u16(*b, 0); // comment, disk, attributes
                         u16(*b, 0);
                         u16(*b, 0);
                         u32(*b, 0);
-                        u32(*b, offset);
+                        u32(*b, big64 ? 0xffffffff : offset);
                     }
                     *b += m.name;
+                    if (big64) {
+                        u16(*b, 0x5455); // another block first
+                        u16(*b, 0);
+                        u16(*b, 0x0001);
+                        u16(*b, 24);
+                        u64(*b, quint64(m.data.size()));
+                        u64(*b, quint64(stored.size()));
+                        u64(*b, offset);
+                    }
                     if (!dir)
                         *b += stored;
                 }
             }
             const quint32 at = quint32(out.size());
             out += central;
+            if (zip64) {
+                const quint64 record = quint64(out.size());
+                u32(out, 0x06064b50);
+                u64(out, 44);
+                u16(out, 45);
+                u16(out, 45);
+                u32(out, 0);
+                u32(out, 0);
+                u64(out, members.size());
+                u64(out, members.size());
+                u64(out, quint64(central.size()));
+                u64(out, at);
+                u32(out, 0x07064b50); // the locator
+                u32(out, 0);
+                u64(out, record);
+                u32(out, 1);
+            }
             u32(out, 0x06054b50);
             u32(out, 0);
-            u16(out, int(members.size()));
-            u16(out, int(members.size()));
+            u16(out, zip64 ? 0xffff : int(members.size()));
+            u16(out, zip64 ? 0xffff : int(members.size()));
             u32(out, quint32(central.size()));
-            u32(out, at);
+            u32(out, zip64 ? 0xffffffff : at);
             u16(out, 0);
             return out;
         };
@@ -767,6 +801,21 @@ private slots:
         QVERIFY(oneD(doc, QStringLiteral("x")));
         QCOMPARE(oneD(doc, QStringLiteral("x"))->data(), big);
         QCOMPARE(oneD(doc, QStringLiteral("y"))->data(), (std::vector<double>{1.5, 2.5}));
+
+        // the same as ZIP64
+        {
+            QFile f(tmp.filePath(QStringLiteral("z.npz")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(zip({{"x.npy", npy(big), true}, {"y.npy", npy({1.5, 2.5}), false}}, true));
+        }
+        Document doc64;
+        QVERIFY(loadCommandScript(doc64,
+                                  QStringLiteral("ImportFilePlugin('Numpy NPZ import', 'z.npz')\n"),
+                                  tmp.path())
+                    .ok);
+        QVERIFY(doc64.dataset(QStringLiteral("x")));
+        QCOMPARE(oneD(doc64, QStringLiteral("x"))->data(), big);
+        QCOMPARE(oneD(doc64, QStringLiteral("y"))->data(), (std::vector<double>{1.5, 2.5}));
     }
 
     // Veusz cnvtImportNumpyArray(): datetime64 arrays as date datasets,
