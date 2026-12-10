@@ -70,6 +70,84 @@ void drawBox(DisplayList& out, QRectF r, const QRectF& clip, const QColor& col) 
     }
 }
 
+// Veusz cropGridImageToBox(): the image and its pixel edges (in plotter
+// coordinates) cropped to the pixels within `posn`
+void cropGridImageToBox(QImage& image, Vec& gridx, Vec& gridy, const QRectF& posn) {
+    // trimGrid(): the index range of the grid within p1..p2
+    auto trimGrid = [](const Vec& grid, double p1, double p2) {
+        const qsizetype n = qsizetype(grid.size());
+        auto right = [](const Vec& g, double v) {
+            return qsizetype(std::upper_bound(g.begin(), g.end(), v) - g.begin());
+        };
+        auto left = [](const Vec& g, double v) {
+            return qsizetype(std::lower_bound(g.begin(), g.end(), v) - g.begin());
+        };
+        if (grid.front() < grid.back())
+            return std::pair{std::max<qsizetype>(right(grid, p1) - 1, 0),
+                             std::min(left(grid, p2), n) + 1};
+        const Vec gridr(grid.rbegin(), grid.rend());
+        return std::pair{std::max<qsizetype>(n - left(gridr, p2) - 1, 0),
+                         std::min(n - right(gridr, p1), n) + 1};
+    };
+    // trimEdge(): the outer edges trimmed to minval..maxval
+    auto trimEdge = [](Vec& grid, double minval, double maxval) {
+        if (grid.front() < grid.back()) {
+            grid.front() = std::max(grid.front(), minval);
+            grid.back() = std::min(grid.back(), maxval);
+        } else {
+            grid.front() = std::min(grid.front(), maxval);
+            grid.back() = std::max(grid.back(), minval);
+        }
+    };
+    const auto [x1, x2] = trimGrid(gridx, posn.left(), posn.right());
+    const auto [y1, y2] = trimGrid(gridy, posn.top(), posn.bottom());
+    const qsizetype nx = qsizetype(gridx.size()), ny = qsizetype(gridy.size());
+    if (x1 > 0 || y1 > 0 || x2 < nx - 1 || y2 < ny - 1) {
+        // Veusz copies image rows from len(gridy) - y2, a row above the
+        // image when y2 is len(gridy) + 1 (an image within the graph's
+        // height, cropped in x), so shifting the image a row; here the
+        // ends are those of the grid slices, as numpy's slices stop there
+        const qsizetype xe = std::min(x2, nx), ye = std::min(y2, ny);
+        image = image.copy(int(x1), int(ny - ye), int(xe - x1 - 1), int(ye - y1 - 1));
+        gridx = Vec(gridx.begin() + x1, gridx.begin() + xe);
+        gridy = Vec(gridy.begin() + y1, gridy.begin() + ye);
+        trimEdge(gridx, posn.left(), posn.right());
+        trimEdge(gridy, posn.top(), posn.bottom());
+    }
+}
+
+// Veusz qtloops resampleNonlinearImage(): the image as a bitmap of
+// x0..x1 by y0..y1, each output pixel the input pixel over its centre
+// (the indices kept within the image, which Veusz does not check)
+QImage resampleNonlinearImage(const QImage& img, int x0, int y0, int x1, int y1, const Vec& xedge,
+                              const Vec& yedge) {
+    if (x0 > x1)
+        std::swap(x0, x1);
+    if (y0 > y1)
+        std::swap(y0, y1);
+    const int xw = x1 - x0, yw = y1 - y0;
+    QImage outimg(xw, yw, img.format());
+    const int xdim = int(xedge.size()), ydim = int(yedge.size());
+    const int maxix = std::min(xdim - 2, img.width() - 1);
+    const int maxiy = std::min(ydim - 2, img.height() - 1);
+    if (maxix < 0 || maxiy < 0)
+        return outimg;
+    int iy = 0;
+    for (int oy = 0; oy < yw; ++oy) {
+        while (iy < maxiy && yedge[size_t(ydim - 2 - iy)] <= oy + y0 + 0.5)
+            ++iy;
+        auto* oscan = reinterpret_cast<QRgb*>(outimg.scanLine(oy));
+        const auto* iscan = reinterpret_cast<const QRgb*>(img.constScanLine(iy));
+        int ix = 0;
+        for (int ox = 0; ox < xw; ++ox) {
+            while (ix < maxix && xedge[size_t(ix + 1)] <= ox + x0 + 0.5)
+                ++ix;
+            oscan[ox] = iscan[ix];
+        }
+    }
+    return outimg;
+}
+
 } // namespace
 
 QImage applyColorMap(const Context& ctx, const QString& cmapName, bool invert,
@@ -195,16 +273,43 @@ QString drawImage(const Context& ctx, DisplayList& out, const Widget& image, Axi
         (!linearAxes && settingString(s, QStringLiteral("mapping"), QStringLiteral("pixels")) ==
                             QLatin1String("pixels"))) {
         // Veusz drawNonlinearImage()
-        if (drawmode != QLatin1String("default") && drawmode != QLatin1String("rectangles"))
-            return QStringLiteral("image (resampled non-linear)");
-        const Vec xe = pixelEdges(data->xAxis(), data->columnCount(),
-                                  [&](const Vec& v) { return xa.dataToPlotter(v); });
-        const Vec ye = pixelEdges(data->yAxis(), data->rowCount(),
-                                  [&](const Vec& v) { return ya.dataToPlotter(v); });
+        Vec xe = pixelEdges(data->xAxis(), data->columnCount(),
+                            [&](const Vec& v) { return xa.dataToPlotter(v); });
+        Vec ye = pixelEdges(data->yAxis(), data->rowCount(),
+                            [&](const Vec& v) { return ya.dataToPlotter(v); });
         const int w = img.width(), h = img.height();
         if (int(xe.size()) != w + 1 || int(ye.size()) != h + 1)
             return {}; // (Veusz raises an error)
         out.beginClip(clipPath);
+        if (drawmode == QLatin1String("resample-pixels") ||
+            drawmode == QLatin1String("resample-smooth")) {
+            // map the image to a linear bitmap, cropped to the graph
+            cropGridImageToBox(img, xe, ye, posn);
+            const int x0 = int(std::min(xe.front(), xe.back()));
+            const int x1 = int(std::max(xe.front(), xe.back()));
+            const int y0 = int(std::min(ye.front(), ye.back()));
+            const int y1 = int(std::max(ye.front(), ye.back()));
+            QImage flat;
+            if (drawmode == QLatin1String("resample-pixels")) {
+                flat = resampleNonlinearImage(img, x0, y0, x1, y1, xe, ye);
+            } else {
+                // rendered smaller and scaled up to smooth
+                constexpr int sc = 4;
+                auto floorDiv = [](int a) { return a / sc - (a % sc != 0 && a < 0); };
+                Vec xs = xe, ys = ye;
+                for (double& v : xs)
+                    v /= sc;
+                for (double& v : ys)
+                    v /= sc;
+                flat =
+                    resampleNonlinearImage(img, floorDiv(x0), floorDiv(y0), floorDiv(x1),
+                                           floorDiv(y1), xs, ys)
+                        .scaled(x1 - x0, y1 - y0, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            }
+            out.drawImage(flat, QRectF(x0, y0, x1 - x0, y1 - y0), false);
+            out.endClip();
+            return {};
+        }
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 const size_t i = size_t(x), j = size_t(y);
