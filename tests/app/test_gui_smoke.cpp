@@ -3034,6 +3034,26 @@ private slots:
         t2->window()->close();
     }
 
+    // Veusz askTutorial(): offered once (on the first start), whatever
+    // the answer
+    void tutorialOffer() {
+        auto& prefs = feusz::Preferences::instance();
+        prefs.setValue(QStringLiteral("ask_tutorial"), false);
+        MainWindow w;
+        answerNextBox(QMessageBox::Yes);
+        QVERIFY(w.offerTutorial());
+        QVERIFY(w.findChild<TutorialDock*>());
+        QVERIFY(prefs.value(QStringLiteral("ask_tutorial")).toBool());
+        QVERIFY(!w.offerTutorial()); // (not asked again)
+
+        prefs.setValue(QStringLiteral("ask_tutorial"), false);
+        MainWindow no;
+        answerNextBox(QMessageBox::No);
+        QVERIFY(no.offerTutorial());
+        QVERIFY(!no.findChild<TutorialDock*>());
+        QVERIFY(prefs.value(QStringLiteral("ask_tutorial")).toBool());
+    }
+
     // Veusz's graph tools: clicking a graph zooms, recentres or resets the
     // ranges of its axes; a rectangle drawn zooms into it
     void graphTools() {

@@ -85,6 +85,8 @@ const std::vector<Key>& keys() {
         {"vercheck_disabled", QMetaType::Bool, false},
         {"vercheck_last_done", QMetaType::QString, QString()},
         {"vercheck_latest", QMetaType::QString, QString()},
+        // whether the tutorial has been offered (Veusz ask_tutorial)
+        {"ask_tutorial", QMetaType::Bool, false},
         // how the data navigator groups datasets (Veusz navtree_grouping:
         // none, filename, type, size or tags)
         {"navtree_grouping", QMetaType::QString, QStringLiteral("filename")},

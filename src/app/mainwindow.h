@@ -167,6 +167,9 @@ public:
     // Veusz slotHelpTutorial(): the tutorial, in this window if it has no
     // document yet, else in a new one; returns its dock
     TutorialDock* showTutorial();
+    // Veusz askTutorial() on the first start: the tutorial offered, once
+    // (the ask_tutorial preference); returns whether it was offered
+    bool offerTutorial();
 
 signals:
     // the paths of the widgets selected in the tree (the current first)

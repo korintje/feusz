@@ -182,6 +182,9 @@ int main(int argc, char** argv) {
             for (const QString& p : problems)
                 QMessageBox::critical(&w, QStringLiteral("Error starting - Feusz"), p);
         });
+    // Veusz CreateWindow(): the tutorial offered on the first start
+    if (!testMode)
+        QTimer::singleShot(0, &w, [&w] { w.offerTutorial(); });
     // (in the background: the window does not wait for it)
     if (!testMode)
         w.startUpdateCheck();
