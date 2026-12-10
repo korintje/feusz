@@ -25,7 +25,7 @@ class Context;
 
 // numpy.histogram(a, bins, range, weights) for float data: `bins` is a
 // number of bins, a numpy estimator name ("auto", "fd", "doane", "scott",
-// "rice", "sturges", "sqrt"; not "stone") or the edges. Returns the
+// "rice", "sturges", "sqrt", "stone") or the edges. Returns the
 // counts (weighted) and the edges; nullopt where numpy raises or Feusz
 // does not compute it.
 struct Histogram {

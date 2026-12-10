@@ -1795,7 +1795,20 @@ private slots:
         QCOMPARE(counts(0, QStringLiteral("scott")), (V{9, 5}));
         QCOMPARE(counts(0, QStringLiteral("doane")), (V{4, 3, 2, 1, 1, 3}));
         QCOMPARE(counts(0, QStringLiteral("auto")), (V{4, 5, 1, 1, 3}));
-        QVERIFY(!numpyHistogram(a, std::nullopt, 0, QStringLiteral("stone"), std::nullopt, 0, 8));
+        QCOMPARE(counts(0, QStringLiteral("stone")), (V{9, 5}));
+        // stone: the number of bins of least estimated risk (numpy 2.5)
+        std::vector<double> b;
+        for (int i = 0; i < 150; ++i)
+            b.push_back(std::pow(std::fmod(i * 0.618034, 1.0), 2) * 10);
+        const double bmax = *std::max_element(b.begin(), b.end());
+        const auto stone =
+            numpyHistogram(b, std::nullopt, 0, QStringLiteral("stone"), std::nullopt, 0.0, bmax);
+        QVERIFY(stone);
+        QCOMPARE(stone->counts, (V{38, 14, 11, 10, 8, 8, 8, 6, 6, 6, 5, 5, 6, 5, 5, 4, 5}));
+        const auto ranged =
+            numpyHistogram(b, std::nullopt, 0, QStringLiteral("stone"), std::nullopt, 1.0, 8.0);
+        QVERIFY(ranged);
+        QCOMPARE(ranged->counts, (V{39, 26, 22}));
 
         // given edges, weighted
         V weights;
