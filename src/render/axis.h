@@ -36,7 +36,10 @@ public:
     const Widget& widget() const { return m_w; }
     bool hidden() const;
     bool horizontal() const { return m_horizontal; }
+    // the log setting (Veusz settings.log: ranges, sampling)
     bool log() const { return m_log; }
+    // Veusz plottedLog(): plotted on a log scale (not date axes)
+    bool plottedLog() const { return m_log && !m_dateMode; }
     // (a colour bar's scale sets it: Veusz setSilent())
     void setLog(bool log) { m_log = log; }
     // Veusz isLinear(): not log, not a function axis

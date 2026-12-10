@@ -82,7 +82,7 @@ bool axisInverse(const Axis& a, double p0, double p1, AxisInverse& inv) {
     if (a.isFunction() || a.isBroken() || !a.unsupported().isEmpty() || p0 == p1)
         return false;
     const std::vector<double> v = a.plotterToData({p0, p1});
-    inv = {a.log(), p0, p1, v[0], v[1]};
+    inv = {a.plottedLog(), p0, p1, v[0], v[1]};
     return std::isfinite(v[0]) && std::isfinite(v[1]) && v[0] != v[1] &&
            (!inv.log || (v[0] > 0 && v[1] > 0));
 }

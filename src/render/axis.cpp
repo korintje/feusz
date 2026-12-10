@@ -437,8 +437,6 @@ QString Axis::unsupported() const {
     if (mode != QLatin1String("numeric") && mode != QLatin1String("labels") &&
         mode != QLatin1String("datetime"))
         return QStringLiteral("axis (%1 mode)").arg(mode);
-    if (m_dateMode && m_log)
-        return QStringLiteral("axis (log dates)");
     if (m_dateMode && !m_dateTicksOk)
         return QStringLiteral("axis (dates out of range)");
     if (m_match && !m_match->unsupported().isEmpty())
@@ -751,7 +749,7 @@ void Axis::updateLocation(const QRectF& b, std::optional<double> otherPosition) 
 
 double Axis::toPlotterIn(double v, double r0, double r1, double p1, double p2) const {
     double frac;
-    if (m_log) {
+    if (plottedLog()) {
         const double l1 = std::log(r0), l2 = std::log(r1);
         frac = (std::log(std::clamp(v, 1e-99, 1e99)) - l1) / (l2 - l1);
     } else {
@@ -762,7 +760,7 @@ double Axis::toPlotterIn(double v, double r0, double r1, double p1, double p2) c
 
 double Axis::toGraphIn(double c, double r0, double r1, double p1, double p2) const {
     const double frac = (c - p1) / (p2 - p1);
-    return m_log ? r0 * std::pow(r1 / r0, frac) : r0 + frac * (r1 - r0);
+    return plottedLog() ? r0 * std::pow(r1 / r0, frac) : r0 + frac * (r1 - r0);
 }
 
 // Python bisect_left()
@@ -992,9 +990,10 @@ std::optional<AxisBox> Axis::controlBox(const QRectF& bounds) {
     b.axispos = b.axisorig = m_perp;
     // graph values (not data: Veusz plotterToGraphCoords())
     const double p0 = toPlotter(m_range[0]), p1 = toPlotter(m_range[1]);
-    b.inverse = {m_log, p0, p1, m_range[0], m_range[1]};
+    b.inverse = {plottedLog(), p0, p1, m_range[0], m_range[1]};
     b.zoomable = !m_function && !m_broken && !m_haveTable && std::isfinite(p0) &&
-                 std::isfinite(p1) && p0 != p1 && (!m_log || (m_range[0] > 0 && m_range[1] > 0));
+                 std::isfinite(p1) && p0 != p1 &&
+                 (!plottedLog() || (m_range[0] > 0 && m_range[1] > 0));
     if (!m_broken)
         for (double v : m_major)
             if (const double c = toPlotter(v);
