@@ -431,8 +431,6 @@ QString Axis::unsupported() const {
         m_w.typeName() != QLatin1String("axis-function") &&
         m_w.typeName() != QLatin1String("axis-broken"))
         return m_w.typeName();
-    if (m_broken && m_dateMode)
-        return QStringLiteral("axis-broken (dates)");
     if (m_function && !expressionEvaluator())
         return QStringLiteral("axis-function (needs Python)");
     const QString mode = settingString(s, QStringLiteral("mode"), QStringLiteral("numeric"));
@@ -548,15 +546,19 @@ void Axis::computeBreaks() {
         m_breakStarts.push_back(list[i * 2]);
         m_breakStops.push_back(list[i * 2 + 1]);
     }
+    // (dates: ticks for every part, or the axis is not drawn)
+    bool datesOk = m_dateTicksOk;
     for (size_t i = 0; i < num; ++i) {
         m_range = {m_breakStarts[i], m_breakStops[i]};
         const bool reverse = m_range[0] > m_range[1];
         if (reverse)
             std::swap(m_range[0], m_range[1]);
         computeTicks(false);
+        datesOk = datesOk && m_dateTicksOk;
         m_breakMajor.push_back(m_major);
         m_breakMinor.push_back(m_minor);
     }
+    m_dateTicksOk = datesOk;
     m_range = m_origRange;
 }
 
@@ -617,8 +619,8 @@ void Axis::computeTicks(bool allowAuto) {
         t.maxval = m_range[1];
         t.numticks = int(settingNumber(major, QStringLiteral("number"), 6));
         t.numminorticks = int(settingNumber(minor, QStringLiteral("number"), 20));
-        t.extendmin = nexttick && m_minAuto;
-        t.extendmax = nexttick && m_maxAuto;
+        t.extendmin = nexttick && m_minAuto && allowAuto;
+        t.extendmax = nexttick && m_maxAuto && allowAuto;
         m_dateTicksOk = t.compute();
         if (m_dateTicksOk) {
             m_range = {t.minval, t.maxval};

@@ -2170,6 +2170,40 @@ private slots:
         std::sort(xs.begin(), xs.end());
         QVERIFY(std::abs(xs[0] - 0.2375 * w) < 1e-6);
         QVERIFY(std::abs(xs[1] - 0.7625 * w) < 1e-6);
+
+        // dates (Veusz AxisBroken: date ticks for each part, not
+        // extended): 2010 to 2011 broken from April to October
+        Document dates;
+        QVERIFY(
+            loadCommandScript(
+                dates, QStringLiteral(
+                           "Set('width', '10cm')\nSet('height', '5cm')\n"
+                           "Add('page', name='page1', autoadd=False)\nTo('page1')\n"
+                           "Add('graph', name='graph1', autoadd=False)\nTo('graph1')\n"
+                           "Add('axis-broken', name='x', autoadd=False)\nTo('x')\n"
+                           "Set('mode', 'datetime')\nSet('min', 31536000.0)\n"
+                           "Set('max', 63072000.0)\nSet('breakPoints', [39312000.0, 55123200.0])\n"
+                           "To('..')\n"
+                           "Add('axis', name='y', autoadd=False)\nTo('y')\n"
+                           "Set('direction', 'vertical')\nTo('..')\n"))
+                .ok);
+        const RenderResult page2 = renderPage(dates, *pages(dates)[0]);
+        QCOMPARE(page2.skippedTypes, QStringList{});
+        QStringList labels;
+        for (const Item& item : page2.list.items())
+            if (const auto* t = std::get_if<TextItem>(&item))
+                labels << t->text;
+        // dates in both parts, none in the gap (labels that would
+        // overlap are left out, so not every tick is labelled)
+        int first = 0, second = 0;
+        for (const QString& l : labels) {
+            const QDate d = QDate::fromString(l, Qt::ISODate);
+            if (!d.isValid())
+                continue;
+            QVERIFY2(d < QDate(2010, 4, 1) || d > QDate(2010, 10, 1), qPrintable(l));
+            (d < QDate(2010, 4, 1) ? first : second)++;
+        }
+        QVERIFY2(first > 0 && second > 0, qPrintable(labels.join(QLatin1Char(' '))));
     }
 
     // polar and ternary graphs: points at their radius and angle, or
