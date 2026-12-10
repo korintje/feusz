@@ -22,6 +22,7 @@ add_library(feusz_core STATIC
     preferences.h preferences.cpp
     clipboard.h clipboard.cpp
     importplugins.h importplugins.cpp
+    inflate.h inflate.cpp
     arrayimport.h arrayimport.cpp
     readfits.h readfits.cpp
     readhdf5.h readhdf5.cpp

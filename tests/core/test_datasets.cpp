@@ -12,13 +12,14 @@
 #include "core/document.h"
 #include "core/error.h"
 #include "core/importplugins.h"
+#include "core/inflate.h"
 #include "core/linkedfile.h"
 #include "core/operations.h"
 #include "core/pastedata.h"
 #include "core/pyrepr.h"
 #include "core/readfits.h"
-#include "core/reload.h"
 #include "core/readhdf5.h"
+#include "core/reload.h"
 #include "core/simpleread.h"
 #include "core/vszreader.h"
 #include "core/vszwriter.h"
@@ -649,6 +650,125 @@ private slots:
     }
 
     // Veusz' bundled import plugins, read natively (importplugins.h)
+    // RFC 1951 streams as zlib writes them (qCompress(): a 4-byte size,
+    // the zlib header, the stream, the Adler-32): stored, fixed and
+    // dynamic Huffman blocks, and NPZ files of deflated members
+    // (numpy.savez_compressed())
+    void compressedNpz() {
+        auto raw = [](const QByteArray& data, int level) {
+            const QByteArray z = qCompress(data, level);
+            return z.mid(6, z.size() - 10);
+        };
+        QByteArray text;
+        for (int i = 0; i < 2000; ++i)
+            text += QByteArray::number(i * i % 977) + (i % 7 ? ' ' : '\n');
+        for (int level : {0, 1, 9}) {
+            QCOMPARE(inflateRaw(raw(text, level), text.size()), text);
+            QCOMPARE(inflateRaw(raw("ab", level), 2), QByteArray("ab"));
+        }
+        QCOMPARE(crc32("123456789"), std::uint32_t(0xcbf43926));
+        // too large, cut short, not valid
+        QVERIFY_THROWS_EXCEPTION(Error, inflateRaw(raw(text, 9), text.size() - 1));
+        QVERIFY_THROWS_EXCEPTION(Error, inflateRaw(raw(text, 9).chopped(20), text.size()));
+        QVERIFY_THROWS_EXCEPTION(Error, inflateRaw(QByteArray("\xff\xff\xff", 3), 100));
+
+        // an NPZ file: a ZIP of NPY files, one deflated
+        auto npy = [](const std::vector<double>& v) {
+            QByteArray header = QStringLiteral("{'descr': '<f8', 'fortran_order': False, "
+                                               "'shape': (%1,), }")
+                                    .arg(v.size())
+                                    .toLatin1();
+            while ((10 + header.size() + 1) % 64)
+                header += ' ';
+            header += '\n';
+            QByteArray out("\x93NUMPY\x01\x00", 8);
+            char len[2];
+            qToLittleEndian<quint16>(quint16(header.size()), len);
+            out.append(len, 2);
+            out += header;
+            for (double x : v) {
+                char b[8];
+                qToLittleEndian<double>(x, b);
+                out.append(b, 8);
+            }
+            return out;
+        };
+        struct Member {
+            QByteArray name, data;
+            bool deflate;
+        };
+        auto u16 = [](QByteArray& b, int v) {
+            char c[2];
+            qToLittleEndian<quint16>(quint16(v), c);
+            b.append(c, 2);
+        };
+        auto u32 = [](QByteArray& b, quint32 v) {
+            char c[4];
+            qToLittleEndian<quint32>(v, c);
+            b.append(c, 4);
+        };
+        auto zip = [&](const std::vector<Member>& members) {
+            QByteArray out, central;
+            for (const Member& m : members) {
+                const QByteArray stored = m.deflate ? raw(m.data, 6) : m.data;
+                const quint32 offset = quint32(out.size());
+                for (QByteArray* b : {&out, &central}) {
+                    const bool dir = b == &central;
+                    u32(*b, dir ? 0x02014b50 : 0x04034b50);
+                    if (dir)
+                        u16(*b, 20); // made by
+                    u16(*b, 20);
+                    u16(*b, 0);
+                    u16(*b, m.deflate ? 8 : 0);
+                    u32(*b, 0); // time, date
+                    u32(*b, crc32(m.data));
+                    u32(*b, quint32(stored.size()));
+                    u32(*b, quint32(m.data.size()));
+                    u16(*b, int(m.name.size()));
+                    u16(*b, 0);
+                    if (dir) {
+                        u16(*b, 0); // comment, disk, attributes
+                        u16(*b, 0);
+                        u16(*b, 0);
+                        u32(*b, 0);
+                        u32(*b, offset);
+                    }
+                    *b += m.name;
+                    if (!dir)
+                        *b += stored;
+                }
+            }
+            const quint32 at = quint32(out.size());
+            out += central;
+            u32(out, 0x06054b50);
+            u32(out, 0);
+            u16(out, int(members.size()));
+            u16(out, int(members.size()));
+            u32(out, quint32(central.size()));
+            u32(out, at);
+            u16(out, 0);
+            return out;
+        };
+        std::vector<double> big;
+        for (int i = 0; i < 500; ++i)
+            big.push_back(std::sin(i * 0.1));
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        {
+            QFile f(tmp.filePath(QStringLiteral("c.npz")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(zip({{"x.npy", npy(big), true}, {"y.npy", npy({1.5, 2.5}), false}}));
+        }
+        Document doc;
+        QVERIFY(loadCommandScript(doc,
+                                  QStringLiteral("ImportFilePlugin('Numpy NPZ import', 'c.npz')\n"),
+                                  tmp.path())
+                    .ok);
+        QVERIFY(oneD(doc, QStringLiteral("x")));
+        QCOMPARE(oneD(doc, QStringLiteral("x"))->data(), big);
+        QCOMPARE(oneD(doc, QStringLiteral("y"))->data(), (std::vector<double>{1.5, 2.5}));
+    }
+
     void importPlugins() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

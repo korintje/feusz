@@ -2,6 +2,7 @@
 #include "core/importplugins.h"
 
 #include "core/error.h"
+#include "core/inflate.h"
 #include "core/linkedfile.h"
 #include "core/pyrepr.h"
 
@@ -586,7 +587,7 @@ std::shared_ptr<const Dataset> numpyDataset(const NpyArray& a, bool errorsin2d) 
     return std::make_shared<DatasetND>(a.shape, a.values);
 }
 
-// the stored (uncompressed) members of a ZIP file
+// the members of a ZIP file (stored or deflated)
 std::map<QString, QByteArray> zipMembers(const QByteArray& zip) {
     auto u16 = [&](qsizetype at) {
         if (at < 0 || at + 2 > zip.size())
@@ -614,6 +615,7 @@ std::map<QString, QByteArray> zipMembers(const QByteArray& zip) {
         if (u32(at) != 0x02014b50)
             throw Error(QStringLiteral("File is not in NPZ format"));
         const qsizetype method = u16(at + 10);
+        const quint32 crc = quint32(u32(at + 16));
         const qsizetype csize = u32(at + 20), usize = u32(at + 24);
         const qsizetype nameLen = u16(at + 28), extraLen = u16(at + 30),
                         commentLen = u16(at + 32);
@@ -622,14 +624,20 @@ std::map<QString, QByteArray> zipMembers(const QByteArray& zip) {
         at += 46 + nameLen + extraLen + commentLen;
         if (csize == 0xffffffff || usize == 0xffffffff || local == 0xffffffff)
             throw Error(QStringLiteral("Large (ZIP64) NPZ files are not supported yet"));
-        if (method != 0)
-            throw Error(QStringLiteral("Compressed NPZ files are not supported yet"));
+        // stored, or deflated (numpy.savez_compressed())
+        if (method != 0 && method != 8)
+            throw Error(QStringLiteral("NPZ files compressed this way are not supported"));
         if (u32(local) != 0x04034b50)
             throw Error(QStringLiteral("File is not in NPZ format"));
         const qsizetype dataAt = local + 30 + u16(local + 26) + u16(local + 28);
-        if (dataAt + usize > zip.size())
+        if (dataAt + csize > zip.size())
             throw Error(QStringLiteral("File is not in NPZ format"));
-        out[name] = zip.mid(dataAt, usize);
+        QByteArray data = zip.mid(dataAt, csize);
+        if (method == 8)
+            data = inflateRaw(data, usize);
+        if (data.size() != usize || crc32(data) != crc)
+            throw Error(QStringLiteral("File is not in NPZ format"));
+        out[name] = data;
     }
     return out;
 }
