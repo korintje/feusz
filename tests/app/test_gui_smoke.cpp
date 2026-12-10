@@ -49,6 +49,7 @@
 #include "shortcutsdialog.h"
 #include "stylesheetdialog.h"
 #include "textformat.h"
+#include "tutorial.h"
 #include "uicolors.h"
 #include "updatecheck.h"
 #include "widgettreemodel.h"
@@ -130,6 +131,7 @@ using feusz::app::ImportDialog;
 using feusz::app::MainWindow;
 using feusz::app::PageView;
 using feusz::app::PropertyEditor;
+using feusz::app::TutorialDock;
 
 // Presses `button` in the next message box shown (waiting for it)
 static void answerNextBox(QMessageBox::StandardButton button) {
@@ -2904,6 +2906,132 @@ private slots:
             QVERIFY(menu && !menu->isEnabled() && menu->actions().isEmpty());
         }
         qunsetenv("FEUSZ_EXAMPLES_DIR");
+    }
+
+    // Veusz' tutorial (Help > Tutorial): worked through as the user would,
+    // each step going on once what it asks is done
+    void tutorial() {
+        qputenv("FEUSZ_EXAMPLES_DIR", QByteArray(FEUSZ_GOLDEN_DIR));
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        TutorialDock* t = w.showTutorial();
+        QVERIFY(t);
+        QCOMPARE(w.showTutorial(), t); // (one at a time)
+        QCOMPARE(t->step(), 0);
+        auto next = [&] {
+            QVERIFY(t->nextButton()->isEnabled());
+            t->nextButton()->click();
+        };
+        auto action = [&](const char* name) { return w.findChild<QAction*>(QLatin1String(name)); };
+        auto insert = [&](const char* type) {
+            for (QAction* a : w.findChild<QToolBar*>(QStringLiteral("InsertToolbar"))->actions())
+                if (a->data().toString() == QLatin1String(type))
+                    a->trigger();
+        };
+        feusz::CommandInterface ci(*w.document());
+        auto waitFor = [&](int step) { QTRY_COMPARE(t->step(), step); };
+
+        next();
+        next();
+        next();
+        QCOMPARE(t->step(), 3);
+        QCOMPARE(t->flashing(), w.findChild<QWidget*>(QStringLiteral("EditingDock")));
+        next();
+        // waits for the x axis to be selected
+        QVERIFY(!t->nextButton()->isEnabled());
+        w.selectWidget(QStringLiteral("/page1/graph1/x"), QStringLiteral("new"));
+        waitFor(5);
+        ci.Set(QStringLiteral("/page1/graph1/x/label"), QStringLiteral("Time"));
+        waitFor(6);
+        next();
+        next();
+        QCOMPARE(t->step(), 8);
+        QVERIFY(t->flashing());
+        w.selectWidget(QStringLiteral("/page1/graph1"), QStringLiteral("new"));
+        insert("function");
+        waitFor(9);
+        ci.Set(QStringLiteral("/page1/graph1/function1/function"), QStringLiteral("x**2"));
+        waitFor(10);
+        next();
+        // the Line tab of the formatting
+        auto* tabs = w.findChild<feusz::app::FormattingTabs*>();
+        QVERIFY(t->flashing() && t->flashing()->parentWidget() == tabs->tabBar());
+        tabs->setCurrentIndex(int(tabs->groups().indexOf(QStringLiteral("Line"))));
+        waitFor(12);
+        ci.Set(QStringLiteral("/page1/graph1/function1/Line/color"), QStringLiteral("red"));
+        waitFor(13);
+        next();
+        // the import dialog, given the example's data
+        action("DataImport")->trigger();
+        waitFor(15);
+        auto* import = w.findChild<ImportDialog*>();
+        QVERIFY(import);
+        QVERIFY(import->fileName().endsWith(QLatin1String("tutorialdata.csv")));
+        next();
+        import->doImport();
+        waitFor(17);
+        QVERIFY(w.document()->dataset(QStringLiteral("alpha")));
+        import->close();
+        waitFor(18);
+        next();
+        w.selectWidget(QStringLiteral("/page1/graph1"), QStringLiteral("new"));
+        insert("xy");
+        waitFor(20);
+        ci.Set(QStringLiteral("/page1/graph1/xy1/xData"), QStringLiteral("alpha"));
+        waitFor(21);
+        ci.Set(QStringLiteral("/page1/graph1/xy1/yData"), QStringLiteral("beta"));
+        waitFor(22);
+        ci.Set(QStringLiteral("/page1/graph1/xy1/PlotLine/hide"), true);
+        waitFor(23);
+        ci.Set(QStringLiteral("/page1/graph1/xy1/MarkerFill/color"), QStringLiteral("blue"));
+        waitFor(24);
+        w.selectWidget(QStringLiteral("/page1/graph1"), QStringLiteral("new"));
+        insert("xy");
+        waitFor(25);
+        ci.Set(QStringLiteral("/page1/graph1/xy2/xData"), QStringLiteral("alpha"));
+        waitFor(26);
+        ci.Set(QStringLiteral("/page1/graph1/xy2/yData"), QStringLiteral("gamma"));
+        waitFor(27);
+        ci.Set(QStringLiteral("/page1/graph1/xy2/FillBelow/hide"), false);
+        waitFor(28);
+        next();
+        next();
+        // cut, a grid, pasted twice, in one column
+        w.selectWidget(QStringLiteral("/page1/graph1"), QStringLiteral("new"));
+        waitFor(31);
+        action("EditCut")->trigger();
+        waitFor(32);
+        w.selectWidget(QStringLiteral("/page1"), QStringLiteral("new"));
+        insert("grid");
+        waitFor(33);
+        w.selectWidget(QStringLiteral("/page1/grid1"), QStringLiteral("new"));
+        action("EditPaste")->trigger();
+        waitFor(34);
+        w.selectWidget(QStringLiteral("/page1/grid1"), QStringLiteral("new"));
+        action("EditPaste")->trigger();
+        waitFor(35);
+        ci.Set(QStringLiteral("/page1/grid1/columns"), 1);
+        waitFor(36);
+        next();
+        QCOMPARE(t->step(), TutorialDock::stepCount() - 1);
+        QVERIFY(!t->nextButton()->isEnabled());
+        auto* close = t->findChild<QPushButton*>(QStringLiteral("TutorialClose"));
+        QVERIFY(close && close->isVisible());
+        QPointer<TutorialDock> guard(t);
+        close->click();
+        QTRY_VERIFY(!guard);
+        qunsetenv("FEUSZ_EXAMPLES_DIR");
+
+        // from a window with a document: in a new window
+        MainWindow other;
+        feusz::CommandInterface(*other.document())
+            .Set(QStringLiteral("/page1/graph1/x/label"), QStringLiteral("changed"));
+        QVERIFY(!other.isBlank());
+        TutorialDock* t2 = other.showTutorial();
+        QVERIFY(t2 && t2->window() != &other);
+        t2->window()->close();
     }
 
     // Veusz's graph tools: clicking a graph zooms, recentres or resets the
