@@ -1677,6 +1677,9 @@ FormattingTabs::FormattingTabs(Document* doc, QWidget* parent) : QTabWidget(pare
     setObjectName(QStringLiteral("FormattingTabs"));
     setUsesScrollButtons(true);
     setDocumentMode(true);
+    // (no line under the tabs: in document mode the tab bar draws its base
+    // as a dark rule across the tabs)
+    tabBar()->setDrawBase(false);
     // Veusz slotCurrentChanged(): a tab's editor made when it is shown
     connect(this, &QTabWidget::currentChanged, this, &FormattingTabs::loadTab);
     connect(doc, &Document::changed, this, &FormattingTabs::updateIcons);

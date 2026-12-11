@@ -26,6 +26,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -41,6 +42,7 @@
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStyleOption>
@@ -48,10 +50,12 @@
 #include <QTabBar>
 #include <QTableView>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <functional>
 #include <tuple>
@@ -185,6 +189,19 @@ protected:
                datasetEditable(*it->second.dataset);
     }
     virtual void refresh() {}
+    // Feusz (dataset_editor.md §6.1): the dataset of column `section`
+    // (with "ƒ " if it is read only) and its type, over its columns
+    QVariant bandData(int section, Qt::Orientation orientation, int role) const {
+        if (orientation != Qt::Horizontal || section < 0 || section >= columnCount())
+            return {};
+        const QString name = source(createIndex(0, section)).name;
+        const auto ds = stored(name);
+        if (!ds)
+            return {};
+        return role == DatasetHeaderRole ? QVariant(derivedMark(name) + name)
+                                         : QVariant(DataBrowser::typeName(*ds));
+    }
+    static bool bandRole(int role) { return role == DatasetHeaderRole || role == DatasetTypeRole; }
     // Feusz (dataset_editor.md §6.1): "ƒ " before a read-only column
     QString derivedMark(const QString& name) const {
         const auto ds = stored(name);
@@ -268,7 +285,11 @@ public:
     }
     Source source(const QModelIndex& index) const override { return {m_name, index.column()}; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+        if (bandRole(role))
+            return bandData(section, orientation, role);
         const auto ds = values(m_name);
+        if (ds && orientation == Qt::Horizontal && role == ColumnHeaderRole)
+            return columnLabel(*ds, section);
         if (!ds || role != Qt::DisplayRole)
             return {};
         if (orientation == Qt::Horizontal)
@@ -357,6 +378,8 @@ public:
         return ds && index.row() >= ds->size() && index.row() < m_rows - 1;
     }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+        if (role == DatasetTypeRole)
+            return bandData(section, orientation, role);
         if (orientation == Qt::Horizontal && role == Qt::ToolTipRole && section >= 0 &&
             section < int(m_columns.size()))
             return m_columns[size_t(section)].name; // (Veusz #430: the whole name)
@@ -492,6 +515,10 @@ public:
     }
     Source source(const QModelIndex&) const override { return {m_name, -1}; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+        if (bandRole(role))
+            return bandData(section, orientation, role);
+        if (role == ColumnHeaderRole)
+            role = Qt::DisplayRole;
         const bool x = orientation == Qt::Horizontal;
         const std::vector<double>& cent = x ? m_xcent : m_ycent;
         const std::vector<double>& edge = x ? m_xedge : m_yedge;
@@ -588,7 +615,11 @@ public:
     }
     Source source(const QModelIndex&) const override { return {m_name, -1}; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+        if (bandRole(role))
+            return bandData(section, orientation, role);
         const auto d = array();
+        if (role == ColumnHeaderRole && d && orientation == Qt::Horizontal)
+            return tr("Value");
         if (role != Qt::DisplayRole || !d)
             return {};
         if (orientation == Qt::Horizontal)
@@ -615,26 +646,102 @@ private:
 // Feusz (dataset_editor.md §6.2): the editor's table, moving as
 // spreadsheets do: Enter goes down (Shift+Enter up), also after typing
 // Feusz (dataset_editor.md §6.1): the header in two levels, each
-// dataset's name above its columns, what each column is below
+// dataset's name and type above its columns, what each column is below;
+// the name or type double-clicked to change it, and a "+" after the last
+// column for new datasets
 class GroupHeader final : public QHeaderView {
 public:
-    explicit GroupHeader(QWidget* parent) : QHeaderView(Qt::Horizontal, parent) {}
+    explicit GroupHeader(QWidget* parent) : QHeaderView(Qt::Horizontal, parent) {
+        m_plus = new QToolButton(this);
+        m_plus->setObjectName(QStringLiteral("HeaderNewColumn"));
+        m_plus->setText(QStringLiteral("+"));
+        m_plus->setAutoRaise(true);
+        m_plus->setPopupMode(QToolButton::InstantPopup);
+        // (a "+" alone, without the arrow of a menu under it)
+        m_plus->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+        m_plus->setToolTip(QObject::tr("New dataset beside those shown"));
+        connect(this, &QHeaderView::sectionResized, this, [this] { placePlus(); });
+        connect(this, &QHeaderView::sectionCountChanged, this, [this] { placePlus(); });
+        connect(this, &QHeaderView::geometriesChanged, this, [this] { placePlus(); });
+    }
+
+    QToolButton* plus() const { return m_plus; }
+    // the name (0) or type (1) of the dataset over section `logical`
+    // double-clicked
+    std::function<void(int logical, int line)> m_edit;
+
+    // the band of the dataset names and types, and its lines
+    int lineHeight() const { return fontMetrics().height(); }
+    int smallHeight() const { return QFontMetrics(smallFont()).height(); }
+    int margin() const { return style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, this) + 1; }
+    int bandHeight() const { return lineHeight() + smallHeight() + 2 * margin(); }
+    bool grouped() const { return model() && count() > 0 && !group(logicalIndex(0)).isEmpty(); }
+    // the band over section `logical`, across its dataset's sections
+    // (viewport coordinates)
+    QRect bandRect(int logical) const {
+        const QString name = group(logical);
+        int first = visualIndex(logical), last = first;
+        while (first > 0 && group(logicalIndex(first - 1)) == name)
+            --first;
+        while (last + 1 < count() && group(logicalIndex(last + 1)) == name)
+            ++last;
+        const int left = sectionViewportPosition(logicalIndex(first));
+        const int l = logicalIndex(last);
+        return QRect(left, 0, sectionViewportPosition(l) + sectionSize(l) - left, bandHeight());
+    }
+    // the rectangle of the name line of the band `band`
+    QRect nameRect(const QRect& band) const {
+        return QRect(band.left() + 4, band.top() + margin(), band.width() - 8, lineHeight());
+    }
+
+    // the name editor (editDatasetName()) over its dataset's band, as the
+    // columns scroll and change width
+    void placeEditor() {
+        auto* e = findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        if (!e || !e->isVisible())
+            return;
+        const QString name = e->property("group").toString();
+        for (int v = 0; v < count(); ++v)
+            if (const int logical = logicalIndex(v); group(logical) == name) {
+                const QRect r = nameRect(bandRect(logical)).adjusted(-2, -2, 2, 2);
+                if (e->geometry() != r)
+                    e->setGeometry(r);
+                return;
+            }
+    }
+
+    QSize sizeHint() const override {
+        QSize s = QHeaderView::sizeHint();
+        // (the band, then a line for the columns: tall enough for the
+        // descenders of "y" and "g")
+        s.setHeight(bandHeight() + lineHeight() + 2 * margin());
+        return s;
+    }
 
 protected:
+    QFont smallFont() const {
+        QFont f = font();
+        f.setPointSizeF(f.pointSizeF() * 0.85);
+        return f;
+    }
     QString group(int logical) const {
         return model() ? model()->headerData(logical, Qt::Horizontal, DatasetHeaderRole).toString()
                        : QString();
     }
+    // the band whose name is being edited (its editor shown), if any
+    QString editedName() const {
+        const auto* e = findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        return e && e->isVisible() ? e->property("group").toString() : QString();
+    }
     void paintSection(QPainter* painter, const QRect& rect, int logical) const override {
-        const QString name = group(logical);
-        if (name.isEmpty()) {
+        if (group(logical).isEmpty()) {
             QHeaderView::paintSection(painter, rect, logical);
             return;
         }
-        // (the lower half; the upper is painted across the group)
+        // (the lower part; the band is painted across the dataset)
         QStyleOptionHeader opt;
         initStyleOption(&opt);
-        opt.rect = rect.adjusted(0, rect.height() / 2, 0, 0);
+        opt.rect = rect.adjusted(0, bandHeight(), 0, 0);
         opt.section = logical;
         opt.text = model()->headerData(logical, Qt::Horizontal, ColumnHeaderRole).toString();
         opt.textAlignment = Qt::AlignCenter;
@@ -644,35 +751,83 @@ protected:
     }
     void paintEvent(QPaintEvent* event) override {
         QHeaderView::paintEvent(event);
-        if (!model() || count() == 0 || group(logicalIndex(0)).isEmpty())
+        placePlus();
+        if (!grouped())
             return;
+        placeEditor();
         QPainter painter(viewport());
-        const int half = viewport()->height() / 2;
+        const QFont small = smallFont();
         for (int v = 0; v < count();) {
-            const QString name = group(logicalIndex(v));
+            const int logical = logicalIndex(v);
+            const QString name = group(logical);
+            const QRect band = bandRect(logical);
             int end = v + 1;
             while (end < count() && group(logicalIndex(end)) == name)
                 ++end;
-            const int left = sectionViewportPosition(logicalIndex(v));
-            const int last = logicalIndex(end - 1);
-            const int right = sectionViewportPosition(last) + sectionSize(last);
+            v = end;
+            if (!band.intersects(event->rect()))
+                continue;
             QStyleOptionHeader opt;
             initStyleOption(&opt);
-            opt.rect = QRect(left, 0, right - left, half);
-            opt.text = opt.fontMetrics.elidedText(name, Qt::ElideMiddle, opt.rect.width() - 8);
-            opt.textAlignment = Qt::AlignCenter;
+            opt.rect = band;
             opt.position = QStyleOptionHeader::Middle;
-            if (opt.rect.intersects(event->rect()))
-                style()->drawControl(QStyle::CE_Header, &opt, &painter, this);
-            v = end;
+            style()->drawControl(QStyle::CE_HeaderSection, &opt, &painter, this);
+            painter.save();
+            painter.setClipRect(band);
+            const QRect line = nameRect(band);
+            // (not under its editor while the name is edited)
+            if (name != editedName()) {
+                painter.setPen(palette().color(QPalette::ButtonText));
+                painter.drawText(line, Qt::AlignCenter,
+                                 fontMetrics().elidedText(name, Qt::ElideMiddle, line.width()));
+            }
+            painter.setFont(small);
+            painter.setPen(palette().color(QPalette::PlaceholderText));
+            const QRect typeLine(line.left(), line.bottom() + 1, line.width(), smallHeight());
+            painter.drawText(typeLine, Qt::AlignCenter,
+                             QFontMetrics(small).elidedText(
+                                 model()->headerData(logical, Qt::Horizontal, DatasetTypeRole)
+                                     .toString(),
+                                 Qt::ElideRight, typeLine.width()));
+            painter.restore();
         }
     }
+    void mouseDoubleClickEvent(QMouseEvent* e) override {
+        const int logical = logicalIndexAt(e->pos());
+        if (m_edit && logical >= 0 && grouped() && e->pos().y() < bandHeight()) {
+            m_edit(logical, e->pos().y() < margin() + lineHeight() ? 0 : 1);
+            return;
+        }
+        QHeaderView::mouseDoubleClickEvent(e);
+    }
+
+private:
+    // the "+" just after the last column (at the right edge while the
+    // columns are wider than the table)
+    void placePlus() {
+        const int h = std::max(height(), lineHeight() + 2 * margin());
+        const int w = lineHeight() + 8;
+        int x = 0;
+        if (count() > 0) {
+            const int last = logicalIndex(count() - 1);
+            x = sectionViewportPosition(last) + sectionSize(last);
+        }
+        x = std::max(0, std::min(x, viewport()->width() - w));
+        const QRect r(viewport()->x() + x, 0, w, h);
+        if (m_plus->geometry() != r)
+            m_plus->setGeometry(r);
+        m_plus->raise();
+        m_plus->show();
+    }
+
+    QToolButton* m_plus;
 };
 
 class DataTable final : public QTableView {
 public:
     explicit DataTable(QWidget* parent) : QTableView(parent) {
         setHorizontalHeader(new GroupHeader(this));
+        connect(&m_dragScroll, &QTimer::timeout, this, [this] { dragScrollStep(); });
     }
 
     // the header laid out again for a new model: Qt keeps its height
@@ -700,33 +855,74 @@ public:
     // the handle at the bottom right of the selection (viewport
     // coordinates), or an empty rectangle
     QRect handleRect() const {
-        if (!selectionModel() || !model())
-            return {};
-        const QModelIndexList cells = selectionModel()->selectedIndexes();
+        const QRect cells = selectionBounds();
         if (cells.isEmpty())
             return {};
-        int bottom = -1, right = -1;
-        for (const QModelIndex& i : cells) {
-            bottom = std::max(bottom, i.row());
-            right = std::max(right, i.column());
-        }
-        const QRect r = visualRect(model()->index(bottom, right));
+        const QRect r = visualRect(model()->index(cells.bottom(), cells.right()));
         if (!r.isValid())
             return {};
         return QRect(r.right() - 3, r.bottom() - 3, 7, 7);
+    }
+    // the rows (y) and columns (x) of the selected cells, or an empty
+    // rectangle
+    QRect selectionBounds() const {
+        if (!selectionModel() || !model())
+            return {};
+        // (from the selection's ranges: a whole column selected is one
+        // range, not a cell each, as this runs at every repaint)
+        const QItemSelection selection = selectionModel()->selection();
+        int top = INT_MAX, left = INT_MAX, bottom = -1, right = -1;
+        for (const QItemSelectionRange& r : selection) {
+            if (!r.isValid())
+                continue;
+            top = std::min(top, r.top());
+            left = std::min(left, r.left());
+            bottom = std::max(bottom, r.bottom());
+            right = std::max(right, r.right());
+        }
+        if (bottom < 0)
+            return {};
+        return QRect(QPoint(left, top), QPoint(right, bottom));
+    }
+    // (while the corner is dragged) the cells it will fill, or an empty
+    // rectangle (viewport coordinates)
+    QRect dragRect() const {
+        const QRect cells = selectionBounds();
+        if (!m_dragging || cells.isEmpty() || m_dragTo <= cells.bottom())
+            return {};
+        const QRect from = visualRect(model()->index(cells.bottom() + 1, cells.left()));
+        const QRect to = visualRect(model()->index(m_dragTo, cells.right()));
+        return from.united(to);
     }
 
 protected:
     void paintEvent(QPaintEvent* e) override {
         QTableView::paintEvent(e);
-        if (const QRect h = handleRect(); h.isValid() && m_extend) {
-            QPainter p(viewport());
+        if (!m_extend)
+            return;
+        QPainter p(viewport());
+        // Feusz: the cells the drag will fill, shaded and outlined with the
+        // selection, so that it shows how far it goes
+        if (const QRect fill = dragRect(); fill.isValid()) {
+            QColor shade = palette().color(QPalette::Highlight);
+            shade.setAlpha(60);
+            p.fillRect(fill, shade);
+            const QRect cells = selectionBounds();
+            const QRect all =
+                visualRect(model()->index(cells.top(), cells.left())).united(fill);
+            p.setPen(QPen(palette().color(QPalette::Highlight), 2, Qt::DashLine));
+            p.drawRect(all.adjusted(1, 1, -1, -1));
+        }
+        if (const QRect h = handleRect(); h.isValid()) {
             p.fillRect(h, palette().color(QPalette::Highlight));
             p.setPen(palette().color(QPalette::Base));
             p.drawRect(h.adjusted(0, 0, -1, -1));
         }
     }
     void mousePressEvent(QMouseEvent* e) override {
+        // (a drag whose release the table did not hear: given up, so that
+        // this click fills nothing)
+        cancelDrag();
         if (e->button() == Qt::LeftButton && m_extend && handleRect().contains(e->pos())) {
             m_dragging = true;
             m_dragTo = -1;
@@ -742,9 +938,20 @@ protected:
             QTableView::mouseMoveEvent(e);
             return;
         }
-        const int row = rowAt(e->pos().y());
-        m_dragTo = row >= 0 ? row : (e->pos().y() > 0 && model() ? model()->rowCount() - 1 : -1);
-        viewport()->update();
+        // (the button let go where the table did not hear it: no fill)
+        if (!(e->buttons() & Qt::LeftButton)) {
+            cancelDrag();
+            QTableView::mouseMoveEvent(e);
+            return;
+        }
+        m_dragY = e->pos().y();
+        dragTarget();
+        // (below the table: it scrolls down, a step at a time, while the
+        // pointer stays there)
+        if (m_dragY >= viewport()->height() && !m_dragScroll.isActive())
+            m_dragScroll.start(50);
+        else if (m_dragY < viewport()->height())
+            m_dragScroll.stop();
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
         if (!m_dragging) {
@@ -752,14 +959,54 @@ protected:
             return;
         }
         m_dragging = false;
+        m_dragScroll.stop();
         viewport()->setCursor(Qt::ArrowCursor);
+        viewport()->update();
         if (m_dragTo >= 0)
             m_extend(m_dragTo);
     }
 
+    void focusOutEvent(QFocusEvent* e) override {
+        // (another window, a dialog: the drag given up)
+        cancelDrag();
+        QTableView::focusOutEvent(e);
+    }
+
 private:
+    void cancelDrag() {
+        if (!m_dragging)
+            return;
+        m_dragging = false;
+        m_dragScroll.stop();
+        viewport()->setCursor(Qt::ArrowCursor);
+        viewport()->update();
+    }
+    // the row the corner is dragged to, from the pointer's height: the
+    // last row shown while it is below them (not the last of the data)
+    void dragTarget() {
+        if (!model())
+            return;
+        const int y = std::min(m_dragY, viewport()->height() - 1);
+        const int row = rowAt(y);
+        m_dragTo = row >= 0 ? row : (y > 0 ? model()->rowCount() - 1 : -1);
+        viewport()->update();
+    }
+    void dragScrollStep() {
+        // (the button let go elsewhere: the drag given up)
+        if (!m_dragging || !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+            cancelDrag();
+            m_dragScroll.stop();
+            return;
+        }
+        QScrollBar* bar = verticalScrollBar();
+        bar->setValue(bar->value() + bar->singleStep());
+        dragTarget();
+    }
+
     bool m_dragging = false;
     int m_dragTo = -1;
+    int m_dragY = 0;
+    QTimer m_dragScroll{this};
 
 protected:
     void keyPressEvent(QKeyEvent* e) override {
@@ -774,6 +1021,24 @@ protected:
         QTableView::closeEditor(editor, hint);
         if (hint == QAbstractItemDelegate::SubmitModelCache && !m_noMove)
             moveBy(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier ? -1 : 1);
+    }
+};
+
+// Feusz: a dataset's name edited in the header; Escape gives up
+class NameEdit final : public QLineEdit {
+public:
+    using QLineEdit::QLineEdit;
+    bool m_done = false;
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override {
+        if (e->key() == Qt::Key_Escape) {
+            m_done = true;
+            hide();
+            deleteLater();
+            return;
+        }
+        QLineEdit::keyPressEvent(e);
     }
 };
 
@@ -961,6 +1226,48 @@ DataEditor::DataEditor(Document* doc, DataBrowser* browser, QWidget* parent)
     plus->setObjectName(QStringLiteral("NewColumnButton"));
     plus->setText(QStringLiteral("+"));
     plus->setToolTip(tr("New dataset: a name, and a value or =expression"));
+    // Feusz: the "+" after the last column, and the arrow of this one: new
+    // datasets of a type, of a value, or made by an operation
+    m_newMenu = new QMenu(this);
+    m_newMenu->setObjectName(QStringLiteral("NewColumnMenu"));
+    const char* const typeNames[] = {QT_TR_NOOP("Numerical dataset"), QT_TR_NOOP("Text dataset"),
+                                     QT_TR_NOOP("Date/time dataset")};
+    const char* const typeIds[] = {"NewNumeric", "NewText", "NewDate"};
+    for (int k = 0; k < 3; ++k) {
+        QAction* a = m_newMenu->addAction(tr(typeNames[k]), this, [this, k] { addDataset(k); });
+        a->setObjectName(QLatin1String(typeIds[k]));
+    }
+    QAction* valueAction = m_newMenu->addAction(tr("Value or =expression…"), this, [this] {
+        m_newBar->show();
+        m_newName->setFocus();
+    });
+    valueAction->setObjectName(QStringLiteral("NewValue"));
+    m_newMenu->addSeparator();
+    m_opsMenu = m_newMenu->addMenu(tr("From an operation"));
+    m_opsMenu->setObjectName(QStringLiteral("NewFromOperation"));
+    connect(m_opsMenu, &QMenu::aboutToShow, this, [this] {
+        if (m_opsMenu->isEmpty() && m_fillOps)
+            m_fillOps(m_opsMenu);
+    });
+    connect(m_newMenu, &QMenu::aboutToShow, this, [this] {
+        // (what there is before an operation makes new datasets)
+        m_menuBefore.clear();
+        for (const auto& [name, entry] : m_doc->datasets())
+            m_menuBefore.insert(name);
+        m_menuSteps = m_doc->undoDescriptions().size();
+        m_menuWindows = QApplication::topLevelWidgets();
+        m_menuTag = sheetTag();
+        m_menuShown = true;
+    });
+    connect(m_opsMenu, &QMenu::triggered, this, &DataEditor::operationChosen);
+    plus->setMenu(m_newMenu);
+    plus->setPopupMode(QToolButton::MenuButtonPopup);
+    auto* header = static_cast<GroupHeader*>(m_table->horizontalHeader());
+    header->plus()->setMenu(m_newMenu);
+    header->m_edit = [this](int logical, int line) { editBand(logical, line); };
+    header->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(header, &QHeaderView::customContextMenuRequested, this, &DataEditor::headerMenu);
+    connect(m_doc, &Document::changed, this, &DataEditor::documentChangedWhileAdopting);
     auto* top = new QHBoxLayout;
     top->addWidget(m_formula, 3);
     top->addWidget(m_rowFilter, 1);
@@ -1272,6 +1579,15 @@ void DataEditor::showDatasets(const QStringList& names) {
                       a->objectName() == QLatin1String("PasteNew"));
     if (auto* low = m_table->findChild<QAction*>(QStringLiteral("LowestFirst")))
         low->setVisible(dynamic_cast<Model2D*>(model) != nullptr);
+    // (a name being edited in the header goes with its datasets, unrenamed,
+    // as Escape leaves it)
+    if (auto* edit = static_cast<NameEdit*>(m_table->horizontalHeader()->findChild<QLineEdit*>(
+            QStringLiteral("HeaderNameEditor")));
+        edit && !edit->m_done) {
+        edit->m_done = true;
+        edit->hide();
+        edit->deleteLater();
+    }
     QAbstractItemModel* old = m_table->model();
     m_table->setModel(model);
     static_cast<DataTable*>(m_table)->relayoutHeader();
@@ -1861,7 +2177,8 @@ bool DataEditor::newColumn(const QString& name, const QString& value) {
         emit message(tr("A dataset '%1' exists already.").arg(n));
         return false;
     }
-    QStringList shown = m_names;
+    const QString tag = sheetTag();
+    m_doc->beginBatch(tr("new dataset"));
     try {
         const QString v = value.trimmed();
         if (v.startsWith(QLatin1Char('='))) {
@@ -1879,15 +2196,313 @@ bool DataEditor::newColumn(const QString& name, const QString& value) {
                 ds = std::make_shared<DatasetText>(QStringList(length, v));
             m_doc->applyOperation(OperationDatasetsSet::one(n, ds));
         }
+        // (Feusz: on the sheet shown)
+        if (!tag.isEmpty())
+            m_doc->applyOperation(std::make_unique<OperationDataTag>(tag, QStringList{n}));
+        m_doc->endBatch();
+    } catch (const Error& e) {
+        m_doc->abortBatch();
+        emit message(e.message());
+        return false;
+    }
+    showAdded({n});
+    return true;
+}
+
+QString DataEditor::sheetTag() const {
+    return m_sheets->currentIndex() > 0 ? m_sheets->tabData(m_sheets->currentIndex()).toString()
+                                        : QString();
+}
+
+void DataEditor::showAdded(const QStringList& names) {
+    // (a tag's sheet shows them already: they have its tag)
+    if (m_sheets->currentIndex() > 0)
+        return;
+    QStringList shown = m_names;
+    for (const QString& n : names)
+        if (!shown.contains(n))
+            shown << n;
+    m_browser->select(shown);
+    datasetsSelected(m_browser->selectedNames());
+}
+
+void DataEditor::finishNameEdit() {
+    // (as leaving it would: the header takes no focus, so a click there
+    // does not)
+    if (auto* edit = static_cast<NameEdit*>(m_table->horizontalHeader()->findChild<QLineEdit*>(
+            QStringLiteral("HeaderNameEditor")));
+        edit && !edit->m_done)
+        emit edit->editingFinished();
+}
+
+QString DataEditor::addDataset(int kind) {
+    finishNameEdit();
+    // (named as Veusz newDataset() names them)
+    QString name = tr("new dataset");
+    for (int i = 1; m_doc->datasets().count(name); ++i)
+        name = tr("new dataset %1").arg(i);
+    qsizetype length = 1;
+    for (const QString& s : m_names)
+        if (const auto ds = m_doc->evaluated(s); ds && ds->dimensions() == 1)
+            length = std::max(length, ds->size());
+    std::shared_ptr<const Dataset> ds;
+    if (kind == 1)
+        ds = std::make_shared<DatasetText>(QStringList(length, QString()));
+    else if (kind == 2)
+        ds = std::make_shared<DatasetDateTime>(Column(size_t(length), std::nan("")));
+    else
+        ds = std::make_shared<Dataset1D>(Column(size_t(length), 0.0));
+    const QString tag = sheetTag();
+    try {
+        m_doc->applyOperation(std::make_unique<OperationDatasetsSet>(
+            OperationDatasetsSet::Datasets{{name, ds}}, tr("new dataset"),
+            tag.isEmpty() ? QStringList() : QStringList{tag}));
+    } catch (const Error& e) {
+        emit message(e.message());
+        return {};
+    }
+    showAdded({name});
+    editDatasetName(name);
+    return name;
+}
+
+bool DataEditor::renameDataset(const QString& from, const QString& to) {
+    const QString name = to.trimmed();
+    const int sheet = m_sheets->currentIndex();
+    QStringList shown = m_names;
+    // (the Data pane renames, then selects the dataset alone)
+    if (name.isEmpty() || !m_browser->renameDataset(from, name))
+        return false;
+    if (sheet > 0) {
+        // (the sheet back: the dataset keeps its tags)
+        const QString tag = m_sheets->tabData(sheet).toString();
+        for (int i = 1; i < m_sheets->count(); ++i)
+            if (m_sheets->tabData(i).toString() == tag)
+                m_sheets->setCurrentIndex(i);
+        return true;
+    }
+    for (QString& n : shown)
+        if (n == from)
+            n = name;
+    m_browser->select(shown);
+    datasetsSelected(m_browser->selectedNames());
+    return true;
+}
+
+void DataEditor::editDatasetName(const QString& name) {
+    // (a name being typed in another band renamed first)
+    finishNameEdit();
+    auto* header = static_cast<GroupHeader*>(m_table->horizontalHeader());
+    auto* model = qobject_cast<DataTableModel*>(m_table->model());
+    if (!model || !header->grouped())
+        return;
+    int logical = -1;
+    for (int c = 0; c < model->columnCount() && logical < 0; ++c)
+        if (model->source(model->index(0, c)).name == name)
+            logical = c;
+    if (logical < 0)
+        return;
+    m_table->scrollTo(model->index(m_table->rowAt(0) < 0 ? 0 : m_table->rowAt(0), logical));
+    delete header->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+    auto* edit = new NameEdit(name, header->viewport());
+    edit->setObjectName(QStringLiteral("HeaderNameEditor"));
+    // (in place of the name painted in the band, centred as it is, and
+    // kept there as the columns scroll: GroupHeader::placeEditor())
+    edit->setProperty("group", model->headerData(logical, Qt::Horizontal, DatasetHeaderRole));
+    edit->setAlignment(Qt::AlignCenter);
+    edit->show();
+    header->placeEditor();
+    edit->selectAll();
+    edit->setFocus();
+    header->viewport()->update();
+    // (Enter or leaving it renames; Escape does not)
+    connect(edit, &QLineEdit::editingFinished, this, [this, edit, name] {
+        if (edit->m_done)
+            return;
+        edit->m_done = true;
+        const QString to = edit->text();
+        edit->hide();
+        edit->deleteLater();
+        if (to.trimmed() != name)
+            renameDataset(name, to);
+        m_table->setFocus();
+    });
+}
+
+void DataEditor::editBand(int logical, int line) {
+    auto* model = qobject_cast<DataTableModel*>(m_table->model());
+    if (!model)
+        return;
+    const QString name = model->source(model->index(0, logical)).name;
+    if (name.isEmpty())
+        return;
+    if (line == 0) {
+        editDatasetName(name);
+        return;
+    }
+    auto* header = static_cast<GroupHeader*>(m_table->horizontalHeader());
+    QMenu* menu = typeMenu(name, this);
+    const QRect band = header->bandRect(logical);
+    menu->exec(header->viewport()->mapToGlobal(QPoint(band.left(), band.bottom())));
+    delete menu;
+}
+
+QMenu* DataEditor::typeMenu(const QString& name, QWidget* parent) {
+    // Feusz: the type of a plain 1D dataset changed (others have theirs)
+    auto* menu = new QMenu(tr("Type"), parent);
+    const auto ds = m_doc->dataset(name);
+    const auto kind = ds ? datasetedit::kindOf(*ds) : std::nullopt;
+    const QString kinds[] = {tr("Numerical"), tr("Text"), tr("Date/time")};
+    for (int k = 0; k < 3; ++k) {
+        QAction* a = menu->addAction(kinds[k], this, [this, name, k] { setDatasetType(name, k); });
+        a->setCheckable(true);
+        a->setChecked(kind && int(*kind) == k);
+        a->setEnabled(kind.has_value());
+    }
+    return menu;
+}
+
+void DataEditor::headerMenu(const QPoint& pos) {
+    auto* model = qobject_cast<DataTableModel*>(m_table->model());
+    QHeaderView* header = m_table->horizontalHeader();
+    const int logical = header->logicalIndexAt(pos);
+    if (!model || logical < 0)
+        return;
+    const QString name = model->source(model->index(0, logical)).name;
+    if (name.isEmpty())
+        return;
+    QMenu menu(this);
+    menu.addAction(tr("Rename dataset…"), this, [this, name] { editDatasetName(name); });
+    menu.addMenu(typeMenu(name, &menu));
+    menu.addSeparator();
+    menu.addMenu(m_newMenu)->setText(tr("New dataset"));
+    menu.exec(header->mapToGlobal(pos));
+}
+
+bool DataEditor::setDatasetType(const QString& name, int kind) {
+    const auto it = m_doc->datasets().find(name);
+    if (it == m_doc->datasets().end())
+        return false;
+    if (it->second.link) {
+        emit message(tr("'%1' is linked to a file: unlink it to change its type.").arg(name));
+        return false;
+    }
+    if (!datasetedit::kindOf(*it->second.dataset)) {
+        emit message(tr("The type of '%1' cannot be changed.").arg(name));
+        return false;
+    }
+    try {
+        const auto converted =
+            datasetedit::withKind(*it->second.dataset, datasetedit::Kind1D(kind));
+        if (converted)
+            m_doc->applyOperation(std::make_unique<OperationDatasetEdit>(
+                name, converted, tr("change dataset type")));
     } catch (const Error& e) {
         emit message(e.message());
         return false;
     }
-    // shown with those shown (on the Data pane's sheet)
-    shown << n;
-    m_browser->select(shown);
-    datasetsSelected(m_browser->selectedNames());
     return true;
+}
+
+void DataEditor::beginAdoption() {
+    // (once for each operation chosen, from what there was as the menu
+    // opened; the dialog of an earlier one no longer followed)
+    if (!m_menuShown)
+        return;
+    m_menuShown = false;
+    m_before = m_menuBefore;
+    m_stepsBefore = m_menuSteps;
+    m_adoptTag = m_menuTag;
+    m_adopting = false;
+    m_opDialog.clear();
+}
+
+void DataEditor::operationChosen() {
+    beginAdoption();
+    // (after the event loop has run: a dialog is shown; a modal one has
+    // run already)
+    QTimer::singleShot(0, this, [this] {
+        // what it made at once, or in its modal dialog: one undo step
+        // with it if it made them in one
+        if (const QStringList added = newSince(); !added.isEmpty())
+            adopt(added, m_doc->undoDescriptions().size() == m_stepsBefore + 1);
+        if (m_opDialog)
+            return; // (named by watchOperation())
+        for (QWidget* w : QApplication::topLevelWidgets())
+            if (qobject_cast<QDialog*>(w) && w->isVisible() && !m_menuWindows.contains(w)) {
+                watchOperation(w);
+                break;
+            }
+    });
+}
+
+void DataEditor::watchOperation(QWidget* dialog) {
+    beginAdoption();
+    if (!dialog)
+        return;
+    m_opDialog = dialog;
+    m_adopting = true;
+    // (the datasets it makes until it closes; deleted, m_opDialog is null.
+    // Not destroyed(): a dialog of the editor's own goes as it does.)
+    if (auto* d = qobject_cast<QDialog*>(dialog))
+        connect(d, &QDialog::finished, this, &DataEditor::stopAdopting, Qt::UniqueConnection);
+}
+
+void DataEditor::stopAdopting() {
+    // (a dialog followed before closing: not the one followed now)
+    if (m_opDialog && sender() != m_opDialog.data())
+        return;
+    m_adopting = false;
+    m_opDialog.clear();
+}
+
+QStringList DataEditor::newSince() {
+    QStringList added;
+    for (const auto& [name, entry] : m_doc->datasets())
+        if (!m_before.contains(name))
+            added << name;
+    for (const QString& n : added)
+        m_before.insert(n);
+    return added;
+}
+
+void DataEditor::documentChangedWhileAdopting() {
+    if (!m_adopting || !m_opDialog)
+        return;
+    const QStringList added = newSince();
+    // (only those made from the dialog: not those made meanwhile in the
+    // main window, by an import, ...)
+    if (added.isEmpty() || QApplication::activeWindow() != m_opDialog.data())
+        return;
+    // (once the change is over; the step that made them is the last one
+    // then, unless another change came first)
+    const quint64 change = m_doc->changeset();
+    QTimer::singleShot(0, this,
+                       [this, added, change] { adopt(added, m_doc->changeset() == change); });
+}
+
+void DataEditor::adopt(const QStringList& names, bool join) {
+    QStringList live;
+    for (const QString& n : names)
+        if (m_doc->datasets().count(n))
+            live << n;
+    if (live.isEmpty())
+        return;
+    if (m_adoptTag.isEmpty()) {
+        showAdded(live);
+        return;
+    }
+    // Feusz: tagged in the step that made them, so that one undo takes
+    // them away
+    auto op = std::make_unique<OperationDataTag>(m_adoptTag, live);
+    try {
+        if (join && !m_doc->canRedo())
+            m_doc->applyOperationJoined(std::move(op));
+        else
+            m_doc->applyOperation(std::move(op));
+    } catch (const Error& e) {
+        emit message(e.message());
+    }
 }
 
 void DataEditor::extendSelection(int toRow) {

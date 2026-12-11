@@ -60,6 +60,10 @@ public:
 
     // Apply an operation and record it for undo. Clears the redo stack.
     QVariant applyOperation(std::unique_ptr<Operation> op);
+    // Feusz: `op` applied as part of the last undoable step (keeping its
+    // description), so that one undo reverts both; as applyOperation()
+    // if there is no step, or in a batch
+    QVariant applyOperationJoined(std::unique_ptr<Operation> op);
 
     // Veusz batchHistory(): the operations applied from beginBatch() until
     // endBatch() are recorded as one undoable step named `descr` (nothing

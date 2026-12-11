@@ -78,6 +78,17 @@ std::vector<qsizetype> sortOrder(const Dataset& key, int column, bool descending
 // the rows of `ds` in `order` (as sortOrder() gives, of the same length)
 std::shared_ptr<const Dataset> withRowsOrdered(const Dataset& ds,
                                                const std::vector<qsizetype>& order);
+// Feusz: the kinds of plain 1D dataset the editor makes and converts
+// between
+enum class Kind1D { Numeric, Text, Date };
+// the kind of a plain editable 1D dataset, or nullopt
+std::optional<Kind1D> kindOf(const Dataset& ds);
+// Feusz: 1D dataset `ds` as one of `kind`, row by row: numbers as text
+// (as the editor shows them) and back (NaN where a text is no number),
+// date/times as ISO text and back (NaN where a text is no date), numbers
+// and date/times keeping their values (seconds since 2009). Error
+// columns are dropped. NaN becomes an empty text.
+std::shared_ptr<const Dataset> withKind(const Dataset& ds, Kind1D kind);
 // Veusz OperationDatasetSetVal2D (row 0 has the lowest y)
 std::shared_ptr<const Dataset> with2DValue(const Dataset2D& ds, qsizetype row, qsizetype column,
                                            double value);

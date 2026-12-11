@@ -521,6 +521,38 @@ void MainWindow::createDocks() {
     connect(m_dataEditor, &DataEditor::createRequested, this, [this] { showDataCreateDialog(); });
     connect(m_dataEditor, &DataEditor::message, this,
             [this](const QString& msg) { statusBar()->showMessage(msg, 8000); });
+    // (Feusz: the editor's "+" offers the Data menu's ways of making
+    // datasets)
+    // datasets, naming the dialog it opens (it may be open already, so the
+    // editor would not find it as a new window)
+    m_dataEditor->setOperations([this](QMenu* menu) {
+        menu->addAction(tr("&Create…"), this, [this] {
+            showDataCreateDialog();
+            m_dataEditor->watchOperation(findChild<DataCreateDialog*>());
+        });
+        menu->addAction(tr("Create &2D…"), this, [this] {
+            showDataCreate2DDialog();
+            m_dataEditor->watchOperation(findChild<DataCreate2DDialog*>());
+        });
+        menu->addAction(tr("&Filter…"), this, [this] {
+            showFilterDialog();
+            m_dataEditor->watchOperation(findChild<FilterDialog*>());
+        });
+        menu->addAction(tr("&Histogram…"), this, [this] {
+            showHistogramDialog();
+            m_dataEditor->watchOperation(findChild<HistoDataDialog*>());
+        });
+        menu->addSeparator();
+        QMenu* ops = menu->addMenu(tr("&Operations"));
+        connect(ops, &QMenu::aboutToShow, this,
+                [this, ops] { fillPluginMenu(ops, PluginDialog::Kind::Dataset); });
+        // (after the plugin's own action: its dialog, if it has one, is
+        // shown; one that runs at once has made its datasets already)
+        connect(ops, &QMenu::triggered, this, [this] {
+            auto* d = findChild<PluginDialog*>();
+            m_dataEditor->watchOperation(d && d->isVisible() ? d : nullptr);
+        });
+    });
     // (dataset_editor.md §8.3) a table pasted in the Data pane: drafted
     // in the Data mode
     connect(m_data, &DataBrowser::pasteTextRequested, this, [this] {

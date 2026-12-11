@@ -155,6 +155,30 @@ QVariant Document::applyOperation(std::unique_ptr<Operation> op) {
     return result;
 }
 
+QVariant Document::applyOperationJoined(std::unique_ptr<Operation> op) {
+    if (m_batch || m_undo.empty())
+        return applyOperation(std::move(op));
+    emit aboutToChange();
+    QVariant result;
+    try {
+        result = op->apply(*this); // throws -> nothing recorded
+    } catch (...) {
+        emit changeAborted();
+        throw;
+    }
+    std::unique_ptr<Operation> last = std::move(m_undo.back());
+    m_undo.pop_back();
+    auto joined = std::make_unique<OperationMultiple>(last->description());
+    joined->addApplied(std::move(last));
+    joined->addApplied(std::move(op));
+    m_undo.push_back(std::move(joined));
+    m_redo.clear();
+    trimHistory();
+    markChanged();
+    emit historyChanged();
+    return result;
+}
+
 void Document::beginBatch(const QString& descr) {
     if (m_batch)
         throw Error(QStringLiteral("Operations are already being batched"));

@@ -8,6 +8,8 @@
 // choosing the datasets and the panel under it.
 #pragma once
 
+#include <QPointer>
+#include <QSet>
 #include <QWidget>
 
 #include <functional>
@@ -20,6 +22,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
+class QMenu;
 class QPushButton;
 class QTabBar;
 class QTableWidget;
@@ -37,8 +40,9 @@ class DataTableModel;
 
 // Feusz (dataset_editor.md §6.1): the table's header in two levels: a
 // column's dataset (above, across its columns) and what it is of it
-// (below); none for a table of one dataset
-enum DataHeaderRole { DatasetHeaderRole = Qt::UserRole + 10, ColumnHeaderRole };
+// (below), and under the dataset's name its type (as the Data pane gives
+// it: "1D", "Text", "Expression", ...)
+enum DataHeaderRole { DatasetHeaderRole = Qt::UserRole + 10, ColumnHeaderRole, DatasetTypeRole };
 
 class DataEditor : public QWidget {
     Q_OBJECT
@@ -100,6 +104,36 @@ public:
     // repeated down the longest dataset shown; shown with the others.
     // False, saying why, if it cannot be made.
     bool newColumn(const QString& name, const QString& value);
+    // Feusz: the tag of the sheet shown, empty for the Selection sheet.
+    // Datasets made from the editor (the "+") get it.
+    QString sheetTag() const;
+    // Feusz: the "+" after the last column: its menu, of new datasets of a
+    // type, of a value or an expression, and of operations
+    QMenu* newMenu() const { return m_newMenu; }
+    // Feusz: a new dataset of `kind` (0 numbers, 1 text, 2 date/times) as
+    // long as the longest dataset shown, named "new dataset" (1, 2, ...),
+    // tagged as the sheet is (sheetTag()) and shown with the others; its
+    // name then edited in the header. Returns its name.
+    QString addDataset(int kind);
+    // Feusz: dataset `from` renamed `to` from the header (as the Data pane
+    // renames, asking about the places that use it), still shown
+    bool renameDataset(const QString& from, const QString& to);
+    // Feusz: the name of dataset `name` edited in the header
+    void editDatasetName(const QString& name);
+    // Feusz: 1D dataset `name` converted to `kind` (0 numbers, 1 text,
+    // 2 date/times; datasetedit::withKind()), one undo step. False,
+    // saying why, if it cannot be.
+    bool setDatasetType(const QString& name, int kind);
+    // Feusz: what the "+" menu offers as operations (the main window's
+    // Create…, Filter…, Data > Operations, ...), filled when first shown.
+    // Datasets they make while their dialog is open are shown here, with
+    // the sheet's tag.
+    void setOperations(std::function<void(QMenu*)> fill) { m_fillOps = std::move(fill); }
+    // Feusz: (called by an operation of that menu) `dialog` is where it
+    // makes its datasets: those made while it is the active window, until
+    // it closes, are shown here (a dialog already open is not found
+    // otherwise)
+    void watchOperation(QWidget* dialog);
     // (the draft, while shown)
     QWidget* pasteDraft() const { return m_draft; }
     // the panel of where the selected datasets are used, with the
@@ -133,6 +167,25 @@ private:
     void usageClicked(QListWidgetItem* item);
     void duplicateDatasets();
     void newDataset(int kind);
+    // the datasets just made shown with those shown (on the Selection
+    // sheet; a tag's sheet shows them as they have its tag)
+    void showAdded(const QStringList& names);
+    // the header's band double-clicked: the name (line 0) or type edited
+    void editBand(int logical, int line);
+    void headerMenu(const QPoint& pos);
+    QMenu* typeMenu(const QString& name, QWidget* parent);
+    // datasets made by an operation chosen from the "+"
+    void operationChosen();
+    void beginAdoption();
+    void stopAdopting();
+    void documentChangedWhileAdopting();
+    // the datasets made since those in m_before (added to it)
+    QStringList newSince();
+    // datasets made by the operation tagged as its sheet (in the last undo
+    // step if `join`: it made them), or shown
+    void adopt(const QStringList& names, bool join);
+    // the name being edited in the header renamed, as leaving it does
+    void finishNameEdit();
     // Veusz slotCopy(), and Feusz (dataset_editor.md E12): the selected
     // cells as text and as an HTML table, with the columns' names first
     // if `names`
@@ -189,6 +242,22 @@ private:
     QWidget* m_panel;
     QPushButton* m_duplicate;
     QStringList m_names; // shown in the table
+    QMenu* m_newMenu;
+    QMenu* m_opsMenu;
+    std::function<void(QMenu*)> m_fillOps;
+    // (operations from the "+": the datasets, undo steps and windows
+    // there were as the menu opened, and its sheet's tag; those of the
+    // operation chosen; the dialog whose datasets are shown)
+    QSet<QString> m_menuBefore;
+    qsizetype m_menuSteps = 0;
+    QList<QWidget*> m_menuWindows;
+    QString m_menuTag;
+    bool m_menuShown = false;
+    QSet<QString> m_before;
+    qsizetype m_stepsBefore = 0;
+    QString m_adoptTag;
+    bool m_adopting = false;
+    QPointer<QWidget> m_opDialog;
 };
 
 } // namespace feusz::app

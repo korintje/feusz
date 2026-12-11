@@ -3,6 +3,7 @@
 #include "core/commandinterface.h"
 #include "core/document.h"
 #include "core/error.h"
+#include "core/operations.h"
 #include "core/pyrepr.h"
 #include "core/widget.h"
 
@@ -127,6 +128,38 @@ private slots:
         QCOMPARE(changed.count(), 2);
         QCOMPARE(ci.GetChildren(QStringLiteral("/")).size(), 2);
         QCOMPARE(doc.undoDescription(), QStringLiteral("two pages"));
+    }
+
+    // Feusz: an operation joined to the last step: one undo, one redo, the
+    // step's description
+    void joinedOperation() {
+        Document doc;
+        CommandInterface ci(doc);
+        ci.Add(QStringLiteral("page"));
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0});
+        const QString descr = doc.undoDescription();
+        const auto steps = doc.undoDescriptions().size();
+        QSignalSpy changed(&doc, &Document::changed);
+        doc.applyOperationJoined(
+            std::make_unique<OperationDataTag>(QStringLiteral("t"), QStringList{QStringLiteral("a")}));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(doc.undoDescriptions().size(), steps);
+        QCOMPARE(doc.undoDescription(), descr);
+        QCOMPARE(doc.datasets().at(QStringLiteral("a")).tags, QStringList{QStringLiteral("t")});
+        // (one undo: the dataset and its tag gone; the page stays)
+        doc.undo();
+        QVERIFY(!doc.dataset(QStringLiteral("a")));
+        QCOMPARE(ci.GetChildren(QStringLiteral("/")).size(), 1);
+        doc.redo();
+        QCOMPARE(doc.datasets().at(QStringLiteral("a")).tags, QStringList{QStringLiteral("t")});
+        QVERIFY(!doc.canRedo());
+        // (no step yet: a step of its own)
+        Document fresh;
+        CommandInterface(fresh).SetData(QStringLiteral("b"), QVariantList{1.0});
+        fresh.clearHistory();
+        fresh.applyOperationJoined(
+            std::make_unique<OperationDataTag>(QStringLiteral("t"), QStringList{QStringLiteral("b")}));
+        QCOMPARE(fresh.undoDescriptions().size(), 1);
     }
 
     void undoRedo() {

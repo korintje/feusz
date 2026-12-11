@@ -49,6 +49,7 @@
 #include "shortcutsdialog.h"
 #include "stylesheetdialog.h"
 #include "textformat.h"
+#include "translation.h"
 #include "tutorial.h"
 #include "uicolors.h"
 #include "updatecheck.h"
@@ -78,6 +79,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QLocalServer>
+#include <QDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -3820,7 +3822,8 @@ private slots:
     // a dataset edited in the table stays shown when the Data pane is
     // grouped (its rebuild after each change kept no selection there)
     // the header follows its text when the table's model changes with as
-    // many columns (one dataset: one line; several: name and column)
+    // many columns (Feusz: one dataset or several, its name and type over
+    // what the columns are, with room for descenders)
     void dataHeaderHeight() {
         feusz::Document doc;
         feusz::CommandInterface ci(doc);
@@ -3840,7 +3843,8 @@ private slots:
         QCOMPARE(d.table()->model()->columnCount(), columns); // (as many)
         QCoreApplication::processEvents();
         QCOMPARE(h->height(), h->sizeHint().height());
-        QVERIFY(h->height() > one);
+        QCOMPARE(h->height(), one);
+        QVERIFY(h->height() >= 3 * QFontMetrics(h->font()).height());
         d.selectDatasets({QStringLiteral("y")});
         QCoreApplication::processEvents();
         QCOMPARE(h->height(), one);
@@ -6243,6 +6247,387 @@ private slots:
         QVERIFY(!d.newColumn(QStringLiteral("x`y"), QStringLiteral("1")));
         QCOMPARE(told.count(), 2);
         QCOMPARE(doc.datasets().size(), size_t(4));
+    }
+
+    // Feusz: the header's band, each dataset's name with its type under it,
+    // tall enough for descenders; the name and the type changed there
+    void dataHeaderNameAndType() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0});
+        ci.SetData(QStringLiteral("y"), QVariantList{3.0, 4.0});
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.resize(600, 400);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a")});
+        QAbstractItemModel* m = d.table()->model();
+        // (a table of one dataset has the band too)
+        QCOMPARE(m->headerData(0, Qt::Horizontal, feusz::app::DatasetHeaderRole).toString(),
+                 QStringLiteral("a"));
+        QCOMPARE(m->headerData(0, Qt::Horizontal, feusz::app::DatasetTypeRole).toString(),
+                 QStringLiteral("1D"));
+        QCOMPARE(m->headerData(0, Qt::Horizontal, feusz::app::ColumnHeaderRole).toString(),
+                 QStringLiteral("Data"));
+        QHeaderView* h = d.table()->horizontalHeader();
+        const QFontMetrics fm(h->font());
+        QVERIFY(h->height() >= 3 * fm.height());
+        // the "+" just after the last column
+        auto* plus = h->findChild<QToolButton*>(QStringLiteral("HeaderNewColumn"));
+        QVERIFY(plus && plus->isVisible());
+        QCOMPARE(plus->menu(), d.newMenu());
+        QVERIFY(plus->x() >= h->sectionViewportPosition(0) + h->sectionSize(0) - 1);
+
+        // the type: numbers as text, and back; one undo step each
+        QVERIFY(d.setDatasetType(QStringLiteral("a"), 1));
+        QCOMPARE(dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("a"))).data(),
+                 (QStringList{QStringLiteral("1"), QStringLiteral("2")}));
+        QCOMPARE(m->headerData(0, Qt::Horizontal, feusz::app::DatasetTypeRole).toString(),
+                 QStringLiteral("Text"));
+        doc.undo();
+        QVERIFY(dynamic_cast<const feusz::Dataset1D*>(doc.dataset(QStringLiteral("a")).get()));
+        ci.SetDataExpression(QStringLiteral("e"), QStringLiteral("y*2"), {}, {}, {}, true);
+        QSignalSpy told(&d, &DataEditor::message);
+        QVERIFY(!d.setDatasetType(QStringLiteral("e"), 1)); // (made by an expression)
+        QCOMPARE(told.count(), 1);
+
+        // the name, edited over its column (Enter renames)
+        d.selectDatasets({QStringLiteral("a"), QStringLiteral("y")});
+        d.editDatasetName(QStringLiteral("a"));
+        auto* edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        QVERIFY(edit && edit->isVisible());
+        QCOMPARE(edit->text(), QStringLiteral("a"));
+        edit->setText(QStringLiteral("b"));
+        QTest::keyClick(edit, Qt::Key_Return);
+        QVERIFY(doc.dataset(QStringLiteral("b")) && !doc.dataset(QStringLiteral("a")));
+        QCOMPARE(d.shownDatasets(), (QStringList{QStringLiteral("b"), QStringLiteral("y")}));
+        // (Escape does not)
+        d.editDatasetName(QStringLiteral("y"));
+        edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        edit->setText(QStringLiteral("z"));
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QVERIFY(doc.dataset(QStringLiteral("y")));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        // (a double click on the name edits it, centred as the name is)
+        const QPoint onName(h->sectionViewportPosition(0) + h->sectionSize(0) / 2,
+                            fm.height() / 2 + 2);
+        QTest::mouseDClick(h->viewport(), Qt::LeftButton, {}, onName);
+        edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        QVERIFY(edit && edit->isVisible());
+        QCOMPARE(edit->text(), QStringLiteral("b"));
+        QCOMPARE(edit->alignment() & Qt::AlignHorizontal_Mask, Qt::AlignHCenter);
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QVERIFY(doc.dataset(QStringLiteral("b")));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        // (another band's name double-clicked while one is typed: the one
+        // typed renamed first, not lost)
+        d.selectDatasets({QStringLiteral("b"), QStringLiteral("y")});
+        d.editDatasetName(QStringLiteral("b"));
+        edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        edit->setText(QStringLiteral("b2"));
+        d.editDatasetName(QStringLiteral("y"));
+        QVERIFY(doc.dataset(QStringLiteral("b2")) && !doc.dataset(QStringLiteral("b")));
+        edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        QVERIFY(edit && edit->isVisible());
+        QCOMPARE(edit->text(), QStringLiteral("y"));
+        // (and so does a new dataset from the "+"; y is used by e, so not
+        // renamed here: that asks first)
+        d.editDatasetName(QStringLiteral("b2"));
+        edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        QCOMPARE(edit->text(), QStringLiteral("b2"));
+        edit->setText(QStringLiteral("b3"));
+        const QString made = d.addDataset(0);
+        QVERIFY(doc.dataset(QStringLiteral("b3")) && !doc.dataset(QStringLiteral("b2")));
+        QVERIFY(doc.dataset(made));
+        QTest::keyClick(h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor")),
+                        Qt::Key_Escape);
+        doc.undo(); // (the new dataset)
+        doc.undo(); // (b3)
+        doc.undo(); // (b2)
+        QVERIFY(doc.dataset(QStringLiteral("b")) && doc.dataset(QStringLiteral("y")));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        // (other datasets shown while a name is edited: the editor goes,
+        // nothing renamed, the selection kept)
+        d.selectDatasets({QStringLiteral("b"), QStringLiteral("y")});
+        d.editDatasetName(QStringLiteral("b"));
+        edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        QVERIFY(edit && edit->isVisible());
+        edit->setText(QStringLiteral("c"));
+        d.selectDatasets({QStringLiteral("y")});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor")));
+        QVERIFY(doc.dataset(QStringLiteral("b")) && !doc.dataset(QStringLiteral("c")));
+        QCOMPARE(d.shownDatasets(), QStringList{QStringLiteral("y")});
+        // (and so does a cell's editor)
+        d.selectDatasets({QStringLiteral("b"), QStringLiteral("y")});
+        d.table()->setFocus();
+        d.table()->edit(d.table()->model()->index(0, 0));
+        QVERIFY(d.table()->findChild<QLineEdit*>() &&
+                d.table()->findChild<QLineEdit*>()->isVisible());
+        d.selectDatasets({QStringLiteral("y")});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        for (const QLineEdit* e : d.table()->findChildren<QLineEdit*>())
+            QVERIFY2(!e->isVisible(), qPrintable(e->objectName()));
+    }
+
+    // Feusz: the "+" after the last column: new datasets of a type, of a
+    // value, or by an operation, on the sheet shown (with its tag)
+    // Feusz: the name edited over its own band, also when the table is
+    // wider than the window, and kept there as the columns scroll and
+    // change width
+    void dataHeaderEditorPlaced() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        QStringList names;
+        for (int i = 0; i < 12; ++i) {
+            names << QStringLiteral("set%1").arg(i);
+            ci.SetData(names.back(), QVariantList{1.0, 2.0});
+        }
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.resize(400, 300);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets(names);
+        auto* h = d.table()->horizontalHeader();
+        auto band = [&](const QString& name) {
+            for (int c = 0; c < h->count(); ++c)
+                if (h->model()->headerData(c, Qt::Horizontal, feusz::app::DatasetHeaderRole) ==
+                    name)
+                    return QRect(h->sectionViewportPosition(c), 0, h->sectionSize(c), 1);
+            return QRect();
+        };
+        // (the last dataset, past the right edge: scrolled to, edited there)
+        const QString n = QStringLiteral("set9"); // (set10, set11 sort first)
+        QVERIFY(band(n).left() > h->viewport()->width());
+        d.editDatasetName(n);
+        auto* edit = h->findChild<QLineEdit*>(QStringLiteral("HeaderNameEditor"));
+        QVERIFY(edit && edit->isVisible());
+        QCOMPARE(edit->text(), n);
+        QVERIFY(d.table()->horizontalScrollBar()->value() > 0);
+        QVERIFY(h->viewport()->rect().contains(edit->geometry().center()));
+        QCOMPARE(edit->geometry().center().x(), band(n).center().x());
+        // (scrolled back, and a column wider: it follows its band)
+        d.table()->horizontalScrollBar()->setValue(0);
+        QTRY_COMPARE(edit->geometry().center().x(), band(n).center().x());
+        h->resizeSection(0, h->sectionSize(0) + 40);
+        QTRY_COMPARE(edit->geometry().center().x(), band(n).center().x());
+        QTest::keyClick(edit, Qt::Key_Escape);
+    }
+
+    // Feusz (dataset_editor.md §6.2): the corner dragged below the table
+    // scrolls it, and fills as far as the rows shown (not to the end of
+    // the data at once)
+    void dataFillHandleDrag() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        QVariantList values{0.0, 0.0};
+        for (int i = 2; i < 300; ++i)
+            values << 5.0;
+        ci.SetData(QStringLiteral("a"), values);
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.resize(400, 300);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a")});
+        QTableView* t = d.table();
+        QAbstractItemModel* m = t->model();
+        t->setCurrentIndex(m->index(0, 0));
+        t->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(1, 0)),
+                                    QItemSelectionModel::ClearAndSelect);
+        const QRect cell = t->visualRect(m->index(1, 0));
+        const QPoint handle(cell.right() - 1, cell.bottom() - 1);
+        QWidget* vp = t->viewport();
+        QTest::mousePress(vp, Qt::LeftButton, {}, handle);
+        // (just below the table: some steps of scrolling, not the end)
+        QTest::mouseMove(vp, QPoint(handle.x(), vp->height() + 10));
+        QTRY_VERIFY(t->verticalScrollBar()->value() >= 3);
+        // (let go there: as far as the last row shown)
+        const int shown = t->rowAt(vp->height() - 1);
+        QTest::mouseRelease(vp, Qt::LeftButton, {}, QPoint(handle.x(), vp->height() + 10));
+        const auto& a = dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a")));
+        QCOMPARE(a.data().size(), size_t(300));
+        QVERIFY(shown > 2 && shown < 290);
+        QCOMPARE(a.data()[size_t(shown)], 0.0);
+        QCOMPARE(a.data()[size_t(shown) + 1], 5.0);
+        doc.undo();
+
+        // (the button let go where the table did not hear it: the drag
+        // given up, the next click no fill)
+        t->verticalScrollBar()->setValue(0);
+        t->setCurrentIndex(m->index(0, 0));
+        t->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(1, 0)),
+                                    QItemSelectionModel::ClearAndSelect);
+        QTest::mousePress(vp, Qt::LeftButton, {}, handle);
+        QTest::mouseMove(vp, QPoint(handle.x(), vp->height() + 10));
+        QTRY_VERIFY(t->verticalScrollBar()->value() > 0);
+        QTest::mouseRelease(d.formulaBar(), Qt::LeftButton, {}, QPoint(2, 2));
+        QTest::qWait(100);
+        const int scrolled = t->verticalScrollBar()->value();
+        QTest::qWait(200);
+        QCOMPARE(t->verticalScrollBar()->value(), scrolled);
+        t->verticalScrollBar()->setValue(0);
+        const QRect other = t->visualRect(m->index(5, 0));
+        QTest::mouseClick(vp, Qt::LeftButton, {}, other.center());
+        const auto& b = dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a")));
+        QCOMPARE(b.data()[2], 5.0);
+        // (nor after the table lost the focus mid-drag)
+        t->setFocus();
+        t->setCurrentIndex(m->index(0, 0));
+        t->selectionModel()->select(QItemSelection(m->index(0, 0), m->index(1, 0)),
+                                    QItemSelectionModel::ClearAndSelect);
+        QTest::mousePress(vp, Qt::LeftButton, {}, handle);
+        QTest::mouseMove(vp, QPoint(handle.x(), t->visualRect(m->index(4, 0)).center().y()));
+        d.formulaBar()->setFocus();
+        QTest::mouseRelease(vp, Qt::LeftButton, {}, handle);
+        QCOMPARE(dynamic_cast<const feusz::Dataset1D&>(*doc.dataset(QStringLiteral("a"))).data()[2],
+                 5.0);
+    }
+
+    void dataNewColumnMenu() {
+        feusz::Document doc;
+        feusz::CommandInterface ci(doc);
+        ci.SetData(QStringLiteral("a"), QVariantList{1.0, 2.0, 3.0});
+        DataBrowser browser(&doc);
+        DataEditor d(&doc, &browser);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.selectDatasets({QStringLiteral("a")});
+        // a type: as long as those shown, shown with them, its name edited
+        QVERIFY(d.newMenu()->findChild<QAction*>(QStringLiteral("NewText")));
+        QCOMPARE(d.addDataset(1), QStringLiteral("new dataset"));
+        QCOMPARE(
+            dynamic_cast<const feusz::DatasetText&>(*doc.dataset(QStringLiteral("new dataset")))
+                .data()
+                .size(),
+            3);
+        QCOMPARE(d.shownDatasets(),
+                 (QStringList{QStringLiteral("a"), QStringLiteral("new dataset")}));
+        QVERIFY(d.table()->horizontalHeader()->findChild<QLineEdit*>(
+            QStringLiteral("HeaderNameEditor")));
+        QVERIFY(doc.datasets().at(QStringLiteral("new dataset")).tags.isEmpty());
+
+        // on a tag's sheet: tagged, so shown there; one undo step
+        doc.applyOperation(
+            std::make_unique<feusz::OperationDataTag>(QStringLiteral("t"),
+                                                     QStringList{QStringLiteral("a")}));
+        d.sheets()->setCurrentIndex(1);
+        QCOMPARE(d.sheetTag(), QStringLiteral("t"));
+        const QString n = d.addDataset(0);
+        QCOMPARE(doc.datasets().at(n).tags, QStringList{QStringLiteral("t")});
+        QVERIFY(d.shownDatasets().contains(n));
+        QVERIFY(d.newColumn(QStringLiteral("e"), QStringLiteral("=a+1")));
+        QCOMPARE(doc.datasets().at(QStringLiteral("e")).tags, QStringList{QStringLiteral("t")});
+        QVERIFY(d.shownDatasets().contains(QStringLiteral("e")));
+        QCOMPARE(d.sheets()->currentIndex(), 1);
+        doc.undo();
+        QVERIFY(!doc.dataset(QStringLiteral("e")));
+
+        // an operation: what it makes while its dialog is open, tagged
+        QDialog* dialog = nullptr;
+        d.setOperations([&](QMenu* menu) {
+            menu->addAction(QStringLiteral("op"), [&] {
+                dialog = new QDialog(&d);
+                dialog->setAttribute(Qt::WA_DeleteOnClose);
+                dialog->show();
+            });
+        });
+        emit d.newMenu()->aboutToShow();
+        auto* ops = d.newMenu()->findChild<QMenu*>(QStringLiteral("NewFromOperation"));
+        emit ops->aboutToShow();
+        QCOMPARE(ops->actions().size(), 1);
+        ops->actions().front()->trigger();
+        QVERIFY(dialog);
+        QTest::qWait(20);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        const auto steps = doc.undoDescriptions().size();
+        ci.SetData(QStringLiteral("made"), QVariantList{1.0});
+        QTRY_COMPARE(doc.datasets().at(QStringLiteral("made")).tags,
+                     QStringList{QStringLiteral("t")});
+        // (tagged in the step that made it: one undo takes it away)
+        QCOMPARE(doc.undoDescriptions().size(), steps + 1);
+        doc.undo();
+        QVERIFY(!doc.dataset(QStringLiteral("made")));
+        doc.redo();
+        // (made elsewhere meanwhile, the dialog open: not taken)
+        QWidget elsewhere;
+        elsewhere.show();
+        elsewhere.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&elsewhere));
+        ci.SetData(QStringLiteral("elsewhere"), QVariantList{1.0});
+        QTest::qWait(20);
+        QVERIFY(doc.datasets().at(QStringLiteral("elsewhere")).tags.isEmpty());
+        dialog->close();
+        QTest::qWait(20);
+        ci.SetData(QStringLiteral("later"), QVariantList{1.0});
+        QTest::qWait(20);
+        QVERIFY(doc.datasets().at(QStringLiteral("later")).tags.isEmpty());
+
+        // (a dialog open already, named by the operation: followed too)
+        auto* open = new QDialog(&d);
+        open->setAttribute(Qt::WA_DeleteOnClose);
+        open->show();
+        QVERIFY(QTest::qWaitForWindowExposed(open));
+        d.setOperations([&](QMenu* menu) {
+            menu->addAction(QStringLiteral("again"), [&] {
+                open->show();
+                d.watchOperation(open);
+            });
+        });
+        ops->clear();
+        emit d.newMenu()->aboutToShow();
+        emit ops->aboutToShow();
+        ops->actions().front()->trigger();
+        QTest::qWait(20);
+        open->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(open));
+        ci.SetData(QStringLiteral("reused"), QVariantList{1.0});
+        QTRY_COMPARE(doc.datasets().at(QStringLiteral("reused")).tags,
+                     QStringList{QStringLiteral("t")});
+        open->close();
+        QTest::qWait(20);
+        dialog = nullptr;
+        d.setOperations([&](QMenu* menu) {
+            menu->addAction(QStringLiteral("op"), [&] {
+                dialog = new QDialog(&d);
+                dialog->setAttribute(Qt::WA_DeleteOnClose);
+                dialog->show();
+            });
+        });
+        ops->clear();
+        emit ops->aboutToShow();
+
+        // on the Selection sheet: shown with those selected, untagged
+        d.selectDatasets({QStringLiteral("a")});
+        QCOMPARE(d.sheets()->currentIndex(), 0);
+        emit d.newMenu()->aboutToShow();
+        ops->actions().front()->trigger();
+        QTest::qWait(20);
+        QVERIFY(dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        ci.SetData(QStringLiteral("more"), QVariantList{1.0});
+        QTRY_VERIFY(d.shownDatasets().contains(QStringLiteral("more")));
+        QVERIFY(doc.datasets().at(QStringLiteral("more")).tags.isEmpty());
+        dialog->close();
+    }
+
+    // Feusz: the widget specs' rich text labels shown as plain text, and
+    // the Formatting tabs without a line across them
+    void specTextPlain() {
+        QCOMPARE(feusz::app::specText(QStringLiteral("Fit &chi;<sup>2</sup>")),
+                 QStringLiteral("Fit χ²"));
+        QCOMPARE(feusz::app::specText(QStringLiteral("Fit reduced &chi;<sup>2</sup>")),
+                 QStringLiteral("Fit reduced χ²"));
+        QCOMPARE(feusz::app::specText(QStringLiteral("Line")), QStringLiteral("Line"));
+        feusz::Document doc;
+        feusz::app::FormattingTabs tabs(&doc);
+        QVERIFY(!tabs.tabBar()->drawBase());
     }
 
     // Feusz (dataset_editor.md E7, E8): a sheet for each tag; the rows of

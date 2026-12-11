@@ -6,6 +6,8 @@
 #include <QFileInfo>
 #include <QLibraryInfo>
 #include <QLocale>
+#include <QRegularExpression>
+#include <QTextDocumentFragment>
 #include <QTranslator>
 
 namespace feusz::app {
@@ -73,7 +75,22 @@ QString installTranslation(const QString& which) {
 QString specText(const QString& text) {
     if (text.isEmpty())
         return text;
-    return QCoreApplication::translate("VeuszSpec", text.toUtf8().constData());
+    QString t = QCoreApplication::translate("VeuszSpec", text.toUtf8().constData());
+    // (a few are Veusz' rich text, for its labels: "Fit &chi;<sup>2</sup>";
+    // Feusz shows them as plain text, superscript digits kept: "Fit χ²")
+    if (t.contains(QLatin1Char('<')) || t.contains(QLatin1Char('&'))) {
+        static const QRegularExpression sup(QStringLiteral("<sup>([0-9]+)</sup>"));
+        static const QString digits = QStringLiteral("⁰¹²³⁴⁵⁶⁷⁸⁹");
+        QRegularExpressionMatch m;
+        while ((m = sup.match(t)).hasMatch()) {
+            QString s;
+            for (QChar c : m.captured(1))
+                s += digits[c.digitValue()];
+            t.replace(m.capturedStart(), m.capturedLength(), s);
+        }
+        t = QTextDocumentFragment::fromHtml(t).toPlainText();
+    }
+    return t;
 }
 
 } // namespace feusz::app

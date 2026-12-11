@@ -493,6 +493,47 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, withRowsOrdered(x, {0, 1}));
     }
 
+    // Feusz: a 1D dataset's type changed in the editor's header
+    void datasetKindChanged() {
+        using namespace datasetedit;
+        const double nan = std::nan("");
+        const Dataset1D x({1.5, nan, 2}, Column{0.1, 0.1, 0.1});
+        QCOMPARE(kindOf(x), Kind1D::Numeric);
+        QVERIFY(!withKind(x, Kind1D::Numeric)); // (nothing to change)
+        const auto t = withKind(x, Kind1D::Text);
+        QCOMPARE(dynamic_cast<const DatasetText&>(*t).data(),
+                 (QStringList{QStringLiteral("1.5"), QString(), QStringLiteral("2")}));
+        QCOMPARE(kindOf(*t), Kind1D::Text);
+        // (all the digits of numbers the editor shows shorter, so that they
+        // come back the same)
+        const Dataset1D precise({1.0 / 3.0, 0.1, 123456.789012345678});
+        const auto pt = withKind(precise, Kind1D::Text);
+        QCOMPARE(dynamic_cast<const DatasetText&>(*pt).data()[1], QStringLiteral("0.1"));
+        const auto back = withKind(*pt, Kind1D::Numeric);
+        QCOMPARE(dynamic_cast<const Dataset1D&>(*back).data(), precise.data());
+        // (back: error columns dropped, texts that are no number NaN)
+        const DatasetText words({QStringLiteral(" 3 "), QStringLiteral("abc")});
+        const auto numbers = withKind(words, Kind1D::Numeric);
+        const auto& n = dynamic_cast<const Dataset1D&>(*numbers);
+        QCOMPARE(n.data()[0], 3.0);
+        QVERIFY(std::isnan(n.data()[1]));
+        QVERIFY(!n.serr());
+        // (dates: ISO text, values kept as numbers)
+        const DatasetText iso({QStringLiteral("2009-01-02"), QStringLiteral("x")});
+        const auto d = withKind(iso, Kind1D::Date);
+        const auto& dd = dynamic_cast<const DatasetDateTime&>(*d);
+        QCOMPARE(dd.data()[0], 86400.0);
+        QVERIFY(std::isnan(dd.data()[1]));
+        QCOMPARE(dynamic_cast<const DatasetText&>(*withKind(*d, Kind1D::Text)).data(),
+                 (QStringList{QStringLiteral("2009-01-02T00:00:00"), QString()}));
+        QCOMPARE(dynamic_cast<const Dataset1D&>(*withKind(*d, Kind1D::Numeric)).data()[0],
+                 86400.0);
+        // (not a plain 1D dataset)
+        const Dataset2D grid({{1, 2}}, {}, {}, {}, {}, {}, {});
+        QVERIFY(!kindOf(grid));
+        QVERIFY_THROWS_EXCEPTION(Error, withKind(grid, Kind1D::Text));
+    }
+
     // Feusz (dataset_editor.md §5): the kind and marks the Data pane shows
     void datasetAppearances() {
         using Kind = DatasetAppearance::Kind;

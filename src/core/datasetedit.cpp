@@ -2,6 +2,7 @@
 #include "core/datasetedit.h"
 
 #include "core/datasetrename.h"
+#include "core/dates.h"
 #include "core/derived.h"
 #include "core/document.h"
 #include "core/error.h"
@@ -369,6 +370,73 @@ std::shared_ptr<const Dataset> withRowsOrdered(const Dataset& ds,
         if (col)
             *col = reorder(*col);
     return fromColumns(std::move(c));
+}
+
+std::optional<Kind1D> kindOf(const Dataset& ds) {
+    if (!datasetEditable(ds) || ds.dimensions() != 1)
+        return std::nullopt;
+    if (dynamic_cast<const DatasetText*>(&ds))
+        return Kind1D::Text;
+    if (dynamic_cast<const DatasetDateTime*>(&ds))
+        return Kind1D::Date;
+    if (dynamic_cast<const Dataset1D*>(&ds))
+        return Kind1D::Numeric;
+    return std::nullopt;
+}
+
+std::shared_ptr<const Dataset> withKind(const Dataset& ds, Kind1D kind) {
+    const auto from = kindOf(ds);
+    if (!from)
+        throw Error(QStringLiteral("The dataset's type cannot be changed"));
+    if (*from == kind)
+        return nullptr;
+    const double nan = std::nan("");
+    // the values as numbers (seconds for dates) or as texts
+    Column numbers;
+    QStringList texts;
+    if (const auto* t = dynamic_cast<const DatasetText*>(&ds)) {
+        texts = t->data();
+        for (const QString& s : texts) {
+            if (kind == Kind1D::Date) {
+                numbers.push_back(dateStringToDate(s));
+            } else {
+                bool ok = false;
+                double v = QLocale::c().toDouble(s.trimmed(), &ok);
+                if (!ok)
+                    v = QLocale().toDouble(s.trimmed(), &ok);
+                numbers.push_back(ok ? v : nan);
+            }
+        }
+    } else {
+        if (const auto* d = dynamic_cast<const DatasetDateTime*>(&ds))
+            numbers = d->data();
+        else
+            numbers = dynamic_cast<const Dataset1D&>(ds).data();
+        for (double v : numbers) {
+            if (std::isnan(v)) {
+                texts << QString();
+            } else if (*from == Kind1D::Date) {
+                texts << dateFloatToString(v);
+            } else {
+                // (as the editor shows it, unless that loses digits: then
+                // the shortest text that gives the number back)
+                QString s = uiFloatToString(v);
+                bool ok = false;
+                if (QLocale::c().toDouble(s, &ok) != v || !ok)
+                    s = QString::number(v, 'g', QLocale::FloatingPointShortest);
+                texts << s;
+            }
+        }
+    }
+    switch (kind) {
+    case Kind1D::Text:
+        return std::make_shared<DatasetText>(texts);
+    case Kind1D::Date:
+        return std::make_shared<DatasetDateTime>(numbers);
+    case Kind1D::Numeric:
+        break;
+    }
+    return std::make_shared<Dataset1D>(numbers);
 }
 
 std::shared_ptr<const Dataset> with2DValue(const Dataset2D& ds, qsizetype row, qsizetype column,
