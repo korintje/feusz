@@ -33,6 +33,12 @@ runtime.
 > Veusz' own self-test output.
 > Feusz is not usable for real work yet.
 
+This Feusz project is a fork that branched off independently from Veusz and 
+has no direct connection to Veusz’s development. Please do not contact the 
+author of Veusz regarding this project. If we gain valuable insights through 
+the Feusz project, we plan to feed them back into Veusz and commit the 
+changes as individual contributors.
+
 ## Goals
 
 * Open existing Veusz documents (`.vsz`, `.vszh5`) and reproduce them;
