@@ -39,19 +39,6 @@ author of Veusz regarding this project. If we gain valuable insights through
 the Feusz project, we plan to feed them back into Veusz and commit the 
 changes as individual contributors.
 
-## Goals
-
-* Open existing Veusz documents (`.vsz`, `.vszh5`) and reproduce them;
-  save as Feusz documents (`.fsz`, `.fszh5`).
-* Same widgets, settings and commands as Veusz, plus requested features
-  (implicit functions, better fitting and bar charts, re-editable images,
-  improved selection and alignment tools, ...).
-* Fast, robust and easy to install: native binaries for Windows, macOS
-  and Linux, and `pip install feusz`.
-
-See [`docs/plan/feusz_plan_v3.md`](docs/plan/feusz_plan_v3.md) for the
-full plan (Japanese).
-
 ## Building
 
 Requirements: CMake ≥ 3.21, a C++20 compiler, Qt ≥ 6.8 (Core, Gui,
