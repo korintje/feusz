@@ -19,3 +19,6 @@ Thumbs.db
 
 # private compatibility corpus must never be committed (docs/plan D19)
 /corpus_private/
+
+# omit a rough plan
+docs/plan
